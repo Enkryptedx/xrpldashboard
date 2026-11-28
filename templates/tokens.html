@@ -853,6 +853,11 @@
     .cat-rwa            { background: rgba(59,130,246,0.10); color: #93c5fd; }
     .cat-lp_token       { background: rgba(34,211,238,0.08); color: #67e8f9; }
 
+    /* Staleness stamp for the trade ranking. Deliberately muted: it is a
+       provenance note, not a warning -- the ranking is still real, it is
+       just as-of a date the reader deserves to see. */
+    .facts-asof { color: var(--muted); font-size: 0.78rem; margin: 2px 0 10px;
+                  font-family: var(--mono); }
     .trades { font-family: var(--mono); font-size: 0.95rem; color: var(--text);
               text-align: right; font-weight: 600; }
     .trades .trades-unit { color: var(--muted); font-weight: 400;
@@ -1421,6 +1426,17 @@
     ) }}</span>
   </div>
   <div class="search-empty" id="token-search-empty">{{ _('No tokens match that search. Try fewer letters, or switch range to') }} <a href="/tokens?range=all">{{ _('all') }}</a>.</div>
+
+  {# 2026-11-28: the ranking is ordered by token_facts.trades_30d, and that
+     table has no writer -- every row carries one bulk-load timestamp. The
+     stamp is derived from max(observed_at), so it self-corrects the day a
+     writer lands, and is omitted entirely when unreadable rather than
+     printing a guess. Year-bearing on purpose: this figure is already
+     months old, and a bare "Sep 7" would be ambiguous today and wrong next
+     September. #}
+  {% if facts_ranking_stamp %}
+  <div class="facts-asof">{{ facts_ranking_stamp }}</div>
+  {% endif %}
 
   {% if tokens %}
     {% for t in tokens %}

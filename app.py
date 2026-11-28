@@ -792,6 +792,46 @@ def _build_enriched_mcp_inventory():
 
 AGENT_TIER_MCP_INVENTORY_ENRICHED = _build_enriched_mcp_inventory()
 
+# Tools whose `freshness` must be resolved from the DATA at request time
+# rather than asserted as a cadence literal.
+#
+# 2026-11-28: get_tokens advertised "<= 30min" while token_facts had not
+# been written since 2026-09-07 -- every one of its 16,742 rows carries one
+# microsecond-identical bulk-load timestamp, and no inserter exists in the
+# repo. The claim was wrong by 82 days.
+#
+# It cannot be fixed by editing the literal: AGENT_TIER_MCP_INVENTORY is a
+# static list and the enricher above runs ONCE at module load ("paid once,
+# cached in module scope"), so any date baked in there freezes at boot.
+# Hence resolution here, per request, from max(observed_at) -- which also
+# means the value corrects itself the day a writer lands, with no flag to
+# remember to flip.
+_LIVE_FRESHNESS_RESOLVERS = {
+    "get_tokens": lambda: __import__("token_facts_asof").freshness_label(),
+}
+
+
+def _inventory_with_live_freshness():
+    """The enriched inventory with data-derived `freshness` where known.
+
+    Copies the rows it changes so the module-level list stays pristine --
+    mutating it would make the first request's answer permanent, which is
+    the exact bug being fixed.
+    """
+    out = []
+    for row in AGENT_TIER_MCP_INVENTORY_ENRICHED:
+        resolver = _LIVE_FRESHNESS_RESOLVERS.get((row or {}).get("name"))
+        if resolver is None:
+            out.append(row)
+            continue
+        try:
+            row = {**row, "freshness": resolver()}
+        except Exception:
+            # Keep the static row rather than 500 the spec endpoint.
+            app.logger.exception("live freshness resolve failed")
+        out.append(row)
+    return out
+
 
 app.config["API_TITLE"] = "xrpldashboard — Agent Tier (read-only)"
 app.config["API_VERSION"] = "v1"
@@ -854,7 +894,7 @@ app.config["API_SPEC_OPTIONS"] = {
             ),
             "envelope_schema_ref": "#/components/schemas/ProofAnnotationEnvelope",
             "tool_count": len(AGENT_TIER_MCP_INVENTORY_ENRICHED),
-            "tools": AGENT_TIER_MCP_INVENTORY_ENRICHED,
+            "tools": _inventory_with_live_freshness(),
             "status": (
                 "Public beta, no end date set, at https://mcp.xrpldashboard.com/mcp "
                 "— server publicly reachable (streamable "
@@ -5309,9 +5349,21 @@ def tokens():
 
     _mark("enrich.tail")
     _st["enrich"] = time.perf_counter()
+    # 2026-11-28: the ranking is ordered by tf.trades_30d, and token_facts
+    # has no writer -- every row carries one bulk-load timestamp of
+    # 2026-09-07. Derived from the data so it self-corrects the day a
+    # writer lands; None when unreadable, and the template omits it rather
+    # than printing a guess.
+    try:
+        import token_facts_asof as _tfa
+        _facts_ranking_stamp = _tfa.ranking_stamp()
+    except Exception:
+        _facts_ranking_stamp = None
+
     html = render_template(
         "tokens.html",
         tokens=enriched,
+        facts_ranking_stamp=_facts_ranking_stamp,
         warnings_feed=warnings_feed,
         earliest_iso=earliest_iso,
         latest_iso=latest_iso,
