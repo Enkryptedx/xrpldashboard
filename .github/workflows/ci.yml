@@ -1119,6 +1119,35 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_token_facts_writer.py -q
 
+      # The batched upsert must write EXACTLY what the row-by-row version
+      # wrote. Measured on the first production run 2026-11-28: row-by-row
+      # issued 25,722 statements (11,293 INSERT + 14,429 UPDATE) and took
+      # 16m07s against the Neon pooler (22:44:18 -> 23:00:25), with Postgres
+      # in `idle in transaction / ClientRead` the whole time -- the server
+      # was never the bottleneck, it was 25,722 round trips. Batched on the
+      # SAME reconstructed plan: 0.89s, a 1,084x speedup.
+      #
+      # THE HAZARD these tests exist for: row-by-row used a PARTIAL
+      # `UPDATE ... SET` touching only the keys in `facts`, while a uniform
+      # `ON CONFLICT DO UPDATE` writes EVERY column. no_recent_trades rows
+      # carry only the two zeroed counts, so a naive switch would have
+      # blanked decoded_name and ticker_collision on 4,838 rows while
+      # zeroing their counts -- silent loss on 17% of the table, invisible
+      # in row counts. So the tests assert REAL VALUES, not non-nullness.
+      #
+      # Equivalence is checked against rowwise_writes(), the retained
+      # reference implementation of the old behaviour, so it compares to the
+      # real previous semantics rather than a restatement of them.
+      #
+      # Asserted at the plan_to_rows boundary -- where the loss would occur
+      # -- because COPY + temp table + ON CONFLICT cannot run with
+      # DATABASE_URL="" and a skipif would mean CI never checked it. A
+      # live-Postgres run was verified separately.
+      - name: batched upsert equals row-by-row, keeps names (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_token_facts_batched_apply.py -q
+
       # /tokens precomputed summary (house pattern from /nfts). One walker
       # row replaces 9 independent per-worker caches: live probes showed
       # cold-worker TTFB 7-12 s because 3 dynos x 3 gunicorn workers each

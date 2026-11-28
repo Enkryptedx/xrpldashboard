@@ -130,6 +130,78 @@ def test_never_succeeded_is_the_loudest_case():
         ["STALE never_succeeded"]
 
 
+# ── in-flight vs never-succeeded (2026-11-28) ────────────────────────
+#
+# token_facts_writer's first production run took 16m07s (22:44:18 start,
+# 23:00:25 commit). The canary sampled INSIDE that window: start had written
+# its row, end had not, so last_success_at was NULL and this rule reported
+# "STALE never_succeeded" for a job working correctly at that moment.
+#
+# The row already distinguished them -- last_run_started set with
+# last_run_completed NULL -- and the rule was not reading it.
+
+def _started(minutes_ago, completed=None):
+    import datetime as dt
+    return dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=minutes_ago)
+
+
+def test_a_first_run_in_flight_is_not_a_finding():
+    """The exact false page: started 16 minutes ago, not yet completed, on a
+    6-hour cadence."""
+    r = row("token_facts_writer", cadence=21600, age=None,
+            last_run_started=_started(16), last_run_completed=None)
+    assert findings([r]) == []
+    assert reasons_for([r], "token_facts_writer")[0].startswith(
+        "first_run_in_flight")
+
+
+def test_the_in_flight_reason_reports_how_long():
+    r = row("w", cadence=21600, age=None,
+            last_run_started=_started(45), last_run_completed=None)
+    assert "45m" in reasons_for([r], "w")[0]
+
+
+def test_a_run_unfinished_beyond_one_cadence_is_wedged_not_in_flight():
+    """Preserves the 17.5h supply_escrow_walker catch: in-flight is only
+    credible inside one cadence. Past that it is genuinely stuck."""
+    r = row("w", cadence=HOUR, age=None,
+            last_run_started=_started(17.5 * 60), last_run_completed=None)
+    reason = reasons_for([r], "w")[0]
+    assert reason.startswith("STALE run_wedged")
+    assert "17.5h" in reason
+    assert len(findings([r])) == 1
+
+
+def test_a_completed_run_with_no_success_is_still_never_succeeded():
+    """Started AND completed but never succeeded means it ran and failed --
+    not in flight, and the loudest case stays loud."""
+    r = row("w", cadence=HOUR, age=None,
+            last_run_started=_started(10), last_run_completed=_started(5))
+    assert reasons_for([r], "w") == ["STALE never_succeeded"]
+
+
+def test_a_job_that_never_started_is_never_succeeded():
+    r = row("w", cadence=HOUR, age=None,
+            last_run_started=None, last_run_completed=None)
+    assert reasons_for([r], "w") == ["STALE never_succeeded"]
+
+
+def test_a_naive_started_timestamp_does_not_crash_the_canary():
+    """psycopg can return naive datetimes; a tz-compare crash here would
+    take out every other check in the run."""
+    import datetime as dt
+    r = row("w", cadence=21600, age=None,
+            last_run_started=dt.datetime.utcnow() - dt.timedelta(minutes=5),
+            last_run_completed=None)
+    assert findings([r]) == []
+
+
+def test_an_unparseable_started_timestamp_falls_back_to_never_succeeded():
+    r = row("w", cadence=HOUR, age=None,
+            last_run_started="not-a-timestamp", last_run_completed=None)
+    assert reasons_for([r], "w") == ["STALE never_succeeded"]
+
+
 def test_two_cycles_is_derived_from_each_jobs_own_cadence():
     """A daily job and a 5-min job get different limits from one rule."""
     daily, fast = row("d", cadence=86400, age=90000), row("f", cadence=300, age=900)
