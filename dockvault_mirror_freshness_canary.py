@@ -892,6 +892,25 @@ def _declaration_result(label: str, ok: bool, reason: str,
     }
 
 
+def _age_seconds(ts):
+    """Seconds since a walker_health timestamp, or None if unusable.
+
+    Tolerates naive datetimes: psycopg can hand back either depending on
+    the column and driver, and a tz-compare crash here would take out the
+    whole canary.
+    """
+    if ts is None:
+        return None
+    try:
+        if isinstance(ts, str):
+            ts = dt.datetime.fromisoformat(ts)
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=dt.timezone.utc)
+        return max(0.0, (dt.datetime.now(dt.timezone.utc) - ts).total_seconds())
+    except Exception:
+        return None
+
+
 def evaluate_walker_declarations(rows: list[dict]) -> list[dict]:
     """Judge every walker_health row by its own declaration. Pure.
 
@@ -968,10 +987,40 @@ def evaluate_walker_declarations(rows: list[dict]) -> list[dict]:
 
         limit = STALENESS_MULTIPLE * cadence
         if age is None:
-            # Declared a cadence and has never recorded a success. Not
-            # silence: a job that has never worked is the loudest case.
+            # No success recorded. Two very different situations present
+            # identically as last_success_at IS NULL, and conflating them
+            # pages on a healthy job:
+            #
+            #   never ran / never worked  -> the loudest case, a real finding
+            #   FIRST RUN IN FLIGHT       -> started, not yet completed
+            #
+            # Measured 2026-11-28: token_facts_writer's first production run
+            # took 16m 07s (22:44:18 start, 23:00:25 commit). The canary
+            # sampled inside that window, saw write_walker_health_start's row
+            # with last_run_completed still NULL, and reported
+            # "STALE never_succeeded" for a job that was working correctly at
+            # that moment. The row already carried enough to tell the two
+            # apart; this rule was simply not reading it.
+            #
+            # In-flight is only credible INSIDE one cadence of the start. A
+            # run still unfinished after a full cadence is genuinely wedged
+            # and must surface -- that is the 17.5h supply_escrow_walker
+            # incident, and it stays a finding.
+            started = row.get("last_run_started")
+            completed = row.get("last_run_completed")
+            in_flight_age = _age_seconds(started) if (
+                started and not completed) else None
+            if in_flight_age is not None and in_flight_age <= cadence:
+                results.append(_declaration_result(
+                    f"declare:{name}", True,
+                    f"first_run_in_flight {in_flight_age / 60:.0f}m",
+                    None, limit))
+                continue
+            reason = ("STALE never_succeeded" if in_flight_age is None else
+                      f"STALE run_wedged {in_flight_age / 3600:.1f}h "
+                      f"with no completion")
             results.append(_declaration_result(
-                f"declare:{name}", False, "STALE never_succeeded", None, limit))
+                f"declare:{name}", False, reason, None, limit))
         elif age > limit:
             results.append(_declaration_result(
                 f"declare:{name}", False,

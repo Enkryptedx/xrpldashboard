@@ -247,29 +247,124 @@ def backup_table(cur) -> int:
     return int(cur.fetchone()[0])
 
 
-def apply_plan(cur, plan: dict) -> int:
-    n = 0
+# Column order for the staging table and the upsert. One tuple shape for
+# inserts AND updates, so both paths travel in the same batch.
+_UPSERT_COLS = ("currency_hex", "issuer", "decoded_name", "decode_kind",
+                "non_standard_code", "ticker_collision",
+                "ticker_collision_of", "trades_30d", "trades_90d")
+
+
+def plan_to_rows(plan: dict) -> list[tuple]:
+    """Flatten a plan into upsert tuples. Pure, so a test can pin the shape.
+
+    `no_recent_trades` carries only the two zeroed counts, so the other
+    fields are read from its `old` row rather than invented -- zeroing a
+    count must not silently blank a decoded_name.
+    """
+    rows = []
     for key, facts in plan["added"]:
-        cur.execute(
-            """INSERT INTO token_facts
-                 (currency_hex, issuer, decoded_name, decode_kind,
-                  non_standard_code, ticker_collision, ticker_collision_of,
-                  trades_30d, trades_90d, observed_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s, NOW())
-               ON CONFLICT (currency_hex, issuer) DO NOTHING""",
-            (key[0], key[1], facts["decoded_name"], facts["decode_kind"],
-             facts["non_standard_code"], facts["ticker_collision"],
-             facts["ticker_collision_of"], facts["trades_30d"],
-             facts["trades_90d"]))
-        n += 1
-    for key, facts, _old in plan["changed"] + plan["no_recent_trades"]:
-        sets = ", ".join(f"{c} = %s" for c in facts)
-        cur.execute(
-            f"UPDATE token_facts SET {sets}, observed_at = NOW() "
-            f"WHERE currency_hex = %s AND issuer = %s",
-            tuple(facts.values()) + (key[0], key[1]))
-        n += 1
-    return n
+        rows.append((key[0], key[1], facts["decoded_name"], facts["decode_kind"],
+                     facts["non_standard_code"], facts["ticker_collision"],
+                     facts["ticker_collision_of"], facts["trades_30d"],
+                     facts["trades_90d"]))
+    for key, facts, old in plan["changed"] + plan["no_recent_trades"]:
+        merged = dict(old or {})
+        merged.update(facts)
+        rows.append((key[0], key[1], merged.get("decoded_name"),
+                     merged.get("decode_kind"), bool(merged.get("non_standard_code")),
+                     bool(merged.get("ticker_collision")),
+                     merged.get("ticker_collision_of"),
+                     int(merged.get("trades_30d") or 0),
+                     int(merged.get("trades_90d") or 0)))
+    return rows
+
+
+def rowwise_writes(plan: dict) -> dict:
+    """What the ORIGINAL row-by-row apply would have written, per key.
+
+    Kept as a reference implementation so the equivalence test compares the
+    batched upsert against the real previous behaviour rather than against a
+    restatement of it. It mirrors the pre-2026-11-28 code exactly: inserts
+    carry the full fact set, and `changed` / `no_recent_trades` issued a
+    PARTIAL `UPDATE ... SET` touching only the keys present in `facts`.
+
+    That partial-update detail is the whole reason the batched version needs
+    an explicit merge: a uniform ON CONFLICT DO UPDATE writes every column,
+    so without merging, the 4,838 no_recent_trades rows would have had
+    decoded_name and ticker_collision overwritten with NULL/false.
+    """
+    out: dict = {}
+    for key, facts in plan["added"]:
+        out[key] = dict(facts)
+    for key, facts, old in plan["changed"] + plan["no_recent_trades"]:
+        merged = dict(old or {})
+        merged.update(facts)          # partial UPDATE ... SET semantics
+        out[key] = merged
+    return out
+
+
+def apply_plan(cur, plan: dict) -> int:
+    """Apply the whole plan in ONE round trip per batch, not per row.
+
+    Measured 2026-11-28 on the first production run: the previous row-by-row
+    version issued 25,722 separate statements (11,293 INSERT + 14,429
+    UPDATE) and took **16m 07s** against the Neon pooler -- 22:44:18 start,
+    23:00:25 commit. Postgres sat in `idle in transaction / ClientRead` the
+    whole time, i.e. the server was never the bottleneck; it was 25,722
+    network round trips. The dry run had hidden this completely, because it
+    plans and rolls back without executing the apply at all, so I had
+    measured planning cost and assumed the write was comparable.
+
+    A 16-minute write on a 6-hour cadence also means a transaction holding
+    row locks for 4% of every cycle, and it is why the staleness canary saw
+    the first run as `never_succeeded` mid-flight.
+
+    Now: COPY the rows into a TEMP staging table, then a single
+    INSERT ... SELECT ... ON CONFLICT DO UPDATE. Two statements total,
+    regardless of row count. The temp table is ON COMMIT DROP so a
+    rolled-back or committed transaction leaves nothing behind -- which is
+    also what makes the timed dry-apply honest.
+    """
+    rows = plan_to_rows(plan)
+    if not rows:
+        return 0
+
+    cur.execute(
+        """CREATE TEMP TABLE _tf_stage (
+               currency_hex TEXT, issuer TEXT, decoded_name TEXT,
+               decode_kind TEXT, non_standard_code BOOLEAN,
+               ticker_collision BOOLEAN, ticker_collision_of TEXT,
+               trades_30d BIGINT, trades_90d BIGINT
+           ) ON COMMIT DROP""")
+
+    # psycopg3 COPY: one stream instead of N statements.
+    with cur.copy(
+        "COPY _tf_stage (" + ", ".join(_UPSERT_COLS) + ") FROM STDIN"
+    ) as cp:
+        for r in rows:
+            cp.write_row(r)
+
+    cur.execute(
+        """INSERT INTO token_facts
+             (currency_hex, issuer, decoded_name, decode_kind,
+              non_standard_code, ticker_collision, ticker_collision_of,
+              trades_30d, trades_90d, observed_at)
+           SELECT currency_hex, issuer, decoded_name, decode_kind,
+                  COALESCE(non_standard_code, FALSE),
+                  COALESCE(ticker_collision, FALSE),
+                  ticker_collision_of,
+                  COALESCE(trades_30d, 0), COALESCE(trades_90d, 0), NOW()
+             FROM _tf_stage
+           ON CONFLICT (currency_hex, issuer) DO UPDATE SET
+               decoded_name        = EXCLUDED.decoded_name,
+               decode_kind         = EXCLUDED.decode_kind,
+               non_standard_code   = EXCLUDED.non_standard_code,
+               ticker_collision    = EXCLUDED.ticker_collision,
+               ticker_collision_of = EXCLUDED.ticker_collision_of,
+               trades_30d          = EXCLUDED.trades_30d,
+               trades_90d          = EXCLUDED.trades_90d,
+               observed_at         = NOW()""")
+    return len(rows)
 
 
 def run(dry_run: bool = True) -> dict:
