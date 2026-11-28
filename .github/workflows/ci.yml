@@ -1148,6 +1148,43 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_token_facts_batched_apply.py -q
 
+      # One ROLLING pre-write backup, replaceable every run.
+      #
+      # The previous design named a DATE-STAMPED backup table in a constant
+      # and refused to clobber it. Right for a single owner-approved run,
+      # fatal for a scheduled one: that table now exists, so every 6-hourly
+      # run would have raised "already exists; refusing to clobber", driving
+      # walker_health to ok=False with climbing consecutive_failures and
+      # paging forever. Caught by reading the merged code before installing
+      # the plist, not by watching it fail overnight.
+      #
+      # Charlie decision 2026-11-28 (option 3): token_facts_backup_prev,
+      # replaced inside the SAME transaction as the write.
+      #
+      # Two guarantees pinned separately:
+      #   IDEMPOTENCE  run N+1 succeeds exactly like run N (the bug that
+      #                would have bricked the schedule).
+      #   ATOMICITY    a failed write leaves BOTH the live table and the
+      #                previous backup untouched. DROP + CREATE are DDL and
+      #                transactional in Postgres, so the rollback covers the
+      #                swap -- but only if it rides the write transaction and
+      #                nothing commits in between.
+      #
+      # Plus: the writer must never reference the hand-taken dated snapshot
+      # of the original pre-first-refresh rows. A first draft built that name
+      # by concatenation, which would have passed a naive source grep while
+      # leaving the module able to touch the table, so the test greps the
+      # source for the dated prefix and fails on ANY occurrence -- including
+      # in comments.
+      #
+      # Hermetic: recording fake cursor. COPY/temp-table/ON CONFLICT needs
+      # Postgres and CI runs with DATABASE_URL="", so the SQL contract is
+      # asserted here and live behaviour was verified separately.
+      - name: rolling pre-write backup is repeatable and atomic (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_token_facts_rolling_backup.py -q
+
       # /tokens precomputed summary (house pattern from /nfts). One walker
       # row replaces 9 independent per-worker caches: live probes showed
       # cold-worker TTFB 7-12 s because 3 dynos x 3 gunicorn workers each
