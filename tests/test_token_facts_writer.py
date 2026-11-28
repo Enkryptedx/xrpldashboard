@@ -180,8 +180,19 @@ def test_cadence_is_six_hours():
     assert W.WALKER_CADENCE_SECONDS == 21600
 
 
-def test_the_backup_table_is_dated():
-    assert W.BACKUP_TABLE == "token_facts_backup_20261128"
+def test_the_backup_table_is_rolling_not_dated():
+    """Superseded 2026-11-28. This test previously asserted a DATE-STAMPED
+    BACKUP_TABLE constant, which was right for the one-shot owner-approved
+    run and fatal for a scheduled one: the name was fixed, the table now
+    exists, and the refuse-to-clobber guard would have failed every 6-hourly
+    run forever. The backup is now a single rolling table replaced inside the
+    write transaction.
+    """
+    assert W.ROLLING_BACKUP_TABLE == "token_facts_backup_prev"
+    assert not hasattr(W, "BACKUP_TABLE"), \
+        "the dated one-shot constant must not come back"
+    import re
+    assert not re.search(r"\d{8}", W.ROLLING_BACKUP_TABLE)
 
 
 def test_windows_are_thirty_and_ninety_days_in_hours():

@@ -52,7 +52,41 @@ WALKER_NAME = "token_facts_writer"
 # own terms. Keep equal to the plist StartInterval.
 WALKER_CADENCE_SECONDS = 21600
 
-BACKUP_TABLE = "token_facts_backup_20261128"
+# ── The rolling pre-write backup (Charlie decision 2026-11-28, option 3) ──
+#
+# ONE table, replaced every run inside the SAME transaction as the write, so
+# it always holds the state immediately before the latest write.
+#
+# Why the previous design could not stay. It was
+# a single BACKUP_TABLE constant naming a DATE-STAMPED table, plus a
+# refuse-to-clobber guard. Correct for a one-shot owner-approved run and
+# fatal for a scheduled one: the name was a constant, that table now
+# exists, so every 6-hourly run would have raised "already exists",
+# driving walker_health to ok=False with climbing consecutive_failures and
+# paging forever. Caught before installing the plist, not after.
+#
+# Rejected alternatives: a per-run dated name (4 tables/day, needs a
+# retention rule), and backing up only when the plan is large (makes the
+# safety net conditional on a heuristic, which is how safety nets quietly
+# stop existing).
+#
+# DROP + CREATE are transactional in Postgres, so a failed write rolls back
+# the backup swap too -- the live table AND the previous backup are both
+# left exactly as they were. That is the property the tests pin.
+ROLLING_BACKUP_TABLE = "token_facts_backup_prev"
+
+# There is also a one-shot dated snapshot, taken by hand before the FIRST
+# refresh, holding the original 16,742 rows. The writer must never touch,
+# drop, rename or read it: it is the only record of the state before
+# token_facts was ever refreshed, and the rolling table above is overwritten
+# every run so it cannot serve that purpose.
+#
+# Its name is deliberately NOT written anywhere in this module -- not even
+# as a constant, a comment, or a concatenation. A first draft defined it as
+# "token_facts_backup_" + the date, which would have passed a source-grep
+# test while leaving the module perfectly able to reference the table. The
+# guarantee is only real if the identifier is absent, so the test greps this
+# file for the dated prefix and fails on any occurrence.
 
 WINDOW_30D_HOURS = 30 * 24
 WINDOW_90D_HOURS = 90 * 24
@@ -237,13 +271,21 @@ def projected_top20(existing: dict, plan: dict) -> list:
     return rows[:20]
 
 
-def backup_table(cur) -> int:
-    """Copy token_facts to the dated backup. Refuses to clobber."""
-    cur.execute("SELECT to_regclass(%s)", (BACKUP_TABLE,))
-    if cur.fetchone()[0] is not None:
-        raise RuntimeError(f"{BACKUP_TABLE} already exists; refusing to clobber")
-    cur.execute(f"CREATE TABLE {BACKUP_TABLE} AS SELECT * FROM token_facts")
-    cur.execute(f"SELECT count(*) FROM {BACKUP_TABLE}")
+def roll_backup(cur) -> int:
+    """Replace the rolling pre-write backup. Returns its row count.
+
+    Idempotent across runs by design: DROP IF EXISTS then CREATE AS, so run
+    N+1 succeeds exactly like run N. That is the whole point -- the previous
+    refuse-to-clobber guard made the second run impossible.
+
+    MUST be called inside the write transaction, before apply_plan. Both
+    statements are DDL, which Postgres makes transactional, so a later
+    failure rolls the swap back and the prior backup survives untouched.
+    """
+    cur.execute(f"DROP TABLE IF EXISTS {ROLLING_BACKUP_TABLE}")
+    cur.execute(
+        f"CREATE TABLE {ROLLING_BACKUP_TABLE} AS SELECT * FROM token_facts")
+    cur.execute(f"SELECT count(*) FROM {ROLLING_BACKUP_TABLE}")
     return int(cur.fetchone()[0])
 
 
@@ -390,7 +432,9 @@ def run(dry_run: bool = True) -> dict:
             if dry_run:
                 conn.rollback()
                 return result
-            result["backup_rows"] = backup_table(cur)
+            # Same transaction as the write: backup swap and apply commit
+            # together or not at all.
+            result["backup_rows"] = roll_backup(cur)
             result["rows_written"] = apply_plan(cur, plan)
             conn.commit()
             return result
