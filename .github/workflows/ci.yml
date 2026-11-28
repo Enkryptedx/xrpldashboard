@@ -1087,6 +1087,38 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_token_facts_asof.py -q
 
+      # token_facts_writer: the inserter token_facts never had.
+      #
+      # Measured 2026-11-28: 16,742 rows sharing ONE microsecond-identical
+      # observed_at of 2026-09-07, and `git log -S"token_facts"` across all
+      # branches finds no commit that ever wrote it -- the Sep 7 load came
+      # from an out-of-band script never committed to the repo. A table
+      # populated by something absent from the repo has nobody to re-run it.
+      #
+      # Phase 1 only: trades_30d/trades_90d rolled up over token_volume,
+      # pairs newly seen there inserted, decoded_name/ticker_collision
+      # recomputed. Phase 2 (non-trading discovery via issuer account_lines)
+      # is deferred by decision, not forgotten.
+      #
+      # Two properties these tests exist to protect:
+      #   * "no longer exists" is NOT claimable in phase 1. The writer can
+      #     only prove "no trades inside the window" -- a real RWA token can
+      #     hold supply for years without trading -- so those rows are
+      #     marked no_recent_trades, keep their history, and are never
+      #     deleted. A test asserts the plan has no delete key at all.
+      #   * decode and collision behaviour must stay IDENTICAL to /whales,
+      #     /check and /tokens, so the writer delegates to
+      #     token_naming.decode_currency rather than growing a second truth.
+      #     Includes the non-dict registry keys (_doc, _source_of_truth)
+      #     that crash an unguarded .get().
+      #
+      # Hermetic: plan_changes and the fact helpers take their inputs as
+      # arguments. No DB, no network.
+      - name: token_facts writer plans without claiming death (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_token_facts_writer.py -q
+
       # /tokens precomputed summary (house pattern from /nfts). One walker
       # row replaces 9 independent per-worker caches: live probes showed
       # cold-worker TTFB 7-12 s because 3 dynos x 3 gunicorn workers each
