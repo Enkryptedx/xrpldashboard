@@ -1061,6 +1061,32 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_tokens_hero_cache.py -q
 
+      # /tokens must say how old its ranking is, and the agent tier must not
+      # advertise a cadence it cannot honour.
+      #
+      # Measured 2026-11-28: token_facts holds 16,742 rows sharing ONE
+      # microsecond-identical observed_at of 2026-09-07 00:19:40 UTC. It has
+      # no inserter anywhere in the repo and no walker_health row, so nothing
+      # noticed for 82 days -- while /tokens ordered its ranking by
+      # tf.trades_30d with no indication the numbers were months old, and the
+      # agent-tier inventory advertised get_tokens as "<= 30min".
+      #
+      # The fix is DERIVED from max(observed_at), not hardcoded, which is the
+      # property these tests exist to protect: a literal "Sep 7, 2026" would
+      # have been a second false claim with a longer fuse. One test proves a
+      # refreshed table moves both surfaces with no code change.
+      #
+      # Also pins the year. The site's other stamp helper prints
+      # "Nov 28, 1:16 PM ET" with no year, correct for a 30-minute source;
+      # this one is already 82 days old, so a bare "Sep 7" is ambiguous now
+      # and wrong next September.
+      #
+      # Hermetic: the DB reader is injected/monkeypatched. No DB, no network.
+      - name: /tokens ranking carries a real as-of date (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_token_facts_asof.py -q
+
       # /tokens precomputed summary (house pattern from /nfts). One walker
       # row replaces 9 independent per-worker caches: live probes showed
       # cold-worker TTFB 7-12 s because 3 dynos x 3 gunicorn workers each
