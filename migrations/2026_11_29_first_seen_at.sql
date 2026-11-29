@@ -68,6 +68,95 @@ UPDATE token_facts
    SET first_seen_at = observed_at
  WHERE first_seen_at IS NULL;
 
+-- ── refresh curator_review_queue so it exposes issuer_kind ───────────
+--
+-- Extracted VERBATIM from db.py's SCHEMA_DDL so the committed code and
+-- production cannot drift. init_schema() is a manual one-off and no web
+-- entrypoint calls it, so deploying #220 would NOT refresh this view: the
+-- column would exist, the writer would populate it, and the admin badge
+-- reading row.issuer_kind would silently render nothing.
+--
+-- issuer_kind is LAST (position 17). CREATE OR REPLACE VIEW is append-only:
+-- every existing column keeps its name, type and ordinal. Verified
+-- column-by-column against production's 16 before writing this.
+CREATE OR REPLACE VIEW curator_review_queue AS
+WITH current AS (
+    SELECT currency_hex, issuer, category, tier
+    FROM token_category_current
+),
+scored AS (
+    SELECT
+        tf.currency_hex,
+        tf.issuer,
+        tf.decoded_name,
+        tf.trades_30d,
+        tf.ticker_collision,
+        tf.ticker_collision_of,
+        tf.non_standard_code,
+        tf.is_lp_token,
+        if_t.domain,
+        if_t.blackholed,
+        -- Carried so /admin/token-review can render WHY there is no
+        -- blackholed verdict. NULL blackholed on an AMM pool is correct but
+        -- renders as an absent badge, which reads like "not blackholed";
+        -- the kind makes the absence explicit.
+        COALESCE(if_t.issuer_kind, 'account') AS issuer_kind,
+        if_t.first_ledger_seen,
+        cur.category AS current_category,
+        cur.tier AS current_tier,
+        -- log10-scaled volume component
+        LOG(GREATEST(tf.trades_30d, 1) + 1) AS log_vol,
+        -- log10-scaled amm-pool count proxy (real holder count TBD)
+        LOG(GREATEST(tf.amm_pool_count, 1) + 1) AS log_holders,
+        -- collision → 5x multiplier (impostor USDT/USDC/etc. jumps queue)
+        CASE WHEN tf.ticker_collision THEN 5.0 ELSE 1.0 END AS collision_mult,
+        -- self-submission signal: TBD in Layer 2c; placeholder 1.0
+        1.0::float AS self_sub_mult,
+        -- freshness: issuer <30d old + trades rising → bonus.
+        -- 30d = ~2.6M ledgers (3.5s/ledger). Very rough proxy.
+        CASE
+            WHEN if_t.first_ledger_seen IS NOT NULL
+             AND if_t.first_ledger_seen > (SELECT MAX(first_ledger_seen)::bigint - 2600000 FROM issuer_facts)
+            THEN 2.0 ELSE 1.0
+        END AS freshness_mult
+    FROM token_facts tf
+    LEFT JOIN issuer_facts if_t USING (issuer)
+    LEFT JOIN current cur USING (currency_hex, issuer)
+    -- Exclude already-touched tiers; keep bare + curator-inferred
+    WHERE (cur.tier IS NULL OR cur.tier IN ('bare', 'curator-inferred', 'mechanical'))
+      -- Exclude LP tokens from queue by default (they're structural)
+      AND tf.is_lp_token = FALSE
+      -- Exclude junk-hex from surface queue (they render as non_standard_code
+      -- via the mechanical tier already)
+      AND tf.non_standard_code = FALSE
+)
+SELECT
+    currency_hex,
+    issuer,
+    decoded_name,
+    trades_30d,
+    ticker_collision,
+    ticker_collision_of,
+    domain,
+    blackholed,
+    current_category,
+    current_tier,
+    log_vol,
+    log_holders,
+    collision_mult,
+    self_sub_mult,
+    freshness_mult,
+    -- Impact score: log(vol) * log(holders_proxy) * collision * self_sub * freshness
+    (log_vol * log_holders * collision_mult * self_sub_mult * freshness_mult) AS impact_score,
+    -- APPENDED LAST, position 17. CREATE OR REPLACE VIEW can only ADD
+    -- columns at the END: every existing column must keep its name, type and
+    -- ordinal. I first put this next to `blackholed` for readability, which
+    -- would have aborted the replace with
+    --   cannot change name of view column "current_category" to "issuer_kind"
+    -- and rolled back the whole migration transaction with it.
+    issuer_kind
+FROM scored;
+
 COMMIT;
 
 -- Verification (run read-only afterwards):

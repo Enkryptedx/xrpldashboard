@@ -1841,7 +1841,6 @@ SELECT
     ticker_collision_of,
     domain,
     blackholed,
-    issuer_kind,
     current_category,
     current_tier,
     log_vol,
@@ -1850,7 +1849,14 @@ SELECT
     self_sub_mult,
     freshness_mult,
     -- Impact score: log(vol) * log(holders_proxy) * collision * self_sub * freshness
-    (log_vol * log_holders * collision_mult * self_sub_mult * freshness_mult) AS impact_score
+    (log_vol * log_holders * collision_mult * self_sub_mult * freshness_mult) AS impact_score,
+    -- APPENDED LAST, position 17. CREATE OR REPLACE VIEW can only ADD
+    -- columns at the END: every existing column must keep its name, type and
+    -- ordinal. I first put this next to `blackholed` for readability, which
+    -- would have aborted the replace with
+    --   cannot change name of view column "current_category" to "issuer_kind"
+    -- and rolled back the whole migration transaction with it.
+    issuer_kind
 FROM scored;
 
 CREATE INDEX IF NOT EXISTS token_facts_ticker_collision_of_idx
