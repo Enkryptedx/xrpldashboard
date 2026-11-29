@@ -168,22 +168,36 @@ def test_an_enabled_master_defeats_blackholed():
     assert W.derive_flags(0, ACCOUNT_ONE, False)["blackholed"] is False
 
 
-def test_no_regular_key_at_all_is_not_blackholed():
-    """A disabled master with NO regular key and no signer list is a bricked
-    account, but it is not the canonical blackhole shape and must not be
-    reported as one."""
-    assert W.derive_flags(
-        W.LSF_DISABLE_MASTER, None, False)["blackholed"] is False
+# test_no_regular_key_at_all_is_not_blackholed was DELETED 2026-11-29.
+#
+# It asserted that DisableMaster + no RegularKey + no SignerList is NOT
+# blackholed, on my reasoning that it was "a bricked account, but not the
+# canonical blackhole shape". That reasoning was wrong: such an account has
+# no valid signing path at all, so its supply genuinely cannot change.
+#
+# It only looked defensible because every real example I found was an AMM
+# pool, which has exactly that shape BY DESIGN -- and for a pool the right
+# answer is NULL (its LP supply changes on every deposit), not False. Once
+# AMMID separates pools from ordinary accounts, the no-key case belongs on
+# the True side. Covered now by test_account_rule_with_master_disabled in
+# tests/test_issuer_kind_matrix.py.
 
 
 def test_every_single_condition_alone_is_insufficient():
-    """Exhaustive truth table over the three inputs: exactly the two rows
-    with (master disabled, sink key, no signer list) may be True."""
+    """Exhaustive truth table for issuer_kind=account over the three inputs.
+
+    Approved rule (Charlie, 2026-11-29): DisableMaster AND no SignerList AND
+    (RegularKey in the two sinks OR absent). The absent-key case is the
+    correction -- an account with the master disabled, no regular key and no
+    signer list cannot be signed for by anyone.
+    """
+    sinks = (ACCOUNT_ZERO, ACCOUNT_ONE)
     for dm in (0, W.LSF_DISABLE_MASTER):
         for key in (None, "rLive", ACCOUNT_ZERO, ACCOUNT_ONE):
             for sl in (False, True):
                 got = W.derive_flags(dm, key, sl)["blackholed"]
-                want = bool(dm and key in (ACCOUNT_ZERO, ACCOUNT_ONE) and not sl)
+                want = bool(
+                    dm and not sl and (key in sinks or key is None))
                 assert got is want, (dm, key, sl, got, want)
 
 
