@@ -24,9 +24,12 @@ from the snapshot table. The interface stays the same.
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 import statistics
+
+import price_health
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from typing import Optional, Tuple
 
@@ -74,8 +77,31 @@ _USD_ANCHORS = [
 # through the XRP/USD anchor — the anchor already trusts them, so cycling
 # through it would be circular).
 _STABLE_KEYS = {(c, i) for (c, i, _) in _USD_ANCHORS}
-_STABLE_KEYS.add(("USDC", "rcEGREd8NmkKRE8GE424sksyt1tJVFZwu"))  # placeholder
-# (Add more stables here as we verify them.)
+
+# USDC, READ from our verified records -- never hand-typed.
+#
+# This line previously read:
+#     _STABLE_KEYS.add(("USDC", "rcEGREd8NmkKRE8GE424sksyt1tJVFZwu"))  # placeholder
+# which was wrong twice over: the address was a placeholder, and the currency
+# was the bare string "USDC" rather than the 40-char hex the ledger actually
+# uses. The ONE consumer of this set is the short-circuit at
+# _usd_per_token() -- `if (currency, issuer) in _STABLE_KEYS` -- so the tuple
+# could never match a real USDC trustline. Consequence: every USDC balance
+# was re-derived through the XRP/USD anchor instead of being taken as $1,
+# which is both slower and circular in exactly the way the short-circuit
+# exists to avoid.
+#
+# price_health.verified_usdc_issuer() reads the token_names.json entry (tier
+# `toml`, verified_via circle.com) and RAISES if it is not toml-verified, so
+# a guess can never silently take its place.
+try:
+    _STABLE_KEYS.add((price_health.USDC_HEX,
+                      price_health.verified_usdc_issuer()))
+except Exception as _usdc_err:  # pragma: no cover - fail visibly, not silently
+    logging.getLogger(__name__).error(
+        "USDC stable key unavailable (%s); USDC will be re-derived through "
+        "the XRP/USD anchor rather than short-circuited to $1", _usdc_err)
+# (Add more stables here as we verify them -- always READ, never typed.)
 
 # ---------------------------------------------------------------------------
 # In-memory cache. Test scope only — production reads from a snapshot table.
