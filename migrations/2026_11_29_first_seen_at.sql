@@ -1,0 +1,58 @@
+-- first_seen_at on issuer_facts + token_facts. INSERT-ONLY by contract.
+--
+-- WHY: observed_at is LAST-seen and every writer overwrites it, so "when did
+-- this row first appear" was unanswerable for 28,036 token_facts rows and
+-- 10,663 issuer_facts rows. On 2026-11-28 the only way to decide whether 7
+-- Ceres CRA issuers were newly ISSUED or merely newly OBSERVED was to diff
+-- the hand-taken token_facts_backup_20261128 snapshot. That snapshot exists
+-- by luck, is NOT reproduced by the rolling backup, and could be dropped at
+-- any time -- so the floor it encodes is captured here while it still exists.
+--
+-- RUN THIS BEFORE deploying issuer_facts_writer. Its upsert names
+-- first_seen_at, so the column must exist first. Deliberately isolated
+-- statements rather than relying on init_schema(), which is not trustworthy
+-- against prod (see xrpl-dashboard-walker).
+--
+-- Idempotent: ADD COLUMN IF NOT EXISTS, and each backfill is guarded by
+-- `WHERE first_seen_at IS NULL` so re-running cannot move an existing value.
+
+BEGIN;
+
+ALTER TABLE issuer_facts ADD COLUMN IF NOT EXISTS first_seen_at TIMESTAMPTZ;
+ALTER TABLE token_facts  ADD COLUMN IF NOT EXISTS first_seen_at TIMESTAMPTZ;
+
+-- ── issuer_facts: exact, not a floor ────────────────────────────────
+-- Every row was written by one out-of-band load and min(observed_at) ==
+-- max(observed_at) == 2026-09-06 23:42:53 UTC, so observed_at IS the
+-- first-seen time for all 10,663 rows. No guesswork.
+UPDATE issuer_facts
+   SET first_seen_at = observed_at
+ WHERE first_seen_at IS NULL;
+
+-- ── token_facts: a FLOOR, and labelled as one ───────────────────────
+-- Rows present in the 2026-11-28 dated snapshot were already there before
+-- the first writer run, so that snapshot's observed_at is the latest
+-- possible first-seen -- i.e. a floor, not an exact date. Those rows all
+-- carry the Sep-7 bulk-load timestamp.
+--
+-- Rows ABSENT from the snapshot first appeared in a writer run after it, so
+-- their current observed_at is a much tighter bound and is used directly.
+UPDATE token_facts tf
+   SET first_seen_at = b.observed_at
+  FROM token_facts_backup_20261128 b
+ WHERE tf.currency_hex = b.currency_hex
+   AND tf.issuer       = b.issuer
+   AND tf.first_seen_at IS NULL;
+
+UPDATE token_facts
+   SET first_seen_at = observed_at
+ WHERE first_seen_at IS NULL;
+
+COMMIT;
+
+-- Verification (run read-only afterwards):
+--   SELECT count(*) FILTER (WHERE first_seen_at IS NULL) AS unset,
+--          min(first_seen_at), max(first_seen_at) FROM token_facts;
+--   SELECT count(*) FILTER (WHERE first_seen_at IS NULL) AS unset,
+--          min(first_seen_at), max(first_seen_at) FROM issuer_facts;
+-- Expect unset = 0 on both; issuer_facts min == max == 2026-09-06 23:42:53Z.

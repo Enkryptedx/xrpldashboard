@@ -1650,7 +1650,15 @@ CREATE TABLE IF NOT EXISTS issuer_facts (
     trustline_count      INTEGER,
     facts_completeness   INTEGER NOT NULL DEFAULT 0,   -- 0-100
     observed_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    observed_ledger_idx  BIGINT
+    observed_ledger_idx  BIGINT,
+    -- INSERT-ONLY (2026-11-29). observed_at is LAST-seen and every writer
+    -- overwrites it, so "when did this row first appear" was unanswerable
+    -- for the whole table. That cost a real answer on 2026-11-28: deciding
+    -- whether 7 Ceres issuers were newly issued or just newly observed was
+    -- only possible by diffing a hand-taken dated backup, which exists by
+    -- luck and which the rolling backup does not preserve.
+    -- Upserts must never touch this column.
+    first_seen_at        TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS issuer_facts_domain_idx
     ON issuer_facts (domain);
@@ -1674,6 +1682,16 @@ CREATE TABLE IF NOT EXISTS token_facts (
     facts_completeness   INTEGER NOT NULL DEFAULT 0,
     observed_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     observed_ledger_idx  BIGINT,
+    -- INSERT-ONLY (2026-11-29). Same reason as issuer_facts.first_seen_at:
+    -- observed_at is LAST-seen and token_facts_writer overwrites it on every
+    -- upsert, so "when did we first see this token" was unanswerable for all
+    -- 28,036 rows. On 2026-11-28 the only way to tell whether 7 Ceres
+    -- issuers were newly ISSUED or merely newly OBSERVED was to diff the
+    -- hand-taken token_facts_backup_20261128 snapshot -- which exists by
+    -- luck, is not reproduced by the rolling backup, and could be dropped at
+    -- any time. Backfill from that snapshot gives a FLOOR, not an exact
+    -- date, and the floor is worth capturing before the snapshot is gone.
+    first_seen_at        TIMESTAMPTZ,
     PRIMARY KEY (currency_hex, issuer)
 );
 CREATE INDEX IF NOT EXISTS token_facts_issuer_idx
