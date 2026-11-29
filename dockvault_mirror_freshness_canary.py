@@ -753,32 +753,30 @@ DEMAND_DRIVEN: dict[str, str] = {
 # out to mean.
 PAUSED: dict[str, str] = {}
 
-# ── Cadence the row declares WRONGLY, corrected until it re-stamps ──────
+# ── CADENCE_OVERRIDE: removed 2026-11-29, bridge served ────────────────
 #
-# Distinct from CADENCE_FALLBACK, which fills in a MISSING cadence. This one
-# OVERRIDES a present-but-wrong one, and it exists because of a sequencing
-# hazard that would otherwise have paged tonight.
+# There was briefly a CADENCE_OVERRIDE map here holding
+# {"supply_escrow_walker": 86400}. It existed for one night to cover a
+# sequencing hazard: the walker's row declared cadence_seconds=3600, written
+# by the one-off catch-up run on 2026-11-28 while the code still said hourly,
+# and a walker_health row only gains a new cadence when the job NEXT RUNS.
+# Judged at 2 x 3600 against a last success of 18:34 UTC, the generic
+# staleness rule would have reported STALE from ~20:34 UTC for a walker
+# working exactly as designed.
 #
-# supply_escrow_walker's row currently declares cadence_seconds=3600, written
-# by the one-off catch-up run on 2026-11-28 while the code still said hourly.
-# The code now says 86400, but a walker_health row only gains the new value
-# when the job NEXT RUNS -- 06:30 ET tomorrow. Removing the PAUSED exemption
-# without this override would have judged it at 2 x 3600 = 2h against a last
-# success of 18:34 UTC, so the generic rule would have reported STALE from
-# about 20:34 UTC tonight for a walker that is working exactly as designed.
+# The alternative was to UPDATE the row's cadence by hand. That was rejected
+# then and the reasoning still holds: hand-editing walker_health to satisfy a
+# checker teaches the checker to trust a value nobody wrote, and the next
+# reader cannot tell a real declaration from a patched one.
 #
-# Fixing the data instead of the code was the alternative, i.e. UPDATE the
-# row's cadence by hand. That was rejected: hand-editing walker_health to
-# satisfy a checker teaches the checker to trust a value nobody wrote, and
-# the next person cannot tell a real declaration from a patched one.
+# The 06:30 ET run on 2026-11-29 re-stamped the row with its own 86400, so
+# the bridge is spent and is removed rather than left in place -- keeping it
+# would mean the canary permanently preferred its own opinion to the
+# walker's, which is the failure mode it was built to avoid. Cadence
+# precedence is now the row's own declaration, then CADENCE_FALLBACK for a
+# genuinely missing one.
 #
-# A test asserts this equals supply_escrow_walker.CADENCE_SECONDS, so the two
-# copies cannot drift. Remove the entry once the row has re-stamped 86400 --
-# it is a bridge, and leaving it would mean the canary permanently preferred
-# its own opinion to the walker's.
-CADENCE_OVERRIDE: dict[str, int] = {
-    "supply_escrow_walker": 86400,
-}
+# CADENCE_FALLBACK (missing value) is a different thing and stays.
 
 # Decommissioned for good. Kept here so a dead row stops paging WITHOUT
 # deleting the walker_health row, because deleting it would destroy the
@@ -995,10 +993,12 @@ def evaluate_walker_declarations(rows: list[dict]) -> list[dict]:
                 row.get("last_success_age_seconds")))
             continue
 
-        # Precedence: a known-wrong declared value is corrected first, then
-        # the row's own declaration, then a fallback for a missing one.
-        cadence = (CADENCE_OVERRIDE.get(name)
-                   or row.get("cadence_seconds")
+        # Precedence: the row's OWN declaration, then a fallback only for a
+        # genuinely missing one. There is deliberately no override tier --
+        # see the CADENCE_OVERRIDE note above for the one-night bridge that
+        # used to sit in front of this and why it was removed once the
+        # walker re-stamped its own cadence.
+        cadence = (row.get("cadence_seconds")
                    or CADENCE_FALLBACK.get(name))
         age = row.get("last_success_age_seconds")
 

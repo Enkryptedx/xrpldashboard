@@ -386,27 +386,49 @@ def test_the_paused_mechanism_still_works_for_a_future_pause(monkeypatch):
     assert reasons_for(rows, "some_future_walker") == ["exempt:paused"]
 
 
-def test_the_cadence_override_corrects_a_wrong_declared_value():
-    """supply_escrow_walker's row still declares 3600 from the 2026-11-28
-    catch-up run while the code now says 86400. Judged at 2x3600 it would
-    report STALE tonight for a walker working exactly as designed."""
-    rows = [row("supply_escrow_walker", cadence=3600, age=40_000)]
+def test_the_cadence_override_is_gone():
+    """The bridge is removed (2026-11-29). It existed for one night because
+    supply_escrow_walker's row declared cadence_seconds=3600 from the
+    2026-11-28 catch-up run while the code said 86400, and a walker_health
+    row only gains a new cadence when the job next runs. The 06:30 ET run
+    re-stamped 86400, so the canary must go back to trusting the walker's own
+    declaration instead of its own opinion."""
+    assert not hasattr(c, "CADENCE_OVERRIDE"), (
+        "the override was a dated bridge, not a permanent tier; leaving it in "
+        "would mean the canary permanently preferred its own cadence to the "
+        "walker's"
+    )
+
+
+def test_the_walkers_own_declaration_is_what_is_judged():
+    """86400 declared, 40,000s old -> fresh at 2 x 86400."""
+    rows = [row("supply_escrow_walker", cadence=86400, age=40_000)]
     assert findings(rows) == []
     assert reasons_for(rows, "supply_escrow_walker") == ["fresh"]
 
 
-def test_the_override_matches_the_walkers_own_constant():
-    """Two copies of one number; a test is what stops them drifting."""
-    import supply_escrow_walker as W
-    assert c.CADENCE_OVERRIDE["supply_escrow_walker"] == W.CADENCE_SECONDS
-
-
-def test_the_override_is_still_subject_to_staleness():
-    """A bridge, not a blanket exemption: a census that really stops must
-    still be caught, at 2 x 86400."""
-    rows = [row("supply_escrow_walker", cadence=3600, age=200_000)]
+def test_a_census_that_really_stops_is_still_caught():
+    """Removing the bridge must not remove the staleness check itself:
+    86400 declared, 200,000s old -> STALE at 2 x 86400."""
+    rows = [row("supply_escrow_walker", cadence=86400, age=200_000)]
     r = reasons_for(rows, "supply_escrow_walker")
     assert r and r[0].startswith("STALE ")
+
+
+def test_a_stale_declared_cadence_is_now_taken_at_face_value():
+    """The behaviour CHANGE this removal ships, stated explicitly rather than
+    left implicit: a row still declaring the old 3600 is now judged at
+    2 x 3600, not silently corrected to 86400. That is correct going forward
+    -- the walker re-stamps its real cadence on every run, so a 3600 here
+    would mean the walker genuinely claims hourly -- but it is the reason the
+    override could not be deleted before the re-stamp landed.
+    """
+    rows = [row("supply_escrow_walker", cadence=3600, age=40_000)]
+    r = reasons_for(rows, "supply_escrow_walker")
+    assert r and r[0].startswith("STALE "), (
+        "with the bridge gone a declared 3600 must be honoured as declared: "
+        f"{r}"
+    )
 
 
 # ── guard-the-guard: the exemption maps cannot rot ───────────────────
