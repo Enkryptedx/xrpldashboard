@@ -1298,6 +1298,33 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_issuer_facts_writer.py -q
 
+      # Pacing + overload backoff for the issuer walk.
+      #
+      # 2026-11-29 07:07-07:18 ET I took our own rippled down with this
+      # writer's first dry run: ~2 RPC per issuer with NO sleep and 3 retries
+      # per failure at a 0.4s step, sustaining 500 issuers / 27s = 18.5
+      # issuers/s = ~37 RPC/s. At 7,500 of 14,368 the node began answering
+      # HTTP 503 "Server is overloaded" and a second process could not reach
+      # it at all. The retry logic was the aggravating factor -- it retried
+      # STRAIGHT INTO the 503, which is indistinguishable from attacking it.
+      #
+      # Blast radius was limited because the site serves from Postgres: / and
+      # /tokens stayed 200, no walker failed, token_volume and page_views
+      # ingest were continuous, and public_route_200_canary + xrpl_stream both
+      # succeeded INSIDE the window. Nothing paged. But the node behind every
+      # sovereign data path was refusing requests.
+      #
+      # These tests assert the guards are EXERCISED, not merely present: that
+      # the walk sleeps once per issuer, that a 503 waits seconds rather than
+      # retrying in 0.4s, that repeated overload aborts the whole run, and
+      # that a non-full server_state refuses to start. A constant nobody
+      # reads is not a rate limit -- which is exactly how the unpaced version
+      # passed my own review.
+      - name: issuer walk is paced and backs off on overload (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_issuer_facts_pacing.py -q
+
       # /tokens precomputed summary (house pattern from /nfts). One walker
       # row replaces 9 independent per-worker caches: live probes showed
       # cold-worker TTFB 7-12 s because 3 dynos x 3 gunicorn workers each
