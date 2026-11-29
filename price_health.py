@@ -1,0 +1,279 @@
+"""Per-source health for the XRP/USD price check, each venue in its own terms.
+
+WHY. The old guard (`_rlusd_diverges_from_both`) refused to serve whenever
+RLUSD disagreed with EVERY sanity source by >3%. It had no notion of health,
+so on 2026-11-29 two dead pools outvoted a live one:
+
+    RLUSD         1,910,791 XRP reserve   impact@$1k  0.37%
+    USDC            140,613 XRP reserve   impact@$1k  0.86%
+    USD.GateHub      10,035 XRP reserve   impact@$1k  9.01%
+    USD.Bitstamp      4,040 XRP reserve   impact@$1k 20.16%
+
+GateHub and Bitstamp had drifted +14% and +5% off market, both disagreed with
+RLUSD, so the oracle withheld every USD figure site-wide — while RLUSD and
+USDC agreed with each other AND with an outside reference to within 0.1%.
+The guard could not tell "the primary is wrong" from "both references are
+dead", because it only ever compared them to each other.
+
+HEALTH IS MEASURED ON THE VENUE WE PRICE FROM. The oracle derives its number
+from AMM pool reserves (`amm_info`), not order books — `book_offers` appears
+zero times in price_oracle.py. So an AMM is judged on reserve size and price
+impact; "spread" is meaningless for a constant-product curve. An order book
+is judged on depth and spread. Mixing the two was a real mistake made and
+caught during this work.
+
+A cross-check may be either venue, and the XRP/USDC ORDER BOOK is included
+as a backup so one small pool draining cannot switch the price off.
+"""
+from __future__ import annotations
+
+# ── thresholds (Charlie, 2026-11-29) ────────────────────────────────
+#
+# Set from the live measurements above, not from taste. Each separates the
+# live venues from the dead ones by roughly an order of magnitude.
+MIN_AMM_XRP_RESERVE = 100_000.0   # RLUSD 1.91M, USDC 140K pass; GH 10K, BS 4K fail
+MAX_AMM_IMPACT_PCT = 1.0          # RLUSD 0.37%, USDC 0.86% pass; GH 9.01%, BS 20.16% fail
+AMM_IMPACT_NOTIONAL_USD = 1_000.0
+
+MIN_BOOK_DEPTH_USD = 10_000.0     # RLUSD $54K, USDC $42K pass; GH $4.2K, BS $4 fail
+MAX_BOOK_SPREAD_PCT = 1.0         # RLUSD 0.07%, USDC 0.18% pass; GH 1.31%, BS 4.73% fail
+
+MAX_DIVERGENCE_PCT = 3.0
+
+# NOTE on 1.0 vs 1.5 for MAX_AMM_IMPACT_PCT: USDC measured 0.86%, only 14%
+# under this ceiling, so a modest withdrawal removes our only cross-check and
+# fails the site closed. Charlie ruled 1.0% and added the XRP/USDC ORDER BOOK
+# as a second USDC source precisely so that one pool cannot do that.
+
+AGREED = "agreed"
+DISAGREED = "disagreed"
+IGNORED = "ignored"
+
+# ── USDC issuer, READ from our verified records ─────────────────────
+#
+# NEVER hand-type this. price_oracle._STABLE_KEYS carried
+#   ("USDC", "rcEGREd8NmkKRE8GE424sksyt1tJVFZwu")  # placeholder
+# with both a wrong address AND the wrong currency format (bare "USDC"
+# instead of the 40-char hex), so it could never match a real trustline and
+# USDC was silently absent from the anchor set entirely.
+#
+# token_names.json holds the walker-verified entry: tier `toml`, verified_via
+# https://circle.com/.well-known/xrp-ledger.toml. Reading it means the
+# cross-check issuer is whatever we have actually proven, and a test asserts
+# the two agree.
+USDC_HEX = "5553444300000000000000000000000000000000"
+_TOKEN_NAMES = "/Users/charliebruce/xrpl_test/token_names.json"
+
+
+def verified_usdc_issuer(path: str = _TOKEN_NAMES) -> str:
+    """The Circle USDC issuer from our verified records. Raises if absent
+    or not toml-verified -- failing loudly beats falling back to a guess."""
+    import json
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    for rec in data.values():
+        if not isinstance(rec, dict):
+            continue
+        if str(rec.get("currency_display", "")).upper() != "USDC":
+            continue
+        issuer = rec.get("issuer")
+        tier = rec.get("tier")
+        via = str(rec.get("verified_via") or "")
+        if not issuer:
+            continue
+        if tier != "toml" or "circle.com" not in via:
+            raise ValueError(
+                f"USDC record for {issuer} is not toml-verified against "
+                f"circle.com (tier={tier!r}, verified_via={via!r})")
+        return issuer
+    raise ValueError(f"no verified USDC record found in {path}")
+
+
+class Verdict:
+    """One source's health and, if healthy, its agreement with the primary."""
+
+    def __init__(self, name: str, venue: str, price: float | None,
+                 healthy: bool, reason: str = "",
+                 numbers: str = ""):
+        self.name = name
+        self.venue = venue          # "pool" | "book"
+        self.price = price
+        self.healthy = healthy
+        self.reason = reason        # why ignored, when unhealthy
+        self.numbers = numbers      # the measurements, for the log
+        self.status = IGNORED if not healthy else None
+        self.divergence_pct: float | None = None
+
+    def as_phrase(self) -> str:
+        """The per-source fragment shown in the failure hover."""
+        if self.status == IGNORED:
+            return f"{self.name} ignored — {self.reason}"
+        if self.status == DISAGREED:
+            return (f"{self.name} disagreed — {self.divergence_pct:.2f}% apart, "
+                    f"above the {MAX_DIVERGENCE_PCT:.0f}% limit")
+        return f"{self.name} agreed — {self.divergence_pct:.2f}% apart"
+
+
+def amm_impact_pct(xrp_reserve: float, token_reserve: float,
+                   fee_pct: float, notional_usd: float = AMM_IMPACT_NOTIONAL_USD
+                   ) -> float | None:
+    """Price impact of buying `notional_usd` of XRP from the pool.
+
+    Constant product: paying dy tokens (net of fee) returns
+    dx = X*dy/(Y+dy). Impact is how far the effective rate lands from spot.
+    A pool with no spread still punishes size, which is the AMM analogue of a
+    wide book.
+    """
+    if xrp_reserve <= 0 or token_reserve <= 0 or notional_usd <= 0:
+        return None
+    spot_usd_per_xrp = token_reserve / xrp_reserve
+    dy = notional_usd * (1.0 - max(0.0, fee_pct) / 100.0)
+    dx = xrp_reserve * dy / (token_reserve + dy)
+    if dx <= 0:
+        return None
+    effective = notional_usd / dx          # USD per XRP actually paid
+    return abs(effective - spot_usd_per_xrp) / spot_usd_per_xrp * 100.0
+
+
+def amm_verdict(name: str, xrp_reserve: float, token_reserve: float,
+                fee_pct: float) -> Verdict:
+    """Health of an AMM pool: reserve size AND price impact at $1,000."""
+    if xrp_reserve <= 0 or token_reserve <= 0:
+        return Verdict(name, "pool", None, False, "pool is empty",
+                       "xrp_reserve=0")
+    price = token_reserve / xrp_reserve
+    impact = amm_impact_pct(xrp_reserve, token_reserve, fee_pct)
+    nums = (f"xrp_reserve={xrp_reserve:,.0f} token_reserve={token_reserve:,.0f} "
+            f"fee={fee_pct:.3f}% impact@${AMM_IMPACT_NOTIONAL_USD:,.0f}="
+            f"{(impact if impact is not None else float('nan')):.2f}%")
+    why = []
+    if xrp_reserve < MIN_AMM_XRP_RESERVE:
+        why.append(f"pool holds {xrp_reserve:,.0f} XRP, "
+                   f"below {MIN_AMM_XRP_RESERVE:,.0f}")
+    if impact is None or impact > MAX_AMM_IMPACT_PCT:
+        shown = "unknown" if impact is None else f"{impact:.2f}%"
+        why.append(f"a ${AMM_IMPACT_NOTIONAL_USD:,.0f} trade moves the price "
+                   f"{shown}, above {MAX_AMM_IMPACT_PCT:.1f}%")
+    return Verdict(name, "pool", price, not why, "; ".join(why), nums)
+
+
+def book_verdict(name: str, best_bid: float | None, best_ask: float | None,
+                 depth_within_1pct_usd: float) -> Verdict:
+    """Health of an order book: depth within 1% AND spread."""
+    if not best_bid or not best_ask or best_bid <= 0 or best_ask <= 0:
+        return Verdict(name, "book", None, False, "empty order book", "no offers")
+    mid = (best_bid + best_ask) / 2.0
+    spread = (best_ask - best_bid) / mid * 100.0
+    nums = (f"bid={best_bid:.4f} ask={best_ask:.4f} spread={spread:.2f}% "
+            f"depth_1pct=${depth_within_1pct_usd:,.0f}")
+    why = []
+    if depth_within_1pct_usd < MIN_BOOK_DEPTH_USD:
+        why.append(f"depth ${depth_within_1pct_usd:,.0f} within 1%, "
+                   f"below ${MIN_BOOK_DEPTH_USD:,.0f}")
+    if spread > MAX_BOOK_SPREAD_PCT:
+        why.append(f"spread {spread:.2f}%, above {MAX_BOOK_SPREAD_PCT:.1f}%")
+    return Verdict(name, "book", mid, not why, "; ".join(why), nums)
+
+
+class Decision:
+    """The overall outcome. `price` is None whenever we fail closed."""
+
+    def __init__(self, price: float | None, primary: Verdict,
+                 crosschecks: list[Verdict], failure_reason: str = ""):
+        self.price = price
+        self.primary = primary
+        self.crosschecks = crosschecks
+        self.failure_reason = failure_reason
+
+    @property
+    def serving(self) -> bool:
+        return self.price is not None
+
+
+def evaluate(primary: Verdict, crosschecks: list[Verdict],
+             usdc_names: tuple[str, ...]) -> Decision:
+    """Serve the primary pool's price only if ALL of:
+
+      * the primary pool is healthy;
+      * at least one healthy USDC source exists (pool OR book);
+      * every healthy cross-check agrees with the primary within 3%.
+
+    Otherwise fail closed. The second condition is what stops a lone thin
+    pool deciding the site's price, and the third is what stops health
+    filtering alone from waving through a primary that has itself drifted.
+    """
+    if not primary.healthy:
+        return Decision(None, primary, crosschecks,
+                        "the XRP/RLUSD pool is too small or too costly to "
+                        "trade to derive a price from")
+
+    healthy = [c for c in crosschecks if c.healthy]
+    for c in healthy:
+        c.divergence_pct = abs(primary.price - c.price) / primary.price * 100.0
+        c.status = (DISAGREED if c.divergence_pct > MAX_DIVERGENCE_PCT
+                    else AGREED)
+
+    healthy_usdc = [c for c in healthy if c.name in usdc_names]
+    if not healthy_usdc:
+        return Decision(None, primary, crosschecks,
+                        "no healthy XRP/USDC source was available to "
+                        "cross-check against")
+
+    if any(c.status == DISAGREED for c in healthy):
+        return Decision(None, primary, crosschecks,
+                        "a healthy cross-check disagreed with the "
+                        "XRP/RLUSD pool")
+
+    return Decision(primary.price, primary, crosschecks)
+
+
+# ── strings ─────────────────────────────────────────────────────────
+
+SOURCE_LINE = ("derived from the XRP/RLUSD pool on the XRP Ledger, "
+               "cross-checked against XRP/USDC")
+FAILURE_HEADER = "XRP price unavailable"
+
+
+def failure_hover(decision: Decision) -> str:
+    """Assemble the failure hover. REFUSES to build one for a serving
+    verdict — a serving decision must never be able to render
+    "XRP price unavailable", so this raises rather than returning text a
+    caller might paste into the header.
+    """
+    if decision.serving:
+        raise ValueError(
+            "failure_hover() called on a SERVING decision; a served price "
+            "must never render the unavailable string")
+    parts = [f"No XRP/USD price could be verified: {decision.failure_reason}."]
+    if decision.primary.healthy and decision.primary.price:
+        parts.append(f"XRP/RLUSD pool ${decision.primary.price:.4f}.")
+    else:
+        parts.append(f"XRP/RLUSD pool ignored — {decision.primary.reason}.")
+    for c in decision.crosschecks:
+        parts.append(c.as_phrase() + ".")
+    return " ".join(parts)
+
+
+def log_row(decision: Decision, outside_label: str,
+            outside_price: float | None) -> dict:
+    """One structured row per hourly sample, for methodology history.
+
+    Carries every source's price, its health numbers and verdict, plus the
+    overall decision — the 7/30-day failure-rate question could not be
+    answered tonight because nothing retained this.
+    """
+    srcs = [decision.primary] + list(decision.crosschecks)
+    return {
+        "decision": "serve" if decision.serving else "fail_closed",
+        "served_price": decision.price,
+        "failure_reason": decision.failure_reason or None,
+        "outside_reference_label": outside_label,
+        "outside_reference_price": outside_price,
+        "sources": [
+            {"name": s.name, "venue": s.venue, "price": s.price,
+             "healthy": s.healthy, "status": s.status,
+             "divergence_pct": s.divergence_pct,
+             "reason": s.reason or None, "numbers": s.numbers}
+            for s in srcs
+        ],
+    }
