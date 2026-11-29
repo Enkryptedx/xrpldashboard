@@ -68,7 +68,8 @@ def test_the_walk_sleeps_once_per_issuer(monkeypatch):
     monkeypatch.setattr(W, "assert_node_full", lambda: "full")
     monkeypatch.setattr(W, "rpc", lambda m, p, tries=3: {
         "info": {"validated_ledger": {"seq": 100}}})
-    monkeypatch.setattr(W, "fetch_issuer", lambda i, l: {"issuer": i})
+    # third arg is the errors dict fetch_issuer now records reasons into
+    monkeypatch.setattr(W, "fetch_issuer", lambda i, l, e=None: {"issuer": i})
     monkeypatch.setattr(W, "read_issuer_set", lambda cur: ["rA", "rB", "rC"])
     monkeypatch.setattr(W, "read_existing", lambda cur: {})
     monkeypatch.setattr(W, "save_cursor", lambda *a: None)
@@ -90,7 +91,7 @@ def test_the_run_reports_its_own_request_rate(monkeypatch):
     monkeypatch.setattr(W, "assert_node_full", lambda: "full")
     monkeypatch.setattr(W, "rpc", lambda m, p, tries=3: {
         "info": {"validated_ledger": {"seq": 1}}})
-    monkeypatch.setattr(W, "fetch_issuer", lambda i, l: {"issuer": i})
+    monkeypatch.setattr(W, "fetch_issuer", lambda i, l, e=None: {"issuer": i})
     monkeypatch.setattr(W, "read_issuer_set", lambda cur: ["rA"])
     monkeypatch.setattr(W, "read_existing", lambda cur: {})
     monkeypatch.setattr(W, "save_cursor", lambda *a: None)
@@ -156,7 +157,7 @@ def test_limit_bounds_the_walk(monkeypatch):
     monkeypatch.setattr(W, "rpc", lambda m, p, tries=3: {
         "info": {"validated_ledger": {"seq": 1}}})
     monkeypatch.setattr(W, "fetch_issuer",
-                        lambda i, l: seen.append(i) or {"issuer": i})
+                        lambda i, l, e=None: seen.append(i) or {"issuer": i})
     monkeypatch.setattr(W, "read_issuer_set",
                         lambda cur: [f"r{i}" for i in range(50)])
     monkeypatch.setattr(W, "read_existing", lambda cur: {})
