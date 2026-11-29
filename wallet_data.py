@@ -55,6 +55,7 @@ from xrpl.models.requests import (
 from xrpl.models.requests.account_objects import AccountObjectType
 
 import db
+import issuer_kind
 from check_data import _capability_signals
 from sovereign_tunnel_client import (
     SovereignFetcher,
@@ -2031,24 +2032,51 @@ def _fetch_wallet_data_impl(address, lookback_days, collector):
     _flags = int(account_data.get("Flags", 0))
     _regular_key = account_data.get("RegularKey") or None
     _master_disabled = bool(_flags & 0x00100000)   # lsfDisableMaster
-    is_blackholed = _master_disabled and not _regular_key
-    # Well-known blackhole regular keys (accounts with these RegularKeys
-    # are effectively controlled by nobody because the private keys are
-    # public / mathematically un-derivable). Sourced from XRPL folklore
-    # + issuer TOMLs.
+
+    # ── SHARED VERDICT (2026-11-29) ─────────────────────────────────
+    #
+    # This page and issuer_facts used to decide "is this blackholed" from the
+    # same AccountRoot with DIFFERENT rules:
+    #   here          _master_disabled and not _regular_key
+    #   issuer_facts  DisableMaster AND no SignerList
+    #                 AND (RegularKey in sinks OR absent)
+    # so a master-disabled account WITH a SignerList read blackholed here and
+    # False there. The signer list is the point: those signers can still
+    # sign, so "supply is frozen" was a false statement on a public page.
+    #
+    # signer_lists=True is ALREADY on _fetch_account_info (see :743), so this
+    # costs no extra round-trip -- the response is already in `info`.
+    _kind = issuer_kind.classify(account_data)
+    _has_signers = issuer_kind.has_signer_list(info)
+    _verdict = issuer_kind.blackholed_verdict(
+        account_data, _has_signers, _kind)
+
+    # None for protocol accounts (pool/vault), so these stay strictly False
+    # and no blackhole badge can render for them.
+    is_blackholed = _verdict is True
+    is_blackholed_via_regular_key = issuer_kind.blackholed_via_sink_key(
+        account_data, _has_signers, _kind)
+
+    # Derived FROM the shared classifier so the greeting and the badge row
+    # can never disagree about what this account is.
+    is_amm = _kind == issuer_kind.KIND_AMM_POOL
+    is_vault = _kind == issuer_kind.KIND_VAULT
+    is_protocol_account = issuer_kind.is_protocol_account(_kind)
+
+    # SEPARATE CONCEPT, deliberately NOT narrowed to the two canonical sinks.
+    # is_zero_account asks "is this ADDRESS itself one nobody holds key
+    # material for", which is not the same question as "is this account
+    # blackholed". It keeps the three-entry folklore list, including the
+    # bitmap NAME address, because that address really is un-signable even
+    # though it is not a canonical blackhole RegularKey. The shared module
+    # narrowed only the SINK list used for the blackholed verdict, where
+    # treating an unfamiliar key as a sink would publish a controllable
+    # issuer as unable to mint.
     _WELL_KNOWN_BLACKHOLE_KEYS = {
-        # ACCID_ZERO = rrrrrrrrrrrrrrrrrrrrrhoLvTp (zero-key)
-        "rrrrrrrrrrrrrrrrrrrrrhoLvTp",
-        # ACCID_ONE = rrrrrrrrrrrrrrrrrrrrBZbvji
-        "rrrrrrrrrrrrrrrrrrrrBZbvji",
-        # Bitmap "name" address used by some issuers as a null-key sink
-        "rrrrrrrrrrrrrrrrrNAMEtxvNvQ",
+        "rrrrrrrrrrrrrrrrrrrrrhoLvTp",   # ACCID_ZERO (zero-key)
+        "rrrrrrrrrrrrrrrrrrrrBZbvji",    # ACCID_ONE
+        "rrrrrrrrrrrrrrrrrNAMEtxvNvQ",   # bitmap "name" null-key sink
     }
-    is_blackholed_via_regular_key = (
-        _master_disabled
-        and _regular_key
-        and _regular_key in _WELL_KNOWN_BLACKHOLE_KEYS
-    )
     # Zero-account itself (its OWN address is one of the well-known
     # zero-keys). Flag separately — it's not blackholed, it's just an
     # address nobody controls the key material for.
