@@ -34,7 +34,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeou
 from typing import Optional, Tuple
 
 from xrpl.clients import JsonRpcClient
-from xrpl.models.requests import AMMInfo
+from xrpl.models.requests import AMMInfo, BookOffers
 
 # Reuse the same node config as the rest of the app.
 XRPL_NODE = os.environ.get("XRPL_NODE", "https://s1.ripple.com:51234")
@@ -179,6 +179,25 @@ def _amm_fetch_blocking(currency: str, issuer: str):
         return None
 
 
+def _book_fetch_blocking(taker_gets: dict, taker_pays: dict):
+    """Synchronous book_offers fetch, returning the offers list or [].
+
+    price_oracle had no book_offers call before 2026-11-29 -- the oracle
+    prices from pools. A book is a different VENUE for the same pair, which
+    is what lets the XRP/USDC book stand in as a cross-check when the USDC
+    pool thins out. Same executor and timeout as the AMM path so a slow node
+    cannot stall a Flask request.
+    """
+    try:
+        resp = _client().request(BookOffers(
+            taker_gets=taker_gets, taker_pays=taker_pays,
+            limit=200, ledger_index="validated",
+        ))
+        return (resp.result or {}).get("offers") or []
+    except Exception:
+        return []
+
+
 def _xrp_per_unit_via_amm(currency: str, issuer: str) -> Optional[float]:
     """Query the XRP/<token> AMM and return how many XRP equal 1 unit of the
     token. Returns None if no XRP-paired AMM exists, the request fails, or
@@ -240,6 +259,96 @@ def _rlusd_diverges_from_both(rlusd: float, sanity: list[tuple[str, float]]) -> 
     return True  # every sanity check disagreed
 
 
+def _pool_verdict(name: str, currency: str, issuer: str):
+    """AMM pool health: reserve size and $1,000 price impact.
+
+    Reuses _amm_fetch_blocking so this adds no new transport, but reads the
+    RESERVES and fee rather than only the ratio -- _xrp_per_unit_via_amm
+    returns a midpoint, which cannot tell a $1.9M pool from a $4k one.
+    """
+    try:
+        result = _AMM_EXECUTOR.submit(
+            _amm_fetch_blocking, currency, issuer).result(
+                timeout=AMM_REQUEST_TIMEOUT)
+    except Exception:
+        return price_health.Verdict(name, "pool", None, False,
+                                    "pool request failed", "no response")
+    amm = (result or {}).get("amm") or {}
+    a1, a2 = amm.get("amount"), amm.get("amount2")
+    xrp_side = _amount_xrp(a1) if _amount_xrp(a1) is not None else _amount_xrp(a2)
+    tok = _amount_token(a2) if _amount_token(a2) is not None else _amount_token(a1)
+    if xrp_side is None or tok is None:
+        return price_health.Verdict(name, "pool", None, False,
+                                    "pool not found", "no reserves")
+    fee_pct = float(amm.get("trading_fee") or 0) / 1000.0
+    return price_health.amm_verdict(name, xrp_side, tok[2], fee_pct)
+
+
+def _book_verdict(name: str, currency: str, issuer: str):
+    """Order-book health: depth within 1% of best bid, and spread.
+
+    price_oracle had ZERO book_offers calls before this -- the oracle reads
+    pools. The book is a different VENUE for the same pair, which is why the
+    XRP/USDC book can stand in when the USDC pool thins out.
+    """
+    try:
+        xrp = {"currency": "XRP"}
+        tok = {"currency": currency, "issuer": issuer}
+        asks = _AMM_EXECUTOR.submit(
+            _book_fetch_blocking, xrp, tok).result(timeout=AMM_REQUEST_TIMEOUT)
+        bids = _AMM_EXECUTOR.submit(
+            _book_fetch_blocking, tok, xrp).result(timeout=AMM_REQUEST_TIMEOUT)
+    except Exception:
+        return price_health.Verdict(name, "book", None, False,
+                                    "book request failed", "no response")
+
+    def _px(offer, invert):
+        g, p = offer.get("TakerGets"), offer.get("TakerPays")
+        gv = float(g["value"]) if isinstance(g, dict) else float(g) / 1e6
+        pv = float(p["value"]) if isinstance(p, dict) else float(p) / 1e6
+        if gv <= 0 or pv <= 0:
+            return None
+        return (gv / pv) if invert else (pv / gv)
+
+    ask_px = [v for v in (_px(o, False) for o in asks) if v]
+    bid_px = [v for v in (_px(o, True) for o in bids) if v]
+    best_ask = min(ask_px) if ask_px else None
+    best_bid = max(bid_px) if bid_px else None
+    depth = 0.0
+    if best_bid:
+        floor = best_bid * 0.99
+        for o in bids:
+            if (_px(o, True) or 0) >= floor:
+                g = o.get("TakerGets")
+                depth += (float(g["value"]) if isinstance(g, dict)
+                          else float(g) / 1e6)
+    return price_health.book_verdict(name, best_bid, best_ask, depth)
+
+
+def _evaluate_price_sources():
+    """Build the six sources and apply the rule. One call per venue, all
+    behind the PRICE_TTL cache in xrp_usd(), so a page request never pays
+    for more than one refresh per 60s."""
+    usdc_issuer = None
+    try:
+        usdc_issuer = price_health.verified_usdc_issuer()
+    except Exception as err:
+        logging.getLogger(__name__).error("USDC cross-check unavailable: %s", err)
+
+    primary = _pool_verdict("XRP/RLUSD pool", RLUSD_HEX, RLUSD_ISSUER)
+    crosschecks = []
+    if usdc_issuer:
+        crosschecks.append(_pool_verdict(
+            "USDC pool", price_health.USDC_HEX, usdc_issuer))
+        crosschecks.append(_book_verdict(
+            "USDC book", price_health.USDC_HEX, usdc_issuer))
+    crosschecks.append(_book_verdict("RLUSD book", RLUSD_HEX, RLUSD_ISSUER))
+    crosschecks.append(_pool_verdict("GateHub pool", "USD", USD_GH_ISSUER))
+    crosschecks.append(_pool_verdict("Bitstamp pool", "USD", USD_BITSTAMP_ISSUER))
+    return price_health.evaluate(primary, crosschecks,
+                                 ("USDC pool", "USDC book"))
+
+
 def xrp_usd() -> Optional[float]:
     """USD per 1 XRP, derived from the RLUSD/XRP AMM as the PRIMARY
     anchor, with USD.GH and USD.Bitstamp as sanity checks. Returns:
@@ -256,50 +365,49 @@ def xrp_usd() -> Optional[float]:
     if _cache_has_fresh(("xrp_usd",)):
         return _cache_get(("xrp_usd",))
 
-    # For each anchor (XRP/STABLE), the AMM tells us how many XRP equal 1
-    # stablecoin. If 1 stable ≈ $1, then 1 stable ≈ that-many XRP, so:
-    #     XRP/USD = 1 / (XRP_per_stable)
-    debug = []
-    rlusd_rate = None
-    sanity = []
-    for cur, iss, label in _USD_ANCHORS:
-        xrp_per_stable = _xrp_per_unit_via_amm(cur, iss)
-        if not xrp_per_stable or xrp_per_stable <= 0:
-            continue
-        usd_per_xrp = 1.0 / xrp_per_stable
-        debug.append((label, usd_per_xrp))
-        if label == "RLUSD":
-            rlusd_rate = usd_per_xrp
-        else:
-            sanity.append((label, usd_per_xrp))
+    # HEALTH-FILTERED (2026-11-29). The old path built a `sanity` list of
+    # bare prices and called _rlusd_diverges_from_both, which had no notion
+    # of whether a source was worth listening to. Two dead pools
+    # (GateHub 10,035 XRP, Bitstamp 4,040 XRP) therefore outvoted a live one
+    # (RLUSD 1,910,791 XRP) and withheld every USD figure site-wide, while
+    # RLUSD and USDC agreed with each other to 0.02%.
+    #
+    # Now every source carries a health verdict in ITS OWN terms -- pools on
+    # reserve size and $1,000 price impact, books on depth and spread -- and
+    # price_health.evaluate() applies the rule. _rlusd_diverges_from_both is
+    # no longer on the live path.
+    decision = _evaluate_price_sources()
 
-    _cache_put(("xrp_usd_sources",), debug)
+    # Keep the legacy (label, price) shape for the chip surface, now drawn
+    # from the verdicts so the tooltip and the decision cannot disagree.
+    _cache_put(("xrp_usd_sources",),
+               [(s.name, s.price) for s in
+                [decision.primary] + list(decision.crosschecks)
+                if s.price is not None])
+    _cache_put(("xrp_usd_decision",), decision)
 
-    if rlusd_rate is None:
-        # RLUSD primary unavailable — fail-closed even if sanity checks
-        # resolved. Charlie ruling: RLUSD is the source of truth; the
-        # sanity checks are for divergence detection, not fallback.
-        _cache_put(("xrp_usd",), None)
-        _cache_put(("xrp_usd_fetched_at",), None)
-        _cache_put(("xrp_usd_check_failed",), False)
-        return None
-
-    if _rlusd_diverges_from_both(rlusd_rate, sanity):
-        # RLUSD disagrees with EVERY sanity check by >threshold — refuse
-        # to serve. The chip renders "price check failed"; the tooltip
-        # shows all three values so the reader can see what disagreed.
+    if not decision.serving:
+        # FAIL CLOSED, and clear the value so no stale figure stays
+        # readable. The 2026-11-29 incident left $0.9487 in the header for
+        # hours while the live mid was $0.9263, because the previous value
+        # was never cleared -- a stale number shown as current.
         _cache_put(("xrp_usd",), None)
         _cache_put(("xrp_usd_fetched_at",), int(time.time()))
         _cache_put(("xrp_usd_check_failed",), True)
         return None
 
-    _cache_put(("xrp_usd",), rlusd_rate)
+    _cache_put(("xrp_usd",), decision.price)
     # Stamp the wall-clock time of the successful sample fetch so the
     # header chip can show "as of HH:MM UTC" — a frozen anchor pool set
     # would otherwise be invisible to the reader.
     _cache_put(("xrp_usd_fetched_at",), int(time.time()))
     _cache_put(("xrp_usd_check_failed",), False)
-    return rlusd_rate
+    # decision.price, not the old rlusd_rate local -- that variable was
+    # defined by the sanity-list loop this edit removed, and leaving the
+    # stale `return rlusd_rate` behind raised NameError at the end of the
+    # serve path. The verdict block ran fine, so only a real call through
+    # xrp_usd() surfaced it.
+    return decision.price
 
 
 def xrp_usd_check_failed() -> bool:
