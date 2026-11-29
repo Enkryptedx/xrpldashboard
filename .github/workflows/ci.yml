@@ -1047,6 +1047,30 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_tokens_route_caching.py -q
 
+      # hours_active must count DISTINCT hours, not token_volume rows.
+      #
+      # token_volume is keyed (hour_bucket, currency, issuer, path_type), so a
+      # token that traded through several path types inside ONE hour has one
+      # row per path type for that hour. Both /tokens aggregate queries used
+      # COUNT(*), counting each extra venue as another "active hour". The
+      # path_type domain is AMM / AMM_LP / CLOB / DIRECT / MIXED (plus NULL),
+      # so inflation reached 5x -- and it scaled with venue count, meaning the
+      # busiest, most-viewed tokens were the most wrong.
+      #
+      # Measured live before the fix: 302,592 (currency, issuer, hour) groups
+      # had >1 path_type row; RLUSD reported hours_active=14,420 against 4,840
+      # real hours. tokens.html renders "{{ t.hours_active }}h active", so
+      # /tokens published 14,420 hours (1.6 years) for a table whose entire
+      # history is ~4,900 hours.
+      #
+      # Also guards the opposite error: trade_count must stay a plain SUM
+      # across path types, since a token's trades really are the total across
+      # venues. Deduping those too would undercount every multi-venue token.
+      - name: hours_active counts distinct hours, not rows (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_hours_active_distinct.py -q
+
       # /tokens hero lifted into _compute_hero_30d (pure) + _cached_hero_30d
       # (ttl 300s). Live sub-stage enrich.hero was the largest cost
       # (531-1734 ms/probe): ~530 ms compute over the 1,500-row 30-day
