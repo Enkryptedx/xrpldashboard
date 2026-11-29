@@ -1987,6 +1987,11 @@ def _fetch_wallet_data_impl(address, lookback_days, collector):
             "is_amm": False,
             "is_vault": False,
             "amm_pair": None,
+            # The template tests these; a MISSING key is Jinja-undefined and
+            # therefore falsy, so omitting them here would make the pool and
+            # vault badges silently never render on this early-return path.
+            "issuer_kind": issuer_kind.KIND_ACCOUNT,
+            "is_protocol_account": False,
             "is_blackholed": False,
             "is_blackholed_via_regular_key": False,
             "blackhole_regular_key": None,
@@ -2261,6 +2266,8 @@ def _fetch_wallet_data_impl(address, lookback_days, collector):
         "is_amm": is_amm,
         "is_vault": is_vault,
         "amm_pair": amm_pair,
+        "issuer_kind": _kind,
+        "is_protocol_account": is_protocol_account,
         "is_blackholed": is_blackholed,
         "is_blackholed_via_regular_key": is_blackholed_via_regular_key,
         "blackhole_regular_key": _regular_key if is_blackholed_via_regular_key else None,
