@@ -54,6 +54,36 @@ WALKER_CADENCE_SECONDS = 86400          # daily; matches the plist StartInterval
 ROLLING_BACKUP_TABLE = "issuer_facts_backup_prev"
 NODE = os.environ.get("XRPL_LOCAL_NODE", "http://localhost:5005")
 
+# ── Pacing. This is not a nicety; the unpaced version took the node down ──
+#
+# 2026-11-29 07:07-07:18 ET: the first dry run issued ~2 RPC per issuer with
+# NO sleep, sustaining 500 issuers / 27s = 18.5 issuers/s = ~37 RPC/s. At
+# 7,500 of 14,368 our own rippled started answering
+# HTTP 503 "Server is overloaded" and a second process could not reach it at
+# all. The site stayed up (it serves from Postgres), no walker failed and
+# nothing paged -- but the node that backs every sovereign data path was
+# refusing requests, and the job would have done it again every morning.
+#
+# SLEEP_BETWEEN_ISSUERS is therefore a hard floor, not a tunable. 0.20s with
+# 2 calls per issuer is ~10 RPC/s, a ~26x reduction, putting the full 14,368
+# walk at roughly 48 minutes. Slower is the point.
+SLEEP_BETWEEN_ISSUERS = 0.20
+
+# Backoff on overload. The old code RETRIED STRAIGHT INTO the 503 three
+# times per call, which is what turned a busy node into a refusing one --
+# retrying into an overload is indistinguishable from attacking it.
+OVERLOAD_BACKOFF_SECONDS = (5, 15, 45, 120)
+OVERLOAD_MARKERS = ("server is overloaded", "overloaded", "slowDown", "tooBusy")
+
+# Give up the whole run rather than keep pushing a node that is already
+# struggling. A daily job has nothing to gain from finishing today.
+MAX_OVERLOAD_EVENTS = 25
+
+# Cursor file: a killed run resumes instead of restarting from issuer 0.
+CURSOR_PATH = os.environ.get(
+    "ISSUER_FACTS_CURSOR",
+    "/Users/charliebruce/xrpl_test/launchd_state/issuer_facts_writer_cursor.json")
+
 # AccountRoot flag bits (xrpl.org ledger-entry AccountRoot).
 LSF_REQUIRE_AUTH = 0x00040000
 LSF_DISABLE_MASTER = 0x00100000
@@ -102,31 +132,89 @@ _UPSERT_COLS = (
 log = logging.getLogger(WALKER_NAME)
 
 RPC_CALLS = 0
+OVERLOAD_EVENTS = 0
+SLEEP_SECONDS = 0.0          # cumulative, so the dry run can report real pacing
+
+
+class NodeOverloaded(RuntimeError):
+    """Raised when the node has told us to stop more times than we accept."""
+
+
+def _looks_overloaded(http_body: str) -> bool:
+    low = (http_body or "").lower()
+    return any(m.lower() in low for m in OVERLOAD_MARKERS)
 
 
 def rpc(method: str, params: dict, tries: int = 3):
     """One JSON-RPC call against OUR node, via curl.
 
     curl rather than urllib: this interpreter has no CA bundle and urllib
-    fails every HTTPS call with CERTIFICATE_VERIFY_FAILED (cost a whole
-    wasted run on 2026-11-28). The local node is plain HTTP, but keeping one
-    transport means the phase-2 Clio work does not need a second one.
+    fails every HTTPS call with CERTIFICATE_VERIFY_FAILED. The local node is
+    plain HTTP, but one transport means phase 2's Clio work needs no second.
+
+    OVERLOAD HANDLING is the point of this function. The previous version
+    retried a failed call three times with a 0.4s step, which on 2026-11-29
+    meant it retried STRAIGHT INTO an HTTP 503 "Server is overloaded" --
+    turning a busy node into a refusing one. Retrying into an overload is
+    indistinguishable from attacking it.
+
+    Now: a 503 or an overload marker is NOT a retryable error at the same
+    rate. It waits OVERLOAD_BACKOFF_SECONDS (5s, 15s, 45s, 120s), counts the
+    event, and after MAX_OVERLOAD_EVENTS gives up the entire run by raising
+    NodeOverloaded. A daily job has nothing to gain from finishing today at
+    the cost of the node every other reader depends on.
     """
-    global RPC_CALLS
+    global RPC_CALLS, OVERLOAD_EVENTS, SLEEP_SECONDS
     body = json.dumps({"method": method, "params": [params]})
     for i in range(tries):
         RPC_CALLS += 1
         p = subprocess.run(
-            ["curl", "-s", "--max-time", "30", "-X", "POST", NODE,
+            ["curl", "-s", "-w", "\n%{http_code}", "--max-time", "30",
+             "-X", "POST", NODE,
              "-H", "Content-Type: application/json", "-d", body],
             capture_output=True, text=True)
-        if p.returncode == 0 and p.stdout.strip():
+        out = p.stdout or ""
+        code = out.rsplit("\n", 1)[-1].strip() if "\n" in out else ""
+        payload = out.rsplit("\n", 1)[0] if "\n" in out else out
+
+        if code == "503" or _looks_overloaded(payload):
+            OVERLOAD_EVENTS += 1
+            if OVERLOAD_EVENTS > MAX_OVERLOAD_EVENTS:
+                raise NodeOverloaded(
+                    f"node reported overload {OVERLOAD_EVENTS} times; "
+                    f"stopping rather than pushing further")
+            wait = OVERLOAD_BACKOFF_SECONDS[
+                min(i, len(OVERLOAD_BACKOFF_SECONDS) - 1)]
+            log.warning("node overloaded (event %d) - backing off %ss",
+                        OVERLOAD_EVENTS, wait)
+            time.sleep(wait)
+            SLEEP_SECONDS += wait
+            continue
+
+        if p.returncode == 0 and payload.strip():
             try:
-                return json.loads(p.stdout).get("result", {})
+                return json.loads(payload).get("result", {})
             except Exception:
                 pass
         time.sleep(0.4 * (i + 1))
+        SLEEP_SECONDS += 0.4 * (i + 1)
     return {"_err": "rpc_failed"}
+
+
+def assert_node_full() -> str:
+    """Hard stop unless the node is `full`.
+
+    A node that has dropped to `connected`, `syncing` or `tracking` is either
+    catching up or struggling, and hammering it with 28,700 calls is the
+    worst possible time to do so. Checked before the walk and again
+    periodically during it.
+    """
+    si = rpc("server_info", {})
+    state = ((si.get("info") or {}).get("server_state") or "unknown")
+    if state != "full":
+        raise NodeOverloaded(
+            f"node server_state={state!r}, refusing to walk 14k issuers")
+    return state
 
 
 def hex_to_domain(h) -> str | None:
@@ -353,12 +441,45 @@ def apply_plan(cur, plan: dict) -> int:
     return len(rows)
 
 
-def run(dry_run: bool = True) -> dict:
+def load_cursor() -> dict:
+    try:
+        with open(CURSOR_PATH) as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def save_cursor(last_issuer: str | None, done: int, total: int) -> None:
+    """Persist progress so a killed run resumes instead of restarting.
+
+    The 2026-11-29 run was SIGTERMed at 7,500 of 14,368 and all of that work
+    was thrown away because nothing was written down. On a job that paces
+    itself to ~48 minutes, restarting from zero is most of an hour of node
+    load for no new information.
+    """
+    try:
+        os.makedirs(os.path.dirname(CURSOR_PATH), exist_ok=True)
+        with open(CURSOR_PATH, "w") as fh:
+            json.dump({"last_issuer": last_issuer, "done": done,
+                       "total": total,
+                       "at": dt.datetime.now(dt.timezone.utc).isoformat()}, fh)
+    except Exception as e:  # noqa: BLE001
+        log.warning("cursor write failed: %s", type(e).__name__)
+
+
+def run(dry_run: bool = True, limit: int | None = None,
+        resume: bool = False) -> dict:
     import db
     import token_facts_writer as TFW
     t0 = time.perf_counter()
-    global RPC_CALLS
+    global RPC_CALLS, OVERLOAD_EVENTS, SLEEP_SECONDS
     RPC_CALLS = 0
+    OVERLOAD_EVENTS = 0
+    SLEEP_SECONDS = 0.0
+
+    # Refuse to start unless the node is healthy. Walking 14k issuers against
+    # a syncing or struggling node is the worst possible time to do it.
+    state_at_start = assert_node_full()
     si = rpc("server_info", {})
     ledger_idx = None
     try:
@@ -370,23 +491,61 @@ def run(dry_run: bool = True) -> dict:
         with conn.cursor() as cur:
             issuers = read_issuer_set(cur)
             existing = read_existing(cur)
+
+    total_in_set = len(issuers)
+    skipped_resume = 0
+    if resume:
+        last = (load_cursor() or {}).get("last_issuer")
+        if last and last in issuers:
+            skipped_resume = issuers.index(last) + 1
+            issuers = issuers[skipped_resume:]
+            log.info("resuming after %s (%d already done)", last, skipped_resume)
+    if limit:
+        issuers = issuers[:limit]
+
     fetched = {}
+    rpc_errors = 0
+    states_seen = {state_at_start}
     for n, iss in enumerate(issuers, 1):
         r = fetch_issuer(iss, ledger_idx)
         if r is not None:
             fetched[iss] = r
-        if n % 500 == 0:
-            log.info("fetched %d/%d rpc=%d", n, len(issuers), RPC_CALLS)
+        else:
+            rpc_errors += 1
+        # PACING: the floor that keeps the node under ~10 RPC/s. Without it
+        # this loop sustained ~37 RPC/s and drove our rippled to HTTP 503.
+        time.sleep(SLEEP_BETWEEN_ISSUERS)
+        SLEEP_SECONDS += SLEEP_BETWEEN_ISSUERS
+        if n % 250 == 0:
+            # Re-check health mid-walk, not just at the start: a node can
+            # leave `full` because of something else entirely, and we should
+            # stop adding to its load when it does.
+            states_seen.add(assert_node_full())
+        if n % 100 == 0:
+            save_cursor(iss, skipped_resume + n, total_in_set)
+            log.info("fetched %d/%d rpc=%d overload=%d err=%d",
+                     n, len(issuers), RPC_CALLS, OVERLOAD_EVENTS, rpc_errors)
 
     plan = plan_changes(issuers, existing, fetched)
+    elapsed = time.perf_counter() - t0
+    busy = max(elapsed - SLEEP_SECONDS, 0.001)
     result = {
-        "issuers_in_set": len(issuers),
+        "issuers_in_set": total_in_set,
+        "issuers_walked": len(issuers),
+        "limit": limit,
+        "resumed_after": skipped_resume or None,
         "existing_rows": len(existing),
         "added": len(plan["added"]),
         "changed": len(plan["changed"]),
         "unchanged": len(plan["unchanged"]),
         "unresolved": len(plan["unresolved"]),
         "rpc_calls": RPC_CALLS,
+        "rpc_errors": rpc_errors,
+        "overload_events": OVERLOAD_EVENTS,
+        "rpc_per_sec_wall": round(RPC_CALLS / elapsed, 2),
+        "rpc_per_sec_busy": round(RPC_CALLS / busy, 2),
+        "sleep_seconds": round(SLEEP_SECONDS, 1),
+        "node_states_seen": sorted(states_seen),
         "max_completeness": PHASE1_MAX_COMPLETENESS,
         "dry_run": dry_run,
     }
@@ -410,13 +569,25 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", default=False)
     ap.add_argument("--apply", action="store_true", default=False)
+    ap.add_argument("--limit", type=int, default=None,
+                    help="walk only the first N issuers; prove the shape on a "
+                         "bounded slice before touching all 14k")
+    ap.add_argument("--resume", action="store_true", default=False,
+                    help="continue after the cursor's last_issuer")
     a = ap.parse_args()
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(name)s] %(levelname)s %(message)s")
     if not a.apply:
         a.dry_run = True
-    res = run(dry_run=a.dry_run)
+    try:
+        res = run(dry_run=a.dry_run, limit=a.limit, resume=a.resume)
+    except NodeOverloaded as e:
+        # Deliberately a non-zero exit WITHOUT a walker_health ok stamp: the
+        # run did not complete, and pretending otherwise is how a job reports
+        # green while doing nothing.
+        log.error("ABORTED: %s", e)
+        return 2
     log.info("%s %s", "DRY-RUN" if res["dry_run"] else "APPLIED",
              json.dumps(res, sort_keys=True))
     if not res["dry_run"]:
