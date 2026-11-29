@@ -427,7 +427,7 @@ def plan_changes(issuers: list[str], existing: dict,
     verifications. New issuers get 'unchecked', which is true.
     """
     plan = {"added": {}, "changed": {}, "unchanged": [], "unresolved": [],
-            "blackholed_f2t": [], "blackholed_t2f": [], "domain_changed": []}
+            "blackholed_transitions": {}, "domain_changed": []}
     for iss in issuers:
         new = fetched.get(iss)
         if new is None:
@@ -455,9 +455,18 @@ def plan_changes(issuers: list[str], existing: dict,
             # "what actually moved", and blackholed is trust-relevant enough
             # that its direction matters: false->true asserts an issuer can
             # never mint again, true->false retracts that.
-            ob, nb = bool(old.get("blackholed")), bool(row.get("blackholed"))
+            # Three states, not two. The previous version did
+            #   ob, nb = bool(old.get(...)), bool(row.get(...))
+            # and bool(None) is False, so every true->NULL transition was
+            # filed as true->false. The 2026-11-29 dry run reported
+            # "True->False 254" when all 254 were AMM pools going to NULL --
+            # the behaviour was right and the label was wrong, which is the
+            # worse failure of the two because it reads as correct.
+            ob = _tri(old.get("blackholed"))
+            nb = _tri(row.get("blackholed"))
             if ob != nb:
-                plan["blackholed_f2t" if nb else "blackholed_t2f"].append(iss)
+                plan["blackholed_transitions"].setdefault(
+                    f"{ob}->{nb}", []).append(iss)
             if _norm(row.get("domain")) != _norm(old.get("domain")):
                 plan["domain_changed"].append(iss)
         else:
@@ -554,6 +563,11 @@ def apply_plan(cur, plan: dict) -> int:
                observed_ledger_idx  = EXCLUDED.observed_ledger_idx,
                observed_at          = NOW()""")
     return len(rows)
+
+
+def _tri(v) -> str:
+    """true | false | null -- NULL is a distinct state, never falsy."""
+    return "null" if v is None else ("true" if v else "false")
 
 
 def _tally(values) -> dict:
@@ -681,9 +695,11 @@ def run(dry_run: bool = True, limit: int | None = None,
         "blackholed_before": _tally(
             ("null" if v.get("blackholed") is None else str(v.get("blackholed")))
             for k, v in existing.items() if k in fetched),
-        "blackholed_false_to_true": len(plan["blackholed_f2t"]),
-        "blackholed_true_to_false": len(plan["blackholed_t2f"]),
-        "blackholed_t2f_sample": plan["blackholed_t2f"][:10],
+        # Every observed transition, keyed "from->to" over true/false/null.
+        "blackholed_transitions": {k: len(v) for k, v in sorted(
+            plan["blackholed_transitions"].items())},
+        "blackholed_transition_samples": {k: v[:5] for k, v in sorted(
+            plan["blackholed_transitions"].items())},
         "domain_changed": len(plan["domain_changed"]),
         "domain_changed_sample": plan["domain_changed"][:10],
         "rpc_calls": RPC_CALLS,

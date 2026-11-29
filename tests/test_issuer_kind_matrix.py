@@ -186,6 +186,53 @@ def test_empty_account_data_is_recorded_distinctly(monkeypatch):
     assert errs["rX"] == "empty_account_data"
 
 
+# ── flip counting: NULL is a third state ───────────────────────────
+
+def _plan_for(old_bh, new_bh, kind):
+    old = {"rA": {"blackholed": old_bh, "domain": "x",
+                  "domain_two_way_proof": "pass"}}
+    new = {"rA": {"issuer": "rA", "issuer_kind": kind, "domain": "x",
+                  "account_flags": 0, "blackholed": new_bh,
+                  "default_ripple": False, "transfer_rate": None,
+                  "require_auth": False, "has_signer_list": False,
+                  "regular_key": None, "observed_ledger_idx": 1}}
+    return W.plan_changes(["rA"], old, new)["blackholed_transitions"]
+
+
+def test_tri_state_helper():
+    assert (W._tri(True), W._tri(False), W._tri(None)) == ("true", "false", "null")
+
+
+def test_true_to_null_is_never_counted_as_true_to_false():
+    """THE regression. The old counter did bool(old), bool(new), and
+    bool(None) is False, so every true->NULL was filed as true->false. The
+    2026-11-29 dry run reported "True->False 254" when all 254 were AMM pools
+    going to NULL -- right behaviour, wrong label, which reads as correct and
+    is therefore the worse of the two failures."""
+    t = _plan_for(True, None, W.KIND_AMM)
+    assert t == {"true->null": ["rA"]}, t
+    assert "true->false" not in t
+
+
+@pytest.mark.parametrize("old_bh,new_bh,kind,key", [
+    (False, True, W.KIND_ACCOUNT, "false->true"),
+    (True, False, W.KIND_ACCOUNT, "true->false"),
+    (None, True, W.KIND_ACCOUNT, "null->true"),
+    (None, False, W.KIND_ACCOUNT, "null->false"),
+    (False, None, W.KIND_AMM, "false->null"),
+])
+def test_each_transition_gets_its_own_key(old_bh, new_bh, kind, key):
+    t = _plan_for(old_bh, new_bh, kind)
+    assert list(t) == [key], t
+
+
+@pytest.mark.parametrize("bh,kind", [
+    (True, W.KIND_ACCOUNT), (False, W.KIND_ACCOUNT), (None, W.KIND_AMM)])
+def test_no_change_records_no_transition(bh, kind):
+    """Including null->null, which bool() comparison would also have hidden."""
+    assert _plan_for(bh, bh, kind) == {}
+
+
 def test_upsert_never_writes_the_protected_columns():
     for col in ("first_ledger_seen", "trustline_count", "first_seen_at"):
         assert col not in W._UPSERT_COLS
