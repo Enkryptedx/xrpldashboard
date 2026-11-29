@@ -6857,10 +6857,42 @@ def read_token_volume_aggregates(hours_back=None, limit=50):
         cutoff = int(time.time() // 3600) - hours_back
         where = "WHERE hour_bucket >= %s"
         params.append(cutoff)
+    # REVERTED 2026-11-29: COUNT(*), not COUNT(DISTINCT hour_bucket).
+    #
+    # KNOWN WRONG, DELIBERATELY. token_volume is keyed
+    # (hour_bucket, currency, issuer, path_type), so a token trading through
+    # several path types in one hour has one row per path type and COUNT(*)
+    # counts each as another "active hour". hours_active is therefore
+    # OVER-COUNTED by up to 5x (AMM / AMM_LP / CLOB / DIRECT / MIXED), worst
+    # on the busiest tokens: RLUSD reports ~14,420 against 4,840 real hours.
+    #
+    # #215 fixed that and had to be reverted, because correctness here cost
+    # more than it bought:
+    #   COUNT(DISTINCT hour_bucket)  9.55s  (5.70s warm)
+    #   COUNT(*)                     0.73s
+    # 1.17M buffer READS over 2.1M rows / 28,055 groups, so it is I/O-bound.
+    # statement_timeout is 25s and tokens_summary_walker's whole tick ran
+    # 11.6s before #215 and 17.9s after, leaving ~7s of headroom. It began
+    # timing out intermittently at 21:37 ET and continuously through the
+    # 22:00-22:34 pg_backup window, which froze the precomputed
+    # tokens_summary row /tokens renders from. Stale trade data for every
+    # visitor beats a cosmetically wrong hour count for a few.
+    #
+    # Re-landing needs a cheaper equivalent, NOT this query. A two-level
+    # pre-aggregate measured 3.14s but did not return identical rows on a
+    # first pass (unproven: likely ORDER BY ties with no tiebreaker plus a
+    # live table, but unproven is unproven). Prove equivalence across all
+    # 28,055 groups in ONE snapshot, or add an index that supports the
+    # distinct count, before changing this line again.
+    #
+    # read_token_warning_aggregates below KEEPS COUNT(DISTINCT): it is a
+    # fixed 24h window (~10k rows), nowhere near the timeout. The two
+    # functions therefore disagree on hours_active, and that asymmetry is
+    # intentional rather than an oversight.
     sql = (
         "SELECT currency, issuer, "
         "       SUM(trade_count) AS trades, "
-        "       COUNT(DISTINCT hour_bucket) AS hours_active "
+        "       COUNT(*) AS hours_active "
         f"FROM token_volume {where} "
         "GROUP BY currency, issuer "
         "ORDER BY trades DESC LIMIT %s"

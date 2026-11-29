@@ -1,31 +1,36 @@
-"""hours_active must count DISTINCT hours, not token_volume rows.
+"""hours_active: what each /tokens aggregate counts, and why they differ.
 
-token_volume is keyed (hour_bucket, currency, issuer, path_type). A token that
-traded through several path types inside ONE hour therefore has one row per
-path type for that hour. Both /tokens aggregate queries used COUNT(*), so each
-extra venue in the same hour was counted as another "active hour".
+ORIGINAL BUG (#215 fixed it): token_volume is keyed
+(hour_bucket, currency, issuer, path_type), so a token trading through several
+path types in ONE hour has one row per path type for that hour. COUNT(*)
+counts each as another "active hour", inflating hours_active by up to 5x
+(AMM / AMM_LP / CLOB / DIRECT / MIXED), worst on the busiest tokens.
 
-The path_type domain in production is AMM / AMM_LP / CLOB / DIRECT / MIXED
-(plus NULL), so the inflation factor reaches 5x -- and it scaled with how many
-venues a token traded on, meaning the BUSIEST, most-viewed tokens were the
-most wrong.
+REVERTED 2026-11-29. Correctness in read_token_volume_aggregates cost more
+than it bought:
 
-Measured on production before the fix:
+    COUNT(DISTINCT hour_bucket)   9.55s  (5.70s warm)
+    COUNT(*)                      0.73s
 
-    302,592  (currency, issuer, hour) groups had >1 path_type row
-    RLUSD    COUNT(*) = 14,420   COUNT(DISTINCT hour_bucket) = 4,840
-    PLX      COUNT(*) = 13,408   COUNT(DISTINCT hour_bucket) = 4,839
-    FUZZY    COUNT(*) = 12,083   COUNT(DISTINCT hour_bucket) = 4,837
+1.17M buffer READS over 2.1M rows / 28,055 groups -- I/O-bound.
+statement_timeout is 25s, and tokens_summary_walker's whole tick ran 11.6s
+before #215 and 17.9s after, leaving ~7s of headroom. It began timing out
+intermittently at 21:37 ET and continuously through the 22:00-22:34 pg_backup
+window, freezing the precomputed tokens_summary row that /tokens renders
+from. Stale trade data for every visitor is worse than a cosmetically wrong
+hour count for a few, so the fast-and-wrong query is back.
 
-tokens.html renders this as "{{ t.hours_active }}h active", so /tokens was
-publishing active-hour counts that EXCEEDED the hours in the window -- 14,420
-hours is 1.6 years, on a table whose whole history is ~4,900 hours. A visitor
-could not reconcile that against anything.
+So the two readers now DISAGREE, deliberately:
 
-These tests assert the SQL contract (DISTINCT present, applied to
-hour_bucket) plus an executable proof against a fake cursor, because CI runs
-with DATABASE_URL="" and cannot reach Postgres. The production numbers above
-were taken live.
+    read_token_volume_aggregates   COUNT(*)                     fast, WRONG
+    read_token_warning_aggregates  COUNT(DISTINCT hour_bucket)  correct
+
+The warnings query is a fixed 24h window (~10k rows), nowhere near the
+timeout, so there is no reason to make it wrong too.
+
+These tests now pin that exact split, so neither half moves by accident:
+the revert cannot be silently undone, the warnings query cannot silently
+regress, and the over-count is recorded rather than forgotten.
 """
 
 import re
@@ -35,14 +40,13 @@ import pytest
 import db
 
 
-def _sql_of(fn, *a, **kw):
+def _sql_of(fn):
     """Capture the SQL a reader would execute, without a database."""
     seen = {}
 
     class Cur:
         def execute(self, sql, params=None):
             seen["sql"] = " ".join(str(sql).split())
-            seen["params"] = params
 
         def fetchall(self):
             return []
@@ -66,101 +70,87 @@ def _sql_of(fn, *a, **kw):
     orig = db.pg_connect
     db.pg_connect = lambda *x, **y: Conn()
     try:
-        fn(*a, **kw)
+        fn()
     finally:
         db.pg_connect = orig
     return seen["sql"]
 
 
-READERS = [
+VOLUME = [
     ("read_token_volume_aggregates", lambda: db.read_token_volume_aggregates()),
-    ("read_token_volume_aggregates(168)", lambda: db.read_token_volume_aggregates(hours_back=168)),
-    ("read_token_warning_aggregates", lambda: db.read_token_warning_aggregates()),
+    ("read_token_volume_aggregates(168)",
+     lambda: db.read_token_volume_aggregates(hours_back=168)),
 ]
 
 
-@pytest.mark.parametrize("name,call", READERS, ids=[r[0] for r in READERS])
-def test_hours_active_uses_count_distinct_hour_bucket(name, call):
+# ── the revert, pinned ──────────────────────────────────────────────
+
+@pytest.mark.parametrize("name,call", VOLUME, ids=[r[0] for r in VOLUME])
+def test_volume_aggregates_uses_fast_count_star(name, call):
+    """Pins the REVERT. Not an endorsement -- see the module docstring. If
+    someone re-lands COUNT(DISTINCT) here without a cheaper plan, the walker
+    starts timing out again and /tokens freezes at the next backup."""
     sql = _sql_of(call)
-    m = re.search(r'COUNT\s*\(\s*DISTINCT\s+(?:\w+\.)?hour_bucket\s*\)\s*AS\s+hours_active',
-                  sql, re.I)
-    assert m, f"{name} must compute hours_active as COUNT(DISTINCT hour_bucket): {sql}"
+    assert re.search(r'COUNT\s*\(\s*\*\s*\)\s*AS\s+hours_active', sql, re.I), sql
+    assert not re.search(r'COUNT\s*\(\s*DISTINCT', sql, re.I), (
+        "COUNT(DISTINCT hour_bucket) here took 9.55s against a 25s "
+        "statement_timeout on a 17.9s tick; prove a cheaper equivalent first: "
+        + sql
+    )
 
 
-@pytest.mark.parametrize("name,call", READERS, ids=[r[0] for r in READERS])
-def test_hours_active_is_never_plain_count_star(name, call):
-    """The exact regression: COUNT(*) AS hours_active."""
+@pytest.mark.parametrize("name,call", VOLUME, ids=[r[0] for r in VOLUME])
+def test_trade_count_is_still_summed(name, call):
+    """Unaffected by the revert and must stay correct: a token's trades really
+    are the total across venues."""
     sql = _sql_of(call)
-    assert not re.search(r'COUNT\s*\(\s*\*\s*\)\s*AS\s+hours_active', sql, re.I), \
-        f"{name} still counts ROWS as active hours: {sql}"
+    assert re.search(r'SUM\s*\(\s*trade_count\s*\)', sql, re.I), sql
+    assert not re.search(r'SUM\s*\(\s*DISTINCT', sql, re.I), sql
 
 
-@pytest.mark.parametrize("name,call", READERS, ids=[r[0] for r in READERS])
-def test_trade_count_is_still_summed_not_deduped(name, call):
-    """Guard the other direction. trade_count MUST stay a plain SUM across
-    path types -- a token's trades really are the total across venues. A fix
-    that deduped trades too would quietly undercount every multi-venue token.
-    """
-    sql = _sql_of(call)
-    assert re.search(r'SUM\s*\(\s*(?:\w+\.)?trade_count\s*\)', sql, re.I), \
-        f"{name} must SUM trade_count: {sql}"
-    assert not re.search(r'SUM\s*\(\s*DISTINCT', sql, re.I), \
-        f"{name} must not SUM DISTINCT trade_count: {sql}"
+# ── the warnings query keeps the correct count ──────────────────────
+
+def test_warning_aggregates_still_counts_distinct_hours():
+    """24h window, ~10k rows, no timeout pressure -- so it stays correct.
+    This is the half of #215 that survives."""
+    sql = _sql_of(lambda: db.read_token_warning_aggregates())
+    assert re.search(
+        r'COUNT\s*\(\s*DISTINCT\s+(?:\w+\.)?hour_bucket\s*\)\s*AS\s+hours_active',
+        sql, re.I), sql
 
 
-# ── executable proof: one token, one hour, five path types ───────────
+# ── the known defect, recorded ──────────────────────────────────────
 
-ROWS = [
-    # (hour_bucket, currency, issuer, trade_count, path_type)
-    (496048, "RLUSD", "rIss", 3, "AMM"),
-    (496048, "RLUSD", "rIss", 1, "AMM_LP"),
-    (496048, "RLUSD", "rIss", 7, "CLOB"),
-    (496048, "RLUSD", "rIss", 2, "DIRECT"),
-    (496048, "RLUSD", "rIss", 4, "MIXED"),
-    (496049, "RLUSD", "rIss", 5, "CLOB"),
-    (496049, "RLUSD", "rIss", 6, None),      # NULL path_type is a real value
-]
-
-
-def _aggregate(rows, distinct):
-    trades = sum(r[3] for r in rows)
-    hours = len({r[0] for r in rows}) if distinct else len(rows)
-    return trades, hours
-
-
-def test_multi_path_type_token_in_one_hour_counts_as_one_hour():
-    """5 path types in hour 496048 + 2 in hour 496049 = 2 distinct hours."""
-    trades, hours = _aggregate(ROWS, distinct=True)
-    assert hours == 2
-    assert trades == 28
+@pytest.mark.skip(reason=(
+    "KNOWN DEFECT, accepted 2026-11-29: hours_active from "
+    "read_token_volume_aggregates over-counts by up to 5x because COUNT(*) "
+    "counts one row per path_type per hour. Measured live: 302,592 "
+    "(currency, issuer, hour) groups have >1 path_type row; RLUSD renders "
+    "~14,420 'h active' against 4,840 real distinct hours, i.e. 1.6 years on "
+    "a table whose whole history is ~4,900 hours. Reverted because the "
+    "correct query (9.55s) exceeded the 25s statement_timeout budget on a "
+    "17.9s walker tick and froze /tokens. Un-skip when a cheaper equivalent "
+    "is proven across all 28,055 groups in one snapshot, or an index "
+    "supports the distinct count."))
+def test_hours_active_should_not_exceed_window_length():
+    """The property the shipped query violates, kept executable so re-landing
+    the fix is a one-line un-skip rather than an archaeology exercise."""
+    sql = _sql_of(lambda: db.read_token_volume_aggregates(hours_back=168))
+    assert re.search(
+        r'COUNT\s*\(\s*DISTINCT\s+hour_bucket\s*\)\s*AS\s+hours_active',
+        sql, re.I), sql
 
 
-def test_the_old_behaviour_would_have_said_seven_hours():
-    """Pins the magnitude of the bug: 7 rows spanning 2 real hours."""
-    _, wrong = _aggregate(ROWS, distinct=False)
-    _, right = _aggregate(ROWS, distinct=True)
-    assert (wrong, right) == (7, 2)
-    assert wrong > right
-
-
-def test_hours_active_cannot_exceed_window_length():
-    """The property that made this visitor-visible. Within a 168h window,
-    hours_active must never exceed 168 -- COUNT(*) could and did.
-    """
-    window_hours = 168
-    base = 496000
-    rows = [(base + (i % window_hours), "T", "rI", 1, p)
-            for i in range(900) for p in ("AMM", "CLOB", "MIXED")]
-    _, hours = _aggregate(rows, distinct=True)
-    assert hours <= window_hours
-    _, wrong = _aggregate(rows, distinct=False)
-    assert wrong > window_hours, "fixture must reproduce the overcount"
-
-
-def test_single_path_type_token_is_unaffected():
-    """No silent change for the simple case: one row per hour already
-    counted correctly, and must still."""
-    rows = [(496000 + i, "X", "rI", 2, "CLOB") for i in range(5)]
-    trades, hours = _aggregate(rows, distinct=True)
-    assert (trades, hours) == (10, 5)
-    assert _aggregate(rows, distinct=False)[1] == hours
+def test_the_overcount_arithmetic_is_understood():
+    """Pure arithmetic, no DB: documents the mechanism that makes the shipped
+    number wrong, and stays green under the revert."""
+    rows = [
+        (496048, 3, "AMM"), (496048, 1, "AMM_LP"), (496048, 7, "CLOB"),
+        (496048, 2, "DIRECT"), (496048, 4, "MIXED"),
+        (496049, 5, "CLOB"), (496049, 6, None),
+    ]
+    counted_rows = len(rows)                      # what COUNT(*) returns
+    real_hours = len({r[0] for r in rows})        # what COUNT(DISTINCT) returns
+    assert (counted_rows, real_hours) == (7, 2)
+    assert counted_rows > real_hours, "this is the defect, by construction"
+    assert sum(r[1] for r in rows) == 28, "trade totals are unaffected"
