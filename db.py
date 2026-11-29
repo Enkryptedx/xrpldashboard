@@ -1640,7 +1640,18 @@ CREATE TABLE IF NOT EXISTS issuer_facts (
     domain               TEXT,                 -- decoded from Domain hex
     domain_two_way_proof TEXT,                 -- 'pass' | 'fail' | 'unchecked'
     account_flags        BIGINT NOT NULL DEFAULT 0,
-    blackholed           BOOLEAN NOT NULL DEFAULT FALSE,
+    -- NULLABLE on purpose (2026-11-29). NULL means "this property does not
+    -- apply to this kind of issuer", which is the only honest value for an
+    -- AMM pool: its LP supply changes on every deposit and withdrawal, so
+    -- neither true nor false describes it. Was NOT NULL DEFAULT FALSE, which
+    -- would have failed the first pool write outright.
+    blackholed           BOOLEAN,
+    -- account | amm_pool | other_protocol. AMM pseudo-accounts are
+    -- protocol-created with the master key disabled and no keys BY DESIGN,
+    -- which is indistinguishable from a maximally blackholed account unless
+    -- you read AMMID. All 255 rows the 2026-09-06 load marked blackholed=TRUE
+    -- were AMM pools -- every one, nothing else in the table.
+    issuer_kind          TEXT NOT NULL DEFAULT 'account',
     default_ripple       BOOLEAN NOT NULL DEFAULT FALSE,
     transfer_rate        BIGINT,
     require_auth         BOOLEAN NOT NULL DEFAULT FALSE,
@@ -1650,7 +1661,15 @@ CREATE TABLE IF NOT EXISTS issuer_facts (
     trustline_count      INTEGER,
     facts_completeness   INTEGER NOT NULL DEFAULT 0,   -- 0-100
     observed_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    observed_ledger_idx  BIGINT
+    observed_ledger_idx  BIGINT,
+    -- INSERT-ONLY (2026-11-29). observed_at is LAST-seen and every writer
+    -- overwrites it, so "when did this row first appear" was unanswerable
+    -- for the whole table. That cost a real answer on 2026-11-28: deciding
+    -- whether 7 Ceres issuers were newly issued or just newly observed was
+    -- only possible by diffing a hand-taken dated backup, which exists by
+    -- luck and which the rolling backup does not preserve.
+    -- Upserts must never touch this column.
+    first_seen_at        TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS issuer_facts_domain_idx
     ON issuer_facts (domain);
@@ -1674,6 +1693,16 @@ CREATE TABLE IF NOT EXISTS token_facts (
     facts_completeness   INTEGER NOT NULL DEFAULT 0,
     observed_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     observed_ledger_idx  BIGINT,
+    -- INSERT-ONLY (2026-11-29). Same reason as issuer_facts.first_seen_at:
+    -- observed_at is LAST-seen and token_facts_writer overwrites it on every
+    -- upsert, so "when did we first see this token" was unanswerable for all
+    -- 28,036 rows. On 2026-11-28 the only way to tell whether 7 Ceres
+    -- issuers were newly ISSUED or merely newly OBSERVED was to diff the
+    -- hand-taken token_facts_backup_20261128 snapshot -- which exists by
+    -- luck, is not reproduced by the rolling backup, and could be dropped at
+    -- any time. Backfill from that snapshot gives a FLOOR, not an exact
+    -- date, and the floor is worth capturing before the snapshot is gone.
+    first_seen_at        TIMESTAMPTZ,
     PRIMARY KEY (currency_hex, issuer)
 );
 CREATE INDEX IF NOT EXISTS token_facts_issuer_idx
@@ -1769,6 +1798,11 @@ scored AS (
         tf.is_lp_token,
         if_t.domain,
         if_t.blackholed,
+        -- Carried so /admin/token-review can render WHY there is no
+        -- blackholed verdict. NULL blackholed on an AMM pool is correct but
+        -- renders as an absent badge, which reads like "not blackholed";
+        -- the kind makes the absence explicit.
+        COALESCE(if_t.issuer_kind, 'account') AS issuer_kind,
         if_t.first_ledger_seen,
         cur.category AS current_category,
         cur.tier AS current_tier,
@@ -1815,7 +1849,14 @@ SELECT
     self_sub_mult,
     freshness_mult,
     -- Impact score: log(vol) * log(holders_proxy) * collision * self_sub * freshness
-    (log_vol * log_holders * collision_mult * self_sub_mult * freshness_mult) AS impact_score
+    (log_vol * log_holders * collision_mult * self_sub_mult * freshness_mult) AS impact_score,
+    -- APPENDED LAST, position 17. CREATE OR REPLACE VIEW can only ADD
+    -- columns at the END: every existing column must keep its name, type and
+    -- ordinal. I first put this next to `blackholed` for readability, which
+    -- would have aborted the replace with
+    --   cannot change name of view column "current_category" to "issuer_kind"
+    -- and rolled back the whole migration transaction with it.
+    issuer_kind
 FROM scored;
 
 CREATE INDEX IF NOT EXISTS token_facts_ticker_collision_of_idx

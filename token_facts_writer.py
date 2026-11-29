@@ -44,6 +44,7 @@ import datetime as dt
 import json
 import logging
 import os
+import re
 import sys
 
 WALKER_NAME = "token_facts_writer"
@@ -271,8 +272,18 @@ def projected_top20(existing: dict, plan: dict) -> list:
     return rows[:20]
 
 
-def roll_backup(cur) -> int:
-    """Replace the rolling pre-write backup. Returns its row count.
+def roll_backup(cur, table: str = "token_facts",
+                backup: str | None = None) -> int:
+    """Replace the rolling pre-write backup for `table`. Returns its row count.
+
+    Parameterised 2026-11-29 so issuer_facts_writer can reuse it instead of
+    copying it. `backup` defaults to "<table>_backup_prev", which is the only
+    naming this project uses; passing it explicitly is for tests.
+
+    The dated hand-taken snapshots (e.g. the Sep-7 token_facts one) are NOT
+    reachable from here and must never be: they are the only record of the
+    state before each table was first written, and this function's whole job
+    is to overwrite its target.
 
     Idempotent across runs by design: DROP IF EXISTS then CREATE AS, so run
     N+1 succeeds exactly like run N. That is the whole point -- the previous
@@ -282,10 +293,15 @@ def roll_backup(cur) -> int:
     statements are DDL, which Postgres makes transactional, so a later
     failure rolls the swap back and the prior backup survives untouched.
     """
-    cur.execute(f"DROP TABLE IF EXISTS {ROLLING_BACKUP_TABLE}")
+    if not re.fullmatch(r"[a-z_][a-z0-9_]*", table or ""):
+        raise ValueError(f"refusing unsafe table name: {table!r}")
+    backup = backup or f"{table}_backup_prev"
+    if not re.fullmatch(r"[a-z_][a-z0-9_]*_backup_prev", backup):
+        raise ValueError(f"refusing unsafe backup name: {backup!r}")
+    cur.execute(f"DROP TABLE IF EXISTS {backup}")
     cur.execute(
-        f"CREATE TABLE {ROLLING_BACKUP_TABLE} AS SELECT * FROM token_facts")
-    cur.execute(f"SELECT count(*) FROM {ROLLING_BACKUP_TABLE}")
+        f"CREATE TABLE {backup} AS SELECT * FROM {table}")
+    cur.execute(f"SELECT count(*) FROM {backup}")
     return int(cur.fetchone()[0])
 
 

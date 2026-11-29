@@ -1265,6 +1265,92 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_token_facts_rolling_backup.py -q
 
+      # issuer_facts writer, phase 1 (node-sourced fields only).
+      #
+      # issuer_facts held 10,663 rows from ONE out-of-band load on 2026-09-06
+      # 23:42:53 UTC, never updated, with no writer in the tree. The
+      # staleness was the lesser problem: first_ledger_seen and
+      # trustline_count were NULL on EVERY row, and those are the two columns
+      # its readers depend on -- /admin/token-review's "issuer age" and
+      # "trustline count" evidence fields were blank for every card, and
+      # curator_review_queue's freshness_mult compares against
+      # MAX(first_ledger_seen), which is NULL for an all-NULL column, so the
+      # new-issuer queue bonus had never fired for anyone.
+      #
+      # Meanwhile facts_completeness averaged 92.56 with two inputs entirely
+      # absent. A score that reads 92 while its inputs are missing is worse
+      # than no score: it tells a reader to stop looking. Phase 1 can observe
+      # 9 of 11 scored fields, so it caps at 82 and CANNOT reach 100 until
+      # phases 2 and 3 land.
+      #
+      # Pins the things that would silently undo it: the DO UPDATE list must
+      # never include first_ledger_seen, trustline_count or first_seen_at
+      # (that would blank 10,663 rows of phase-2/3 work on every daily run);
+      # an RPC failure must leave the row alone rather than write blanks,
+      # because "the node did not answer" must not become "this issuer has no
+      # domain"; domain_two_way_proof is carried forward, since phase 1 is
+      # node-only and a two-way proof needs the domain's TOML; blackholed
+      # requires BOTH a disabled master key AND a sink regular key; and the
+      # cadence is 86400, because ~10.7k issuers x 2 RPC calls is a
+      # tens-of-minutes job that a 5-minute walker would overlap forever.
+      - name: issuer_facts writer phase 1 (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_issuer_facts_writer.py -q
+
+      # Pacing + overload backoff for the issuer walk.
+      #
+      # 2026-11-29 07:07-07:18 ET I took our own rippled down with this
+      # writer's first dry run: ~2 RPC per issuer with NO sleep and 3 retries
+      # per failure at a 0.4s step, sustaining 500 issuers / 27s = 18.5
+      # issuers/s = ~37 RPC/s. At 7,500 of 14,368 the node began answering
+      # HTTP 503 "Server is overloaded" and a second process could not reach
+      # it at all. The retry logic was the aggravating factor -- it retried
+      # STRAIGHT INTO the 503, which is indistinguishable from attacking it.
+      #
+      # Blast radius was limited because the site serves from Postgres: / and
+      # /tokens stayed 200, no walker failed, token_volume and page_views
+      # ingest were continuous, and public_route_200_canary + xrpl_stream both
+      # succeeded INSIDE the window. Nothing paged. But the node behind every
+      # sovereign data path was refusing requests.
+      #
+      # These tests assert the guards are EXERCISED, not merely present: that
+      # the walk sleeps once per issuer, that a 503 waits seconds rather than
+      # retrying in 0.4s, that repeated overload aborts the whole run, and
+      # that a non-full server_state refuses to start. A constant nobody
+      # reads is not a rate limit -- which is exactly how the unpaced version
+      # passed my own review.
+      - name: issuer walk is paced and backs off on overload (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_issuer_facts_pacing.py -q
+
+      # issuer_kind x blackholed matrix, and the one-call signer lookup.
+      #
+      # AMM pools are protocol-created pseudo-accounts: master key disabled,
+      # no RegularKey, no SignerList, BY DESIGN -- indistinguishable from a
+      # maximally blackholed account unless you read AMMID. All 255 rows the
+      # 2026-09-06 load marked blackholed=TRUE were AMM pools, every one,
+      # with nothing else in the table marked at all.
+      #
+      # blackholed means "supply cannot change", and an LP token's supply
+      # changes on every deposit and withdrawal, so NULL is the only honest
+      # value for a pool. 24 combinations assert no non-account kind can ever
+      # produce a boolean.
+      #
+      # Also pins the lookup: ONE account_info with signer_lists=true, which
+      # halves RPC 28,735 -> ~14,400 and removes the pagination exposure. The
+      # old account_objects type-filtered FIRST PAGE ONLY lookup agreed 10/10
+      # when verified three ways, so it was not wrong -- it was one busy
+      # account away from wrong, and the beyond-first-page test is what keeps
+      # it that way. Both the v1 and v2 signer_lists response shapes are read,
+      # so a server-version change cannot turn "has a signer list" into "has
+      # none" and flip blackholed to true.
+      - name: issuer_kind and blackholed matrix (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_issuer_kind_matrix.py -q
+
       # /tokens precomputed summary (house pattern from /nfts). One walker
       # row replaces 9 independent per-worker caches: live probes showed
       # cold-worker TTFB 7-12 s because 3 dynos x 3 gunicorn workers each
