@@ -124,13 +124,77 @@ def test_a_brand_new_issuer_gets_unchecked():
 
 # ── flag derivation ────────────────────────────────────────────────
 
-def test_blackholed_needs_both_disabled_master_and_a_sink_key():
-    sink = sorted(W.BLACKHOLE_KEYS)[0]
-    assert W.derive_flags(W.LSF_DISABLE_MASTER, sink)["blackholed"] is True
-    # master disabled but a LIVE regular key -> someone still controls it
-    assert W.derive_flags(W.LSF_DISABLE_MASTER, "rSomeLiveKey")["blackholed"] is False
-    # sink key but master still enabled -> the master key still signs
-    assert W.derive_flags(0, sink)["blackholed"] is False
+# ── blackholed: all THREE conditions, each tested alone ─────────────
+#
+# Charlie's rule 2026-11-29: blackholed is true ONLY when DisableMaster is
+# set AND RegularKey is ACCOUNT_ZERO or ACCOUNT_ONE AND there is NO
+# SignerList. I originally had only the first two, and the missing third is
+# the dangerous one: an account with a signer list is fully controllable, so
+# publishing it as blackholed asserts a safety property that does not hold.
+#
+# blackholed feeds curator evidence. A false positive is worse than a NULL,
+# because it tells a reader the issuer can never mint again.
+
+ACCOUNT_ZERO = "rrrrrrrrrrrrrrrrrrrrrhoLvTp"
+ACCOUNT_ONE = "rrrrrrrrrrrrrrrrrrrrBZbvji"
+
+
+def test_the_sink_list_is_exactly_the_two_canonical_addresses():
+    """Narrowed from a four-entry list I had guessed at. Treating an
+    unfamiliar regular key as a sink is how a controllable issuer gets
+    published as unable to mint."""
+    assert W.BLACKHOLE_KEYS == {ACCOUNT_ZERO, ACCOUNT_ONE}
+
+
+@pytest.mark.parametrize("sink", [ACCOUNT_ZERO, ACCOUNT_ONE])
+def test_blackholed_true_when_all_three_conditions_hold(sink):
+    assert W.derive_flags(W.LSF_DISABLE_MASTER, sink, False)["blackholed"] is True
+
+
+@pytest.mark.parametrize("sink", [ACCOUNT_ZERO, ACCOUNT_ONE])
+def test_a_signer_list_defeats_blackholed(sink):
+    """THE condition I missed. The signers can still sign."""
+    assert W.derive_flags(W.LSF_DISABLE_MASTER, sink, True)["blackholed"] is False
+
+
+def test_a_live_regular_key_defeats_blackholed():
+    """Master disabled but some other regular key -> that key signs."""
+    assert W.derive_flags(
+        W.LSF_DISABLE_MASTER, "rSomeLiveKey", False)["blackholed"] is False
+
+
+def test_an_enabled_master_defeats_blackholed():
+    """Sink regular key but the master key is still live."""
+    assert W.derive_flags(0, ACCOUNT_ONE, False)["blackholed"] is False
+
+
+def test_no_regular_key_at_all_is_not_blackholed():
+    """A disabled master with NO regular key and no signer list is a bricked
+    account, but it is not the canonical blackhole shape and must not be
+    reported as one."""
+    assert W.derive_flags(
+        W.LSF_DISABLE_MASTER, None, False)["blackholed"] is False
+
+
+def test_every_single_condition_alone_is_insufficient():
+    """Exhaustive truth table over the three inputs: exactly the two rows
+    with (master disabled, sink key, no signer list) may be True."""
+    for dm in (0, W.LSF_DISABLE_MASTER):
+        for key in (None, "rLive", ACCOUNT_ZERO, ACCOUNT_ONE):
+            for sl in (False, True):
+                got = W.derive_flags(dm, key, sl)["blackholed"]
+                want = bool(dm and key in (ACCOUNT_ZERO, ACCOUNT_ONE) and not sl)
+                assert got is want, (dm, key, sl, got, want)
+
+
+def test_signer_list_is_known_before_blackholed_is_derived():
+    """Ordering guard: fetch_issuer must query the SignerList BEFORE calling
+    derive_flags, or blackholed is computed from incomplete information and
+    silently defaults to the signer-list-absent case."""
+    import inspect
+    src = inspect.getsource(W.fetch_issuer)
+    assert src.index("signer_list") < src.index("derive_flags"), (
+        "derive_flags must be called AFTER the signer_list lookup")
 
 
 def test_flag_bits_decode_independently():

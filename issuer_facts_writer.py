@@ -89,13 +89,15 @@ LSF_REQUIRE_AUTH = 0x00040000
 LSF_DISABLE_MASTER = 0x00100000
 LSF_DEFAULT_RIPPLE = 0x00800000
 
-# Canonical black-hole destinations. An account with the master key disabled
-# AND its regular key set to one of these cannot be signed for by anyone.
+# Canonical black-hole destinations — EXACTLY these two (Charlie, 2026-11-29).
+#
+# Narrowed from a four-entry list I had guessed at. rrrrrrrrrrrrrrrrrNAMEtxvNvQ
+# and rrrrrrrrrrrrrrrrrrrn5RM1rHd were removed: they are not canonical
+# black-hole keys, and treating an unfamiliar regular key as a sink is how a
+# controllable issuer gets published as unable to mint.
 BLACKHOLE_KEYS = {
     "rrrrrrrrrrrrrrrrrrrrrhoLvTp",      # ACCOUNT_ZERO
     "rrrrrrrrrrrrrrrrrrrrBZbvji",       # ACCOUNT_ONE
-    "rrrrrrrrrrrrrrrrrNAMEtxvNvQ",      # NaN address
-    "rrrrrrrrrrrrrrrrrrrn5RM1rHd",      # genesis-ish sink seen in the wild
 }
 
 # ── facts_completeness ──────────────────────────────────────────────
@@ -229,17 +231,37 @@ def hex_to_domain(h) -> str | None:
         return None
 
 
-def derive_flags(flags: int, regular_key: str | None) -> dict:
+def derive_flags(flags: int, regular_key: str | None,
+                 has_signer_list: bool = False) -> dict:
+    """Decode AccountRoot flags, and decide `blackholed`.
+
+    BLACKHOLED requires ALL THREE (Charlie, 2026-11-29):
+      1. DisableMaster is set, AND
+      2. RegularKey is ACCOUNT_ZERO or ACCOUNT_ONE, AND
+      3. the account has NO SignerList.
+
+    Any one of those missing means someone can still sign for the account,
+    so it is NOT blackholed:
+      * a disabled master with any OTHER regular key -> that key signs;
+      * a disabled master with a sink key but a SignerList -> the signers
+        sign. This third condition is the one I originally missed, and it is
+        the dangerous omission: an account with a signer list is fully
+        controllable, and publishing it as blackholed tells a reader it can
+        never mint again.
+
+    `blackholed` feeds curator evidence, so a false positive is worse than a
+    NULL -- it asserts a safety property that does not hold.
+    """
     flags = int(flags or 0)
     disable_master = bool(flags & LSF_DISABLE_MASTER)
     return {
         "account_flags": flags,
         "require_auth": bool(flags & LSF_REQUIRE_AUTH),
         "default_ripple": bool(flags & LSF_DEFAULT_RIPPLE),
-        # Blackholed = master key disabled AND the regular key is a sink.
-        # Master-disabled alone is NOT blackholed: a signer list or a live
-        # regular key still controls the account.
-        "blackholed": bool(disable_master and regular_key in BLACKHOLE_KEYS),
+        "blackholed": bool(
+            disable_master
+            and regular_key in BLACKHOLE_KEYS
+            and not has_signer_list),
     }
 
 
@@ -307,13 +329,17 @@ def fetch_issuer(issuer: str, ledger_idx: int | None) -> dict | None:
         "regular_key": regular_key,
         "observed_ledger_idx": ledger_idx,
     }
-    row.update(derive_flags(ad.get("Flags"), regular_key))
+    # SignerList must be known BEFORE blackholed is derived -- it is one of
+    # the three conditions, so deriving flags first would compute it from
+    # incomplete information.
     sl = rpc("account_objects",
              {"account": issuer, "type": "signer_list",
               "ledger_index": "validated"})
     if "_err" in sl or sl.get("error"):
         return None
-    row["has_signer_list"] = bool(sl.get("account_objects") or [])
+    has_signer_list = bool(sl.get("account_objects") or [])
+    row["has_signer_list"] = has_signer_list
+    row.update(derive_flags(ad.get("Flags"), regular_key, has_signer_list))
     return row
 
 
@@ -327,7 +353,8 @@ def plan_changes(issuers: list[str], existing: dict,
     overwriting it with 'unchecked' would destroy 10,663 existing
     verifications. New issuers get 'unchecked', which is true.
     """
-    plan = {"added": {}, "changed": {}, "unchanged": [], "unresolved": []}
+    plan = {"added": {}, "changed": {}, "unchanged": [], "unresolved": [],
+            "blackholed_f2t": [], "blackholed_t2f": [], "domain_changed": []}
     for iss in issuers:
         new = fetched.get(iss)
         if new is None:
@@ -351,6 +378,15 @@ def plan_changes(issuers: list[str], existing: dict,
         if drift or row["facts_completeness"] != old.get("facts_completeness"):
             row["_drift"] = drift
             plan["changed"][iss] = row
+            # Per-field drift direction. A bare "changed: 365" cannot answer
+            # "what actually moved", and blackholed is trust-relevant enough
+            # that its direction matters: false->true asserts an issuer can
+            # never mint again, true->false retracts that.
+            ob, nb = bool(old.get("blackholed")), bool(row.get("blackholed"))
+            if ob != nb:
+                plan["blackholed_f2t" if nb else "blackholed_t2f"].append(iss)
+            if _norm(row.get("domain")) != _norm(old.get("domain")):
+                plan["domain_changed"].append(iss)
         else:
             plan["unchanged"].append(iss)
     return plan
@@ -539,6 +575,16 @@ def run(dry_run: bool = True, limit: int | None = None,
         "changed": len(plan["changed"]),
         "unchanged": len(plan["unchanged"]),
         "unresolved": len(plan["unresolved"]),
+        # Identities, not just a count. The --limit 500 trial reported
+        # `unresolved: 2` and `rpc_errors: 2` and I could not say WHICH two or
+        # why, because nothing recorded them -- a count alone is not
+        # diagnosable. Capped so a bad run cannot dump 14k addresses.
+        "unresolved_sample": plan["unresolved"][:20],
+        "blackholed_false_to_true": len(plan["blackholed_f2t"]),
+        "blackholed_true_to_false": len(plan["blackholed_t2f"]),
+        "blackholed_t2f_sample": plan["blackholed_t2f"][:10],
+        "domain_changed": len(plan["domain_changed"]),
+        "domain_changed_sample": plan["domain_changed"][:10],
         "rpc_calls": RPC_CALLS,
         "rpc_errors": rpc_errors,
         "overload_events": OVERLOAD_EVENTS,
