@@ -147,9 +147,17 @@ _UPSERT_COLS = (
 # were AMM pools -- every single one, nothing else in the table. 548 LP
 # issuers exist in token_facts, of which 278 have no issuer_facts row yet,
 # so they arrive with the added rows and must be classified on first write.
-KIND_ACCOUNT = "account"
-KIND_AMM = "amm_pool"
-KIND_OTHER = "other_protocol"
+# Delegated to issuer_kind (2026-11-29) so this writer and the public
+# /wallet page cannot disagree about the same AccountRoot. The string values
+# are unchanged ('account', 'amm_pool'), so no data migration is needed --
+# VaultID now maps to 'vault' rather than 'other_protocol', and no vault rows
+# exist in issuer_facts today.
+import issuer_kind as _IK
+
+KIND_ACCOUNT = _IK.KIND_ACCOUNT
+KIND_AMM = _IK.KIND_AMM_POOL
+KIND_VAULT = _IK.KIND_VAULT
+KIND_OTHER = _IK.KIND_OTHER_PROTOCOL
 
 # Pseudo-account markers other than AMMID. Any AccountRoot carrying one is
 # protocol-controlled, so blackholed is not evaluated for it. Listed
@@ -159,13 +167,8 @@ OTHER_PROTOCOL_MARKERS = ("VaultID",)
 
 
 def classify_issuer(account_data: dict) -> str:
-    """account | amm_pool | other_protocol, from the AccountRoot alone."""
-    if "AMMID" in (account_data or {}):
-        return KIND_AMM
-    for m in OTHER_PROTOCOL_MARKERS:
-        if m in (account_data or {}):
-            return KIND_OTHER
-    return KIND_ACCOUNT
+    """account | amm_pool | vault | other_protocol. Delegates to issuer_kind."""
+    return _IK.classify(account_data)
 
 log = logging.getLogger(WALKER_NAME)
 
@@ -290,18 +293,12 @@ def derive_flags(flags: int, regular_key: str | None,
     NULL -- it asserts a safety property that does not hold.
     """
     flags = int(flags or 0)
-    disable_master = bool(flags & LSF_DISABLE_MASTER)
-    if issuer_kind != KIND_ACCOUNT:
-        # NULL, not False. A pool's supply changes on every deposit, so
-        # "false" would read as "this issuer can mint more" -- true, but for
-        # a reason that makes the whole field meaningless here. Readers must
-        # render the kind instead.
-        blackholed = None
-    else:
-        blackholed = bool(
-            disable_master
-            and not has_signer_list
-            and (regular_key in BLACKHOLE_KEYS or regular_key is None))
+    # The blackholed verdict itself is the shared function's, so this writer
+    # and /wallet cannot drift. Only the flag decoding stays local.
+    blackholed = _IK.blackholed_verdict(
+        {"Flags": flags, "RegularKey": regular_key},
+        bool(has_signer_list),
+        issuer_kind)
     return {
         "account_flags": flags,
         "require_auth": bool(flags & LSF_REQUIRE_AUTH),

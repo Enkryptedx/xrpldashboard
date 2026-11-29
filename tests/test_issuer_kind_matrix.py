@@ -33,7 +33,17 @@ DM = W.LSF_DISABLE_MASTER
 @pytest.mark.parametrize("ad,want", [
     ({"Account": "r1"}, W.KIND_ACCOUNT),
     ({"Account": "r1", "AMMID": "ABC"}, W.KIND_AMM),
-    ({"Account": "r1", "VaultID": "ABC"}, W.KIND_OTHER),
+    # VaultID moved from other_protocol to its own kind on 2026-11-29, so
+    # /wallet can show a plain "VAULT ACCOUNT" badge instead of a generic one.
+    # This expectation is the one the full replay caught contradicting the
+    # shared module.
+    ({"Account": "r1", "VaultID": "ABC"}, W.KIND_VAULT),
+    # A named protocol object with no badge of its own. Without at least one
+    # of these, KIND_OTHER_PROTOCOL became UNREACHABLE the moment VaultID got
+    # its own kind -- a dead branch still handled by both the template and the
+    # writer.
+    ({"Account": "r1", "XChainBridge": "B"}, W.KIND_OTHER),
+    ({"Account": "r1", "BridgeID": "B"}, W.KIND_OTHER),
 ])
 def test_classify_issuer(ad, want):
     assert W.classify_issuer(ad) == want
@@ -77,7 +87,7 @@ def test_master_enabled_is_never_blackholed(regkey, signers):
 
 # ── NULL for non-account kinds, unconditionally ─────────────────────
 
-@pytest.mark.parametrize("kind", [W.KIND_AMM, W.KIND_OTHER])
+@pytest.mark.parametrize("kind", [W.KIND_AMM, W.KIND_VAULT, W.KIND_OTHER])
 @pytest.mark.parametrize("flags", [0, DM])
 @pytest.mark.parametrize("regkey", [None, ONE, "rLive"])
 @pytest.mark.parametrize("signers", [False, True])

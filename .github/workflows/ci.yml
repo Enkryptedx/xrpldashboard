@@ -1569,6 +1569,37 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_wallet_usd_rate_provenance.py -q
 
+      # /wallet badge row per issuer kind, and one shared blackholed rule.
+      #
+      # Two code paths decided "is this blackholed" from the same AccountRoot:
+      #   wallet_data.py   _master_disabled and not _regular_key
+      #   issuer_facts     DisableMaster AND no SignerList
+      #                    AND (RegularKey in sinks OR absent)
+      # so a master-disabled account WITH a SignerList read blackholed on the
+      # PUBLIC page and False in the table. Those signers can still sign, so
+      # "supply is frozen" was a false statement rendered to visitors.
+      #
+      # The AMM half was narrower than first claimed: the identity-greeting
+      # already tested is_amm first, so a pool read "AMM Pool" correctly. The
+      # BADGE ROW did not test it at all, so a pool rendered a blackhole badge
+      # UNDER an "AMM Pool" heading.
+      #
+      # These assert RENDERED MARKUP, not helper return values, because both
+      # bugs were template-level: a flags-derived label shadowed by an earlier
+      # {% if %} branch, and an {% else %} fallback catching an account it was
+      # never meant to describe. Unit-testing the verdict would have missed
+      # both. 9 parametrised cases also assert the writer and the page return
+      # the SAME verdict for the same AccountRoot.
+      #
+      # Note for anyone editing the tooltips: do NOT assert
+      # 'BLACKHOLED' not in html -- the approved pool/vault hover text itself
+      # ends "...so it is not blackholed". Assert on the badge class and
+      # labels instead.
+      - name: wallet badge row by issuer kind (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_wallet_issuer_kind_badges.py -q
+
       # xrp_usd_history: the XRP/USD anchor finally gets recorded.
       # price_oracle.xrp_usd() was never persisted -- it lived in a ~60s
       # in-memory cache and nowhere else, so nothing could answer "what was

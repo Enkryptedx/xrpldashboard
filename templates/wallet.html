@@ -1015,9 +1015,35 @@
             {%- else %}{{ _('Wallet') }}
             {%- endif %}
           </div>
-          {% if data.is_blackholed or data.is_blackholed_via_regular_key or data.is_zero_account %}
+          {# PROTOCOL KINDS ARE TESTED FIRST. An AMM pool or vault is created by the
+             ledger with the master key disabled and no keys BY DESIGN, which is
+             indistinguishable from a maximally locked account unless you read
+             AMMID/VaultID. The greeting above already tested is_amm first, but
+             this row did not test it at all, so a pool rendered a blackhole badge
+             under an "AMM Pool" heading.
+
+             The final branch is an explicit `elif data.is_blackholed`, NOT an
+             `else`: as a fallback it would catch any account that entered this
+             row without matching an earlier branch and label it BLACKHOLED --
+             which is exactly what a pool would have done once added to the guard. #}
+          {% if data.is_protocol_account or data.is_blackholed or data.is_blackholed_via_regular_key or data.is_zero_account %}
           <div class="identity-badges-row">
-            {% if data.is_zero_account %}
+            {% if data.issuer_kind == 'amm_pool' %}
+              <span class="identity-badge identity-badge-pool"
+                    title="{{ _('Liquidity pool account created by the ledger itself. No one holds its keys, and its LP token supply changes with every deposit and withdrawal, so it is not blackholed.') }}">
+                <span aria-hidden="true">◈</span> {{ _('POOL ACCOUNT') }}
+              </span>
+            {% elif data.issuer_kind == 'vault' %}
+              <span class="identity-badge identity-badge-pool"
+                    title="{{ _('Vault account created by the ledger itself. No one holds its keys, and its balances change as deposits and withdrawals are processed, so it is not blackholed.') }}">
+                <span aria-hidden="true">◈</span> {{ _('VAULT ACCOUNT') }}
+              </span>
+            {% elif data.is_protocol_account %}
+              <span class="identity-badge identity-badge-pool"
+                    title="{{ _('Account created by the ledger itself rather than by a user. No one holds its keys, so blackholed does not apply to it.') }}">
+                <span aria-hidden="true">◈</span> {{ _('PROTOCOL ACCOUNT') }}
+              </span>
+            {% elif data.is_zero_account %}
               <span class="identity-badge identity-badge-blackhole"
                     title="{{ _('This address is the zero-key AccountID. Anyone with the public zero-key could sign transactions. Not blackholed in the strict sense; useful as a null-sink target.') }}">
                 <span aria-hidden="true">◇</span> {{ _('ZERO-KEY ADDRESS') }}
@@ -1027,7 +1053,7 @@
                     title="{{ _('Master key disabled AND RegularKey set to a well-known blackhole address') }} ({{ data.blackhole_regular_key }}). {{ _('Nobody can sign for this account — supply is frozen.') }}">
                 <span aria-hidden="true">◆</span> {{ _('BLACKHOLED · via RegularKey') }}
               </span>
-            {% else %}
+            {% elif data.is_blackholed %}
               <span class="identity-badge identity-badge-blackhole"
                     title="{{ _('Master key disabled AND no RegularKey set — nobody can sign for this account. Supply is frozen; the account cannot send.') }}">
                 <span aria-hidden="true">◆</span> {{ _('BLACKHOLED') }}
