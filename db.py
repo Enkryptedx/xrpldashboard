@@ -6834,7 +6834,23 @@ def read_whale_radar_stats(min_drops, hours_back=24):
 def read_token_volume_aggregates(hours_back=None, limit=50):
     """Aggregate token_volume rows for /tokens. Returns list of tuples
     (currency, issuer, total_trades, hours_active). When hours_back is
-    None, aggregates all buckets."""
+    None, aggregates all buckets.
+
+    hours_active counts DISTINCT hour_bucket, not rows. token_volume is keyed
+    (hour_bucket, currency, issuer, path_type), so a token that traded through
+    several path types in the same hour has one row PER PATH TYPE for that
+    hour. COUNT(*) counted those as separate active hours and inflated the
+    figure by up to 5x -- the path_type domain is
+    AMM / AMM_LP / CLOB / DIRECT / MIXED (plus NULL).
+
+    Measured on production when this was fixed: 302,592 (currency, issuer,
+    hour) groups had more than one path_type row, and RLUSD reported
+    hours_active=14,420 against 4,840 real distinct hours. The template
+    renders this as "{{ t.hours_active }}h active", so the /tokens list was
+    publishing hour counts that exceeded the hours in the window -- a number
+    no visitor could reconcile, and one that got worse the more venues a
+    token traded on. The busiest tokens were the most wrong.
+    """
     where = ""
     params = []
     if hours_back is not None:
@@ -6844,7 +6860,7 @@ def read_token_volume_aggregates(hours_back=None, limit=50):
     sql = (
         "SELECT currency, issuer, "
         "       SUM(trade_count) AS trades, "
-        "       COUNT(*) AS hours_active "
+        "       COUNT(DISTINCT hour_bucket) AS hours_active "
         f"FROM token_volume {where} "
         "GROUP BY currency, issuer "
         "ORDER BY trades DESC LIMIT %s"
@@ -6867,6 +6883,14 @@ def read_token_warning_aggregates(hours_back=24, limit=50):
     Returns list of tuples (currency, issuer, total_trades, hours_active)
     matching read_token_volume_aggregates's shape so the template loop
     stays unchanged.
+
+    hours_active counts DISTINCT hour_bucket here for the same reason as
+    read_token_volume_aggregates: one row per path_type per hour would
+    otherwise be counted as several active hours. This query is MORE exposed
+    to the bug, not less -- it is the warnings filter, so every row it
+    returns is a token already flagged for a ticker collision or a
+    non-standard code, and an inflated "Nh active" made a suspicious token
+    look more established than it was.
     """
     cutoff = int(time.time() // 3600) - hours_back
     with pg_connect() as conn:
@@ -6874,7 +6898,7 @@ def read_token_warning_aggregates(hours_back=24, limit=50):
             cur.execute(
                 "SELECT tv.currency, tv.issuer, "
                 "       SUM(tv.trade_count) AS trades, "
-                "       COUNT(*) AS hours_active "
+                "       COUNT(DISTINCT tv.hour_bucket) AS hours_active "
                 "FROM token_volume tv "
                 "JOIN token_facts tf "
                 "  ON tf.currency_hex = tv.currency AND tf.issuer = tv.issuer "
