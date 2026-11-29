@@ -194,7 +194,7 @@
         <div class="card
             {% if row.ticker_collision %}collision{% endif %}
             {% if row.lookalike %}lookalike{% endif %}
-            {% if row.blackholed %}blackholed{% endif %}">
+            {% if row.issuer_kind == 'account' and row.blackholed %}blackholed{% endif %}">
           <div class="card-head">
             <div class="name">{{ row.decoded_name or '(non-standard)' }}</div>
             <div class="score">impact {{ '%.2f' | format(row.impact_score) }}</div>
@@ -210,7 +210,18 @@
                 {% elif row.lookalike.kind == 'prefix' %}(prefix={{ row.lookalike.prefix_len }}){% endif %}
               </span>
             {% endif %}
-            {% if row.blackholed %}
+            {# blackholed is NULL for protocol-created pseudo-accounts, where
+                 "supply cannot change" is not a meaningful property: an AMM
+                 pool's LP supply changes on every deposit and withdrawal.
+                 Jinja treats None as falsy, so without this the pool would
+                 render NO badge at all -- an empty space that reads as "not
+                 blackholed". Show the kind instead, so the absence of a
+                 verdict is explicit rather than inferred. #}
+            {% if row.issuer_kind == 'amm_pool' %}
+              <span class="badge dim" title="protocol-created AMM pseudo-account; LP supply changes on every deposit/withdrawal, so blackholed does not apply">AMM pool</span>
+            {% elif row.issuer_kind == 'other_protocol' %}
+              <span class="badge dim" title="protocol-created pseudo-account; blackholed does not apply">protocol account</span>
+            {% elif row.blackholed %}
               <span class="badge purple">blackholed</span>
             {% endif %}
             <span class="badge dim">tier: {{ row.current_tier }}</span>

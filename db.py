@@ -1640,7 +1640,18 @@ CREATE TABLE IF NOT EXISTS issuer_facts (
     domain               TEXT,                 -- decoded from Domain hex
     domain_two_way_proof TEXT,                 -- 'pass' | 'fail' | 'unchecked'
     account_flags        BIGINT NOT NULL DEFAULT 0,
-    blackholed           BOOLEAN NOT NULL DEFAULT FALSE,
+    -- NULLABLE on purpose (2026-11-29). NULL means "this property does not
+    -- apply to this kind of issuer", which is the only honest value for an
+    -- AMM pool: its LP supply changes on every deposit and withdrawal, so
+    -- neither true nor false describes it. Was NOT NULL DEFAULT FALSE, which
+    -- would have failed the first pool write outright.
+    blackholed           BOOLEAN,
+    -- account | amm_pool | other_protocol. AMM pseudo-accounts are
+    -- protocol-created with the master key disabled and no keys BY DESIGN,
+    -- which is indistinguishable from a maximally blackholed account unless
+    -- you read AMMID. All 255 rows the 2026-09-06 load marked blackholed=TRUE
+    -- were AMM pools -- every one, nothing else in the table.
+    issuer_kind          TEXT NOT NULL DEFAULT 'account',
     default_ripple       BOOLEAN NOT NULL DEFAULT FALSE,
     transfer_rate        BIGINT,
     require_auth         BOOLEAN NOT NULL DEFAULT FALSE,
@@ -1787,6 +1798,11 @@ scored AS (
         tf.is_lp_token,
         if_t.domain,
         if_t.blackholed,
+        -- Carried so /admin/token-review can render WHY there is no
+        -- blackholed verdict. NULL blackholed on an AMM pool is correct but
+        -- renders as an absent badge, which reads like "not blackholed";
+        -- the kind makes the absence explicit.
+        COALESCE(if_t.issuer_kind, 'account') AS issuer_kind,
         if_t.first_ledger_seen,
         cur.category AS current_category,
         cur.tier AS current_tier,
@@ -1825,6 +1841,7 @@ SELECT
     ticker_collision_of,
     domain,
     blackholed,
+    issuer_kind,
     current_category,
     current_tier,
     log_vol,

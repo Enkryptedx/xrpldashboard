@@ -21,6 +21,26 @@ BEGIN;
 ALTER TABLE issuer_facts ADD COLUMN IF NOT EXISTS first_seen_at TIMESTAMPTZ;
 ALTER TABLE token_facts  ADD COLUMN IF NOT EXISTS first_seen_at TIMESTAMPTZ;
 
+-- ── issuer_kind + nullable blackholed ───────────────────────────────
+--
+-- AMM pools are protocol-created pseudo-accounts: master key disabled, no
+-- RegularKey, no SignerList, BY DESIGN. That is indistinguishable from a
+-- maximally blackholed account unless you read AMMID -- which is how all 255
+-- rows the 2026-09-06 load marked blackholed=TRUE turned out to be AMM pools,
+-- every one of them, with nothing else in the table marked at all.
+--
+-- `blackholed` means "supply cannot change". An LP token's supply changes on
+-- every deposit and withdrawal, so for a pool neither TRUE nor FALSE is
+-- honest and NULL is the only correct value. The column was
+-- NOT NULL DEFAULT FALSE, so the writer's first pool row would have failed
+-- outright -- this DROP NOT NULL must land BEFORE any apply.
+ALTER TABLE issuer_facts ALTER COLUMN blackholed DROP NOT NULL;
+ALTER TABLE issuer_facts ADD COLUMN IF NOT EXISTS issuer_kind TEXT;
+UPDATE issuer_facts SET issuer_kind = 'account' WHERE issuer_kind IS NULL;
+ALTER TABLE issuer_facts ALTER COLUMN issuer_kind SET DEFAULT 'account';
+ALTER TABLE issuer_facts ALTER COLUMN issuer_kind SET NOT NULL;
+CREATE INDEX IF NOT EXISTS issuer_facts_kind_idx ON issuer_facts (issuer_kind);
+
 -- ── issuer_facts: exact, not a floor ────────────────────────────────
 -- Every row was written by one out-of-band load and min(observed_at) ==
 -- max(observed_at) == 2026-09-06 23:42:53 UTC, so observed_at IS the

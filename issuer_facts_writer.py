@@ -125,11 +125,47 @@ PHASE1_MAX_COMPLETENESS = round(100 * len(PHASE1_FIELDS) / len(SCORED_FIELDS))
 # Columns the batched upsert writes. first_ledger_seen, trustline_count and
 # first_seen_at are deliberately ABSENT -- see apply_plan.
 _UPSERT_COLS = (
-    "issuer", "domain", "domain_two_way_proof", "account_flags",
-    "blackholed", "default_ripple", "transfer_rate", "require_auth",
-    "has_signer_list", "regular_key", "facts_completeness",
+    "issuer", "issuer_kind", "domain", "domain_two_way_proof",
+    "account_flags", "blackholed", "default_ripple", "transfer_rate",
+    "require_auth", "has_signer_list", "regular_key", "facts_completeness",
     "observed_ledger_idx",
 )
+
+# ── issuer_kind (Charlie, 2026-11-29) ───────────────────────────────
+#
+# AMM pools are PROTOCOL-CREATED pseudo-accounts: DisableMaster set, no
+# RegularKey, no SignerList, by design. They carry an AMMID field and issue
+# 03-prefixed LP tokens.
+#
+# They looked exactly like a maximally-blackholed account, and I argued they
+# were. That was wrong: `blackholed` means "supply cannot change", and LP
+# token supply changes on EVERY deposit and withdrawal. So neither true nor
+# false is honest for a pool -- the property does not apply, which is what
+# NULL is for.
+#
+# Evidence (2026-11-29): all 255 rows stored blackholed=TRUE in issuer_facts
+# were AMM pools -- every single one, nothing else in the table. 548 LP
+# issuers exist in token_facts, of which 278 have no issuer_facts row yet,
+# so they arrive with the added rows and must be classified on first write.
+KIND_ACCOUNT = "account"
+KIND_AMM = "amm_pool"
+KIND_OTHER = "other_protocol"
+
+# Pseudo-account markers other than AMMID. Any AccountRoot carrying one is
+# protocol-controlled, so blackholed is not evaluated for it. Listed
+# explicitly rather than inferred so a NEW marker fails loudly as `account`
+# in a test rather than silently acquiring a blackholed verdict.
+OTHER_PROTOCOL_MARKERS = ("VaultID",)
+
+
+def classify_issuer(account_data: dict) -> str:
+    """account | amm_pool | other_protocol, from the AccountRoot alone."""
+    if "AMMID" in (account_data or {}):
+        return KIND_AMM
+    for m in OTHER_PROTOCOL_MARKERS:
+        if m in (account_data or {}):
+            return KIND_OTHER
+    return KIND_ACCOUNT
 
 log = logging.getLogger(WALKER_NAME)
 
@@ -232,7 +268,8 @@ def hex_to_domain(h) -> str | None:
 
 
 def derive_flags(flags: int, regular_key: str | None,
-                 has_signer_list: bool = False) -> dict:
+                 has_signer_list: bool = False,
+                 issuer_kind: str = KIND_ACCOUNT) -> dict:
     """Decode AccountRoot flags, and decide `blackholed`.
 
     BLACKHOLED requires ALL THREE (Charlie, 2026-11-29):
@@ -254,14 +291,22 @@ def derive_flags(flags: int, regular_key: str | None,
     """
     flags = int(flags or 0)
     disable_master = bool(flags & LSF_DISABLE_MASTER)
+    if issuer_kind != KIND_ACCOUNT:
+        # NULL, not False. A pool's supply changes on every deposit, so
+        # "false" would read as "this issuer can mint more" -- true, but for
+        # a reason that makes the whole field meaningless here. Readers must
+        # render the kind instead.
+        blackholed = None
+    else:
+        blackholed = bool(
+            disable_master
+            and not has_signer_list
+            and (regular_key in BLACKHOLE_KEYS or regular_key is None))
     return {
         "account_flags": flags,
         "require_auth": bool(flags & LSF_REQUIRE_AUTH),
         "default_ripple": bool(flags & LSF_DEFAULT_RIPPLE),
-        "blackholed": bool(
-            disable_master
-            and regular_key in BLACKHOLE_KEYS
-            and not has_signer_list),
+        "blackholed": blackholed,
     }
 
 
@@ -296,7 +341,8 @@ def read_existing(cur) -> dict:
         "SELECT issuer, domain, domain_two_way_proof, account_flags, "
         "       blackholed, default_ripple, transfer_rate, require_auth, "
         "       has_signer_list, regular_key, facts_completeness, "
-        "       first_ledger_seen, trustline_count "
+        "       first_ledger_seen, trustline_count, "
+        "       COALESCE(issuer_kind, 'account') "
         "FROM issuer_facts")
     out = {}
     for r in cur.fetchall():
@@ -307,39 +353,66 @@ def read_existing(cur) -> dict:
             "require_auth": r[7], "has_signer_list": r[8],
             "regular_key": r[9], "facts_completeness": r[10],
             "first_ledger_seen": r[11], "trustline_count": r[12],
+            "issuer_kind": r[13],
         }
     return out
 
 
-def fetch_issuer(issuer: str, ledger_idx: int | None) -> dict | None:
-    """One account_info + one account_objects. Returns None on RPC failure
-    so the caller can leave the existing row ALONE rather than overwrite it
-    with blanks -- a failed lookup must never look like 'no domain'."""
-    info = rpc("account_info", {"account": issuer, "ledger_index": "validated"})
+def fetch_issuer(issuer: str, ledger_idx: int | None,
+                 errors: dict | None = None) -> dict | None:
+    """ONE account_info call with signer_lists=true. Returns None on failure.
+
+    Was two calls: account_info, then account_objects with a type filter and
+    NO pagination. Charlie flagged the pagination exposure; I verified three
+    ways (signer_lists=true, type-filtered first page, and full marker-
+    followed account_objects) that they agreed 10/10 on the sample, so the
+    old lookup was not returning wrong answers -- but it was one unlucky
+    account away from doing so, because a SignerList on a busy account can
+    sit beyond the first page.
+
+    signer_lists=true removes that exposure structurally AND halves the RPC
+    count: 28,735 -> ~14,400 on a full walk, which takes the paced runtime
+    from ~68 min to ~35.
+
+    A failed lookup must never look like absent data, so this returns None
+    and records WHY in `errors`. The first full dry run reported
+    "unresolved: 60" with no identities and no reasons, which made the
+    question "why did those fail" unanswerable after the fact.
+    """
+    info = rpc("account_info", {"account": issuer,
+                                "ledger_index": "validated",
+                                "signer_lists": True})
     if "_err" in info or info.get("error"):
+        if errors is not None:
+            errors[issuer] = str(
+                info.get("error_message") or info.get("error")
+                or info.get("_err") or "unknown")[:120]
         return None
     ad = info.get("account_data") or {}
     if not ad:
+        if errors is not None:
+            errors[issuer] = "empty_account_data"
         return None
+
+    # signer_lists rides on account_data in API v2 and at the top level in
+    # v1; read both so a server-version change cannot silently turn "has a
+    # signer list" into "has none", which would flip blackholed to true.
+    sl = ad.get("signer_lists") or info.get("signer_lists") or []
+    has_signer_list = bool(sl)
+
+    issuer_kind = classify_issuer(ad)
     regular_key = ad.get("RegularKey")
     row = {
         "issuer": issuer,
+        "issuer_kind": issuer_kind,
         "domain": hex_to_domain(ad.get("Domain")),
         "transfer_rate": ad.get("TransferRate"),
         "regular_key": regular_key,
+        "has_signer_list": has_signer_list,
         "observed_ledger_idx": ledger_idx,
     }
-    # SignerList must be known BEFORE blackholed is derived -- it is one of
-    # the three conditions, so deriving flags first would compute it from
-    # incomplete information.
-    sl = rpc("account_objects",
-             {"account": issuer, "type": "signer_list",
-              "ledger_index": "validated"})
-    if "_err" in sl or sl.get("error"):
-        return None
-    has_signer_list = bool(sl.get("account_objects") or [])
-    row["has_signer_list"] = has_signer_list
-    row.update(derive_flags(ad.get("Flags"), regular_key, has_signer_list))
+    row.update(derive_flags(ad.get("Flags"), regular_key,
+                            has_signer_list, issuer_kind))
     return row
 
 
@@ -433,7 +506,8 @@ def apply_plan(cur, plan: dict) -> int:
         return 0
     cur.execute(
         """CREATE TEMP TABLE _if_stage (
-               issuer TEXT, domain TEXT, domain_two_way_proof TEXT,
+               issuer TEXT, issuer_kind TEXT, domain TEXT,
+               domain_two_way_proof TEXT,
                account_flags BIGINT, blackholed BOOLEAN,
                default_ripple BOOLEAN, transfer_rate BIGINT,
                require_auth BOOLEAN, has_signer_list BOOLEAN,
@@ -447,13 +521,17 @@ def apply_plan(cur, plan: dict) -> int:
             cp.write_row(r)
     cur.execute(
         """INSERT INTO issuer_facts
-             (issuer, domain, domain_two_way_proof, account_flags,
+             (issuer, issuer_kind, domain, domain_two_way_proof,
+              account_flags,
               blackholed, default_ripple, transfer_rate, require_auth,
               has_signer_list, regular_key, facts_completeness,
               observed_ledger_idx, observed_at, first_seen_at)
-           SELECT issuer, domain, domain_two_way_proof,
+           SELECT issuer, COALESCE(issuer_kind, 'account'), domain,
+                  domain_two_way_proof,
                   COALESCE(account_flags, 0),
-                  COALESCE(blackholed, FALSE),
+                  -- NOT COALESCE'd to FALSE: NULL is meaningful here, it is
+                  -- how an amm_pool records "this property does not apply".
+                  blackholed,
                   COALESCE(default_ripple, FALSE),
                   transfer_rate,
                   COALESCE(require_auth, FALSE),
@@ -462,6 +540,7 @@ def apply_plan(cur, plan: dict) -> int:
                   observed_ledger_idx, NOW(), NOW()
              FROM _if_stage
            ON CONFLICT (issuer) DO UPDATE SET
+               issuer_kind          = EXCLUDED.issuer_kind,
                domain               = EXCLUDED.domain,
                domain_two_way_proof = EXCLUDED.domain_two_way_proof,
                account_flags        = EXCLUDED.account_flags,
@@ -475,6 +554,14 @@ def apply_plan(cur, plan: dict) -> int:
                observed_ledger_idx  = EXCLUDED.observed_ledger_idx,
                observed_at          = NOW()""")
     return len(rows)
+
+
+def _tally(values) -> dict:
+    out: dict = {}
+    for v in values:
+        key = "null" if v is None else str(v)
+        out[key] = out.get(key, 0) + 1
+    return dict(sorted(out.items(), key=lambda kv: -kv[1]))
 
 
 def load_cursor() -> dict:
@@ -541,9 +628,10 @@ def run(dry_run: bool = True, limit: int | None = None,
 
     fetched = {}
     rpc_errors = 0
+    err_strings: dict = {}
     states_seen = {state_at_start}
     for n, iss in enumerate(issuers, 1):
-        r = fetch_issuer(iss, ledger_idx)
+        r = fetch_issuer(iss, ledger_idx, err_strings)
         if r is not None:
             fetched[iss] = r
         else:
@@ -580,6 +668,19 @@ def run(dry_run: bool = True, limit: int | None = None,
         # why, because nothing recorded them -- a count alone is not
         # diagnosable. Capped so a bad run cannot dump 14k addresses.
         "unresolved_sample": plan["unresolved"][:20],
+        # Reasons, not just identities. "unresolved: 60" with no error
+        # strings made the question "why did those fail" unanswerable after
+        # the first full dry run.
+        "unresolved_reasons": dict(list(err_strings.items())[:20]),
+        "unresolved_reason_counts": _tally(err_strings.values()),
+        "kind_counts": _tally(
+            r.get("issuer_kind") for r in fetched.values()),
+        "blackholed_after": _tally(
+            ("null" if r.get("blackholed") is None else str(r.get("blackholed")))
+            for r in fetched.values()),
+        "blackholed_before": _tally(
+            ("null" if v.get("blackholed") is None else str(v.get("blackholed")))
+            for k, v in existing.items() if k in fetched),
         "blackholed_false_to_true": len(plan["blackholed_f2t"]),
         "blackholed_true_to_false": len(plan["blackholed_t2f"]),
         "blackholed_t2f_sample": plan["blackholed_t2f"][:10],
