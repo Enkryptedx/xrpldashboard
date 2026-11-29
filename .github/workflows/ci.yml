@@ -1325,6 +1325,32 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_issuer_facts_pacing.py -q
 
+      # issuer_kind x blackholed matrix, and the one-call signer lookup.
+      #
+      # AMM pools are protocol-created pseudo-accounts: master key disabled,
+      # no RegularKey, no SignerList, BY DESIGN -- indistinguishable from a
+      # maximally blackholed account unless you read AMMID. All 255 rows the
+      # 2026-09-06 load marked blackholed=TRUE were AMM pools, every one,
+      # with nothing else in the table marked at all.
+      #
+      # blackholed means "supply cannot change", and an LP token's supply
+      # changes on every deposit and withdrawal, so NULL is the only honest
+      # value for a pool. 24 combinations assert no non-account kind can ever
+      # produce a boolean.
+      #
+      # Also pins the lookup: ONE account_info with signer_lists=true, which
+      # halves RPC 28,735 -> ~14,400 and removes the pagination exposure. The
+      # old account_objects type-filtered FIRST PAGE ONLY lookup agreed 10/10
+      # when verified three ways, so it was not wrong -- it was one busy
+      # account away from wrong, and the beyond-first-page test is what keeps
+      # it that way. Both the v1 and v2 signer_lists response shapes are read,
+      # so a server-version change cannot turn "has a signer list" into "has
+      # none" and flip blackholed to true.
+      - name: issuer_kind and blackholed matrix (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_issuer_kind_matrix.py -q
+
       # /tokens precomputed summary (house pattern from /nfts). One walker
       # row replaces 9 independent per-worker caches: live probes showed
       # cold-worker TTFB 7-12 s because 3 dynos x 3 gunicorn workers each
