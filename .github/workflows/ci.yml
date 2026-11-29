@@ -470,6 +470,34 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_walker_staleness_rule.py -q
+
+      # disk_alert_canary must be meta-watched by the copy that RUNS.
+      #
+      # The disk-full alert ran hourly from 2026-09-29 and was invisible for
+      # two months, for two independent reasons:
+      #
+      #  1. NO STAMP. Its plist exec'd the Python directly
+      #     (venv/bin/python3 disk_alert_canary.py) instead of going through a
+      #     run_*.sh wrapper like every sibling. The wrapper writes
+      #     launchd_state/<label>_last_ok, so that file never existed.
+      #
+      #  2. NO WATCH IN THE COPY THAT RUNS. A meta-watch entry was added to
+      #     the private_infra copy of the freshness canary on 2026-10-13, but
+      #     the scheduled job runs
+      #     launchd/run_dockvault_mirror_freshness_canary.sh, which cds to
+      #     REPO_ROOT and execs THIS repo's copy -- which had no entry.
+      #
+      # Two diverged copies of one canary: the copy with the watch never ran
+      # on a schedule, the copy that ran had no watch. It surfaced only when
+      # the private copy was invoked by hand on 2026-11-28.
+      #
+      # Also pins that a disk-full FINDING still stamps last_ok -- otherwise a
+      # genuinely full disk reads as "canary stale" and the freshness canary
+      # masks the alert it is watching.
+      - name: disk_alert_canary is meta-watched and stamps (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_disk_alert_canary_metawatch.py -q
       # Daemon log capper (new 2026-10-14). newsyslog rotates launchd_logs by
       # RENAME, which is right for the ~163 periodic walkers (launchd reopens
       # the path each spawn) and WRONG for a continuously-running job, whose

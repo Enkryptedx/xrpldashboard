@@ -643,6 +643,28 @@ JOBS: list[tuple[str, int, str]] = [
     # between registering the watch and the thing being watchable.
     ("mpt_supply_history_canary", 3 * 3600,
      "hourly freshness check that mpt_supply_history still gains rows (13h staleness ceiling); stamps last_ok on rc 0 OR rc 1 — both mean the check completed"),
+    # disk_alert_canary — registered here 2026-11-28, and the reason it took
+    # two months is the whole lesson.
+    #
+    # The job has run hourly since 2026-09-29 and has NEVER stamped a
+    # last_ok file: its plist exec'd the Python directly
+    # (venv/bin/python3 disk_alert_canary.py) instead of going through a
+    # run_*.sh wrapper like every sibling, and the wrapper is what stamps.
+    # So launchd_state/disk_alert_canary_last_ok has never existed.
+    #
+    # It was ALSO never visible here. A meta-watch entry was added to the
+    # private_infra copy of this file on 2026-10-13, but the scheduled job
+    # runs launchd/run_dockvault_mirror_freshness_canary.sh, which does
+    # `cd $REPO_ROOT && exec ./venv/bin/python3
+    # dockvault_mirror_freshness_canary.py` -- i.e. THIS copy, which had no
+    # such entry. Two diverged copies of one canary: the one with the watch
+    # never ran on a schedule, the one that ran had no watch. The gap only
+    # surfaced when the private copy was invoked by hand.
+    #
+    # Registering it here is safe NOW and would have been a guaranteed false
+    # page before, which is why the wrapper lands in the same change.
+    ("disk_alert_canary", 2 * 3600,
+     "hourly Mac+Lenovo root-disk >=80% check; stamps last_ok via run_disk_alert_canary.sh on a completed check (findings are reported through walker_health, not by withholding the stamp)"),
 ]
 
 
