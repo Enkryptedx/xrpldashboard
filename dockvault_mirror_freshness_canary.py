@@ -1128,7 +1128,44 @@ def check_one(label: str, ceiling_seconds: int) -> dict:
 def _write_walker_health(ok_count: int, fail_count: int,
                          failures: list[dict], all_results: list[dict]) -> None:
     """Write one walker_health row. See public_route_200_canary for
-    the same schema pattern."""
+    the same schema pattern.
+
+    LIVENESS vs FINDINGS (fixed 2026-11-28 after a self-sustaining loop).
+
+    This canary's own row is judged by the generic staleness rule, which reads
+    last_success_at. The failure branch used to leave last_success_at
+    untouched, so ANY finding froze this canary's own liveness clock. Once the
+    frozen clock passed its own 2h ceiling, the canary's own staleness became
+    a finding -- which kept fail_count >= 1, which kept last_success_at
+    frozen. A closed loop that could never clear itself, no matter how
+    healthy the fleet became.
+
+    Observed on 2026-11-28 (UTC ticks, hourly and on time throughout):
+
+        21:56:58  105 fresh, 0 stale  rc=0  -> last_success_at advanced
+        22:56:59  105 fresh, 1 stale  rc=1  -> frozen (declare:token_facts_writer)
+        23:57:01  105 fresh, 1 stale  rc=1  -> frozen (ITSELF, 2.0h vs 2.0h)
+        00:57:02  105 fresh, 1 stale  rc=1  -> frozen (ITSELF, 3.0h vs 2.0h)
+
+    One unrelated finding at 22:56 seeded it; by 23:57 the only finding left
+    WAS the canary's own staleness. Nothing was wrong with the schedule.
+
+    The error was treating "this canary reported findings" as "this canary
+    failed". A canary that reports findings has done its job. Findings are
+    facts about OTHER jobs and belong on the findings_count axis, which still
+    pages exactly as before. Liveness means "did I complete a run".
+
+    So last_success_at now advances on EVERY COMPLETED RUN, with findings or
+    without. last_run_ok, last_failure_at, consecutive_failures and
+    findings_count are all left exactly as they were, so L1 paging is
+    untouched. A run that CRASHES never reaches this function at all, so a
+    genuinely dead canary still goes stale -- which is the property that makes
+    the signal worth having.
+
+    This is the same mistake as disk_alert_canary's wrapper withholding its
+    stamp on a finding, one layer up: there the canary could not prove it was
+    alive, here it could not prove it after the first finding.
+    """
     try:
         sys.path.insert(0, "/Users/charliebruce/xrpl_test")
         import db
@@ -1171,19 +1208,26 @@ def _write_walker_health(ok_count: int, fail_count: int,
                         INSERT INTO walker_health
                             (walker_name, last_run_started, last_run_completed,
                              last_run_ok, last_run_message, last_failure_at,
-                             cadence_seconds, findings_count)
-                        VALUES (%s, %s, %s, FALSE, %s, %s, 3600, %s)
+                             last_success_at, cadence_seconds, findings_count)
+                        VALUES (%s, %s, %s, FALSE, %s, %s, %s, 3600, %s)
                         ON CONFLICT (walker_name) DO UPDATE
                         SET last_run_started = EXCLUDED.last_run_started,
                             last_run_completed = EXCLUDED.last_run_completed,
                             last_run_ok = FALSE,
                             last_run_message = EXCLUDED.last_run_message,
                             last_failure_at = EXCLUDED.last_failure_at,
+                            -- LIVENESS, not success: see the docstring. Advancing
+                            -- this on a run WITH findings is what breaks the
+                            -- self-sustaining loop. consecutive_failures and
+                            -- findings_count below are untouched, so paging is
+                            -- unchanged; a crashed run never reaches this SQL.
+                            last_success_at = EXCLUDED.last_success_at,
                             consecutive_failures = walker_health.consecutive_failures + 1,
                             cadence_seconds = 3600,
                             findings_count = EXCLUDED.findings_count
                         """,
-                        ("dockvault_mirror_freshness_canary", now, now, msg, now, fail_count),
+                        ("dockvault_mirror_freshness_canary", now, now, msg, now,
+                         now, fail_count),
                     )
                 conn.commit()
     except Exception as e:
