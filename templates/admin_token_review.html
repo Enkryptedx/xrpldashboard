@@ -219,6 +219,8 @@
                  verdict is explicit rather than inferred. #}
             {% if row.issuer_kind == 'amm_pool' %}
               <span class="badge dim" title="protocol-created AMM pseudo-account; LP supply changes on every deposit/withdrawal, so blackholed does not apply">AMM pool</span>
+            {% elif row.issuer_kind == 'vault' %}
+              <span class="badge dim" title="protocol-created vault pseudo-account; its balances change as deposits and withdrawals are processed, so blackholed does not apply">vault</span>
             {% elif row.issuer_kind == 'other_protocol' %}
               <span class="badge dim" title="protocol-created pseudo-account; blackholed does not apply">protocol account</span>
             {% elif row.blackholed %}

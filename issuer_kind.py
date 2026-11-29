@@ -54,6 +54,12 @@ BLACKHOLE_KEYS = frozenset({ACCOUNT_ZERO, ACCOUNT_ONE})
 PSEUDO_ACCOUNT_MARKERS = (
     ("AMMID", KIND_AMM_POOL),
     ("VaultID", KIND_VAULT),
+    # Named protocol objects with no dedicated badge of their own fall here.
+    # Without at least one entry, KIND_OTHER_PROTOCOL became unreachable the
+    # moment VaultID got its own kind -- a dead branch that the template and
+    # the writer both still handle.
+    ("XChainBridge", KIND_OTHER_PROTOCOL),
+    ("BridgeID", KIND_OTHER_PROTOCOL),
 )
 
 
