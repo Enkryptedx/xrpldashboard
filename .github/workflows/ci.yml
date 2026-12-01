@@ -686,6 +686,15 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_l1_pager_deploy_stale.py -q
 
+      # The 24h staleness floor made the FASTEST walker on the fleet the
+      # least observable: book_health_walker runs every 60s and its consumer
+      # gives up after 180s, yet max(60*3, 86400) waited a full day. Below
+      # one hour the threshold is now 5x cadence.
+      - name: l1 pager sub-hourly staleness (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_l1_pager_subhourly_stale.py -q
+
       # Agreement probes get probe_one's retry. Measured 2026-10-08..15: ten
       # canary failures in eight days, EVERY one an agreement probe (6x
       # ReadTimeout, 1x ConnectError), never a plain route probe -- they call

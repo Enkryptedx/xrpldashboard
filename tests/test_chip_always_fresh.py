@@ -133,19 +133,74 @@ def test_a_body_without_markers_is_abandoned_not_served():
         assert A._refresh_xrp_chip(None) is None
 
 
-def test_a_render_failure_abandons_the_body_rather_than_serving_it(
+def test_a_render_failure_substitutes_the_unavailable_chip_and_serves(
         monkeypatch):
-    """Paying for a full render is the right cost when the alternative is a
-    quiet lie."""
+    """CONTRACT CHANGED 2026-12-01 (Charlie).
+
+    This previously asserted the cached body was ABANDONED on a render
+    failure, forcing a full live render. That put the homepage's hottest
+    path at the mercy of the price code: one template or oracle fault turned
+    every request into a ~1-9s render.
+
+    Withholding the price costs a visitor one number. Re-rendering the whole
+    page costs them the page. So the marked region now gets the static
+    "XRP price unavailable" chip and the cached body is still served.
+    """
     _serving()
-    body = "<html>" + _bake() + "</html>"
+    body = "<html><body>EXPENSIVE" + _bake() + "</body></html>"
 
     def boom(*a, **k):
         raise RuntimeError("template engine unavailable")
     monkeypatch.setattr(A, "render_template", boom)
 
     with A.app.test_request_context("/"):
-        assert A._refresh_xrp_chip(body) is None
+        out = A._refresh_xrp_chip(body)
+
+    assert out is not None, "cached body was abandoned instead of patched"
+    assert "XRP price unavailable" in out
+    assert "XRP $0.9546" not in out          # the stale price is GONE
+    assert "EXPENSIVE" in out                # the costly markup is kept
+
+
+def test_the_substituted_chip_carries_no_price_and_no_timestamp(monkeypatch):
+    """The fallback is static markup, so it cannot itself go stale. A
+    timestamp would be the exact bug this whole line of work exists to
+    remove, and a price would be worse."""
+    _serving()
+    body = "<html>" + _bake("desktop") + _bake("mobile") + "</html>"
+
+    monkeypatch.setattr(A, "render_template",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError()))
+    with A.app.test_request_context("/"):
+        out = A._refresh_xrp_chip(body)
+
+    assert "as of" not in out, "fallback chip carries a timestamp"
+    assert "XRP $" not in out, "fallback chip carries a price"
+    assert out.count("XRP price unavailable") == 2, "both surfaces patched"
+
+
+def test_the_substituted_chip_keeps_its_markers_so_it_can_recover(
+        monkeypatch):
+    """A later request must be able to replace the fallback with a real
+    price. Markerless substitution would wedge the page in the unavailable
+    state for the life of the cached body."""
+    _serving()
+    body = "<html>" + _bake() + "</html>"
+
+    monkeypatch.setattr(A, "render_template",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError()))
+    with A.app.test_request_context("/"):
+        broken = A._refresh_xrp_chip(body)
+    assert "<!--XRPCHIP:desktop-->" in broken
+
+    # Now the engine recovers.
+    monkeypatch.undo()
+    _serving()
+    with A.app.test_request_context("/"):
+        healed = A._refresh_xrp_chip(broken)
+    assert healed is not None
+    assert "XRP $0.9546" in healed
+    assert "XRP price unavailable" not in healed
 
 
 def test_the_unavailable_state_also_refreshes():

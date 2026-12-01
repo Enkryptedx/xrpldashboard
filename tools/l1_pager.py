@@ -103,11 +103,153 @@ WEEKLY_STALE_MULTIPLIER = 2
 WEEKLY_STALE_GRACE_S = 86400                # +1d grace
 STALE_MAX_AGE_SECONDS = 30 * 86400          # skip rows older than 30d
 
+# ── sub-hourly walkers (Charlie, 2026-12-01) ──────────────────────────
+#
+# STALE_FLOOR_SECONDS now applies ONLY at cadence >= 1 hour. Below that the
+# threshold is 5x cadence.
+#
+# THE WOUND: book_health_walker runs every 60s and feeds the site's XRP/USD
+# price. Its consumer gives up on a measurement after 180s
+# (price_oracle.BOOK_MAX_AGE_SECONDS) -- but max(60*3, 86400) made the pager
+# wait 24 HOURS before calling it stale. The fastest walker on the fleet was
+# the least observable: the site would degrade to pool-only within three
+# minutes while the pager stayed silent for a day. walker_failing still
+# fires on 3 consecutive failures, so a CRASHING walker pages promptly; a
+# STOPPED one did not.
+#
+# The floor exists so a daily walker does not page on ordinary scheduler
+# jitter, which is a real concern at 86400s cadence and meaningless at 60s.
+# 5x rather than 3x leaves room for a missed cycle plus a retry before the
+# page fires: 5 minutes for a 60s walker, 25 for a 5-minute one.
+SUB_HOURLY_CADENCE_S = 3600                 # < 1h skips the floor
+SUB_HOURLY_STALE_MULTIPLIER = 5
 
-def _stale_threshold_for(cadence_s: int) -> int:
+# ── who the 5x rule actually PAGES for (Charlie, 2026-12-01) ─────────────
+#
+# Tightening 33 walkers from a 24h threshold to minutes, all at once and on
+# no evidence, is how a pager earns the habit of being ignored. A 7-day
+# audit of run history found usable evidence for only some of them:
+#
+#   * 16 with CLEAN history -> enforced. Zero gaps over the new threshold in
+#     7 days. book_health_walker is included on ~1h of evidence, not 7 days,
+#     because its timer was installed 2026-12-01 19:58 UTC -- it is also the
+#     walker that motivated the change, and its consumer gives up after 180s.
+#   * 15 with NO usable history -> SHADOW. walker_health keeps no run
+#     history, Mac .out.log files carry no timestamps, and several .err.log
+#     files have none either. Three of them (geoip_health_canary,
+#     public_route_200_canary, route_5xx_rate_walker) have timestamped logs
+#     with ZERO lines in the last 7 days while walker_health shows recent
+#     success -- their "0 gaps" was absence of data, not health.
+#   * 2 CONTINUOUS services -> excluded by name, see CONTINUOUS_SERVICES.
+#
+# Promoting a walker out of shadow is a ONE-LINE change: move its name from
+# SUBHOURLY_SHADOW to SUBHOURLY_ENFORCED.
+SUBHOURLY_ENFORCED = frozenset({
+    "answer_plausibility_walker",
+    "book_health_walker",
+    "cold_storage_walker",
+    "credentials_walker",
+    "cross_check_walker",
+    "escrow_walker",
+    "homepage_summary_walker",
+    "is_bot_writer",
+    "nft_activity_backfill",
+    "nft_activity_summary",
+    "oracle_walker",
+    "supply_fast_walker",
+    "token_issuer_flags_walker",
+    "tokens_summary_walker",
+    "wallet_summary_walker",
+    "whales_summary_walker",
+})
+
+# SHADOW MODE: the new threshold is computed and a would_page line is
+# printed, but real paging stays on the 24h floor. This buys the history
+# that does not exist yet -- after a week of these lines we will know which
+# of them are chronically late before any of them can wake anyone.
+SUBHOURLY_SHADOW = frozenset({
+    "amendment_majority_walker",
+    "amm_tvl_recorder",
+    "changes_strip_agreement_canary",
+    "geoip_health_canary",
+    "jj_ro_canary",
+    "lending_snapshot",
+    "mac_tunnel_health_canary",
+    "mcp_server_heartbeat",
+    "new_accounts",
+    "nft_activity_activity",
+    "public_route_200_canary",
+    "rlusd_refresher",
+    "route_5xx_rate_walker",
+    "token_price_ratio_cache",
+    "wss_relay_canary",
+})
+
+# CONTINUOUS SERVICES, not schedules. Both run as systemd Type=simple units
+# on the Lenovo and were continuously active with only 2 unit starts in 7
+# days; xrpl_stream is a websocket consumer. Their cadence_seconds is a
+# heartbeat convention, not an interval between scheduled runs, so a
+# cadence-derived staleness threshold measures the wrong thing entirely.
+# They keep the 24h floor until they get a liveness check of their own.
+CONTINUOUS_SERVICES = frozenset({
+    "xrpl_stream",
+    "roll_call_recorder",
+})
+
+
+def _floor_threshold(cadence_s: int) -> int:
+    """The legacy rule: 3x cadence, floored at 24h."""
+    return max(cadence_s * STALE_CADENCE_MULTIPLIER, STALE_FLOOR_SECONDS)
+
+
+def _stale_threshold_for(cadence_s: int, walker_name: str | None = None) -> int:
+    """The threshold that actually PAGES.
+
+    walker_name defaults to None, which takes the legacy floor path. That
+    default is deliberately the conservative one: an unrecognised or newly
+    added walker must never inherit minute-scale paging by accident.
+    """
+    if walker_name in CONTINUOUS_SERVICES:
+        return _floor_threshold(cadence_s)
     if cadence_s >= WEEKLY_TIGHTEN_CADENCE_S:
         return cadence_s * WEEKLY_STALE_MULTIPLIER + WEEKLY_STALE_GRACE_S
-    return max(cadence_s * STALE_CADENCE_MULTIPLIER, STALE_FLOOR_SECONDS)
+    if cadence_s < SUB_HOURLY_CADENCE_S and walker_name in SUBHOURLY_ENFORCED:
+        # No floor below an hour: a 24h floor on a 60s walker is not a
+        # safety margin, it is a blind spot. See the constants above.
+        return cadence_s * SUB_HOURLY_STALE_MULTIPLIER
+    return _floor_threshold(cadence_s)
+
+
+def _shadow_threshold_for(cadence_s, walker_name: str | None):
+    """The 5x threshold a SHADOW walker WOULD page on, or None.
+
+    None means not shadowed: the walker is enforced, continuous, or at/above
+    hourly cadence where the floor is right anyway.
+    """
+    if walker_name not in SUBHOURLY_SHADOW:
+        return None
+    if cadence_s is None or cadence_s >= SUB_HOURLY_CADENCE_S:
+        return None
+    return cadence_s * SUB_HOURLY_STALE_MULTIPLIER
+
+
+def shadow_would_page(walker_name: str, cadence_s, age_s) -> bool:
+    """Print a would_page line when a SHADOW walker breaches the new rule.
+
+    Returns whether it breached, so a caller can count it. NEVER pages: the
+    alert decision is made separately against _stale_threshold_for(), which
+    for these walkers is still the 24h floor.
+    """
+    shadow = _shadow_threshold_for(cadence_s, walker_name)
+    if shadow is None or age_s is None or age_s <= shadow:
+        return False
+    print(
+        f"[l1_pager] would_page walker_stale walker={walker_name} "
+        f"age_s={int(age_s)} threshold_s={shadow} "
+        f"cadence_s={int(cadence_s)} SHADOW not_paging "
+        f"real_threshold_s={_stale_threshold_for(int(cadence_s), walker_name)}",
+        flush=True)
+    return True
 CONSECUTIVE_FAILURE_THRESHOLD = 3
 
 # ── stuck (wedged in-flight) check ──────────────────────────────────
@@ -456,7 +598,9 @@ def check_walker_stale(now_utc: dt.datetime) -> list[dict]:
                 mute_exp = WALKER_STALENESS_MUTES.get(name)
                 if mute_exp and dt.date.today() <= dt.date.fromisoformat(mute_exp):
                     continue
-                threshold = _stale_threshold_for(int(cadence))
+                # Shadow walkers: compute and report, never page.
+                shadow_would_page(name, int(cadence), age_s)
+                threshold = _stale_threshold_for(int(cadence), name)
                 if age_s > threshold and age_s < STALE_MAX_AGE_SECONDS:
                     alerts.append({
                         "id": f"walker_stale:{name}",
