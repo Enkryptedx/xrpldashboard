@@ -179,23 +179,143 @@ def _amm_fetch_blocking(currency: str, issuer: str):
         return None
 
 
-def _book_fetch_blocking(taker_gets: dict, taker_pays: dict):
-    """Synchronous book_offers fetch, returning the offers list or [].
+# The node caps a book_offers page at 100 offers no matter what `limit` asks
+# for. Measured 2026-11-30: ten consecutive fetches of the XRP/USDC book all
+# returned EXACTLY 100 bids with limit=200 and no marker. A single page is
+# therefore a PARTIAL view, and depth summed from it is wrong whenever the
+# orders inside the 1% band run past the cap -- which is what produced a
+# one-off $2,096 reading against a stable $41-42k. My first hypothesis was
+# marker truncation; there were no markers, and the cap was the real cause.
+# book_offers does NOT paginate. xrpl-py's BookOffers has no `marker` field,
+# and the node returns none at any limit (verified 2026-12-01 at limit
+# 100/200/400/1000: always 100 offers, never a marker, through the public
+# port). The 100-offer ceiling is a ROLE cap, not a page boundary -- an
+# admin-role loopback connection returns 346 on the same book. Marker-
+# following code was removed rather than kept as dead weight.
+BOOK_REQUEST_LIMIT = 5000
 
-    price_oracle had no book_offers call before 2026-11-29 -- the oracle
-    prices from pools. A book is a different VENUE for the same pair, which
-    is what lets the XRP/USDC book stand in as a cross-check when the USDC
-    pool thins out. Same executor and timeout as the AMM path so a slow node
-    cannot stall a Flask request.
+
+class OfferParseError(ValueError):
+    """An offer whose price cannot be trusted.
+
+    Raised rather than returned-as-None on purpose. The previous parser
+    swallowed bad offers by returning None and letting a comprehension drop
+    them, which is how a whole column of `last=0.0000` reached a report
+    without anybody noticing the parse had failed. A silent filter turns a
+    parsing bug into a quiet undercount.
     """
+
+
+def _amount(raw) -> float:
+    """One XRPL amount as a float. XRP arrives as a STRING OF DROPS, an IOU as
+    an object carrying currency/issuer/value. Both shapes appear on both
+    sides of a book, so neither can be assumed."""
+    if isinstance(raw, dict):
+        v = float(raw.get("value"))
+    else:
+        v = float(raw) / 1e6
+    if v != v or v in (float("inf"), float("-inf")):
+        raise OfferParseError(f"non-finite amount: {raw!r}")
+    return v
+
+
+def _is_xrp(raw) -> bool:
+    return not isinstance(raw, dict)
+
+
+def _offer_funded(offer: dict):
+    """(gets, pays) as FUNDED amounts, preferring *_funded when present.
+
+    An offer's face amount is what the owner asked for; the funded amount is
+    what they can actually deliver. Bitstamp's book carried a $6,100,000 face
+    offer, and counting face value inflates depth by orders of magnitude.
+    """
+    gets = offer.get("taker_gets_funded", offer.get("TakerGets"))
+    pays = offer.get("taker_pays_funded", offer.get("TakerPays"))
+    return _amount(gets), _amount(pays), offer.get("TakerGets"), offer.get("TakerPays")
+
+
+def _offer_usd_and_price(offer: dict):
+    """(funded_usd, usd_per_xrp) for one offer, whichever side XRP is on.
+
+    Raises OfferParseError on a zero or non-finite price -- never filtered
+    away silently.
+    """
+    g_amt, p_amt, g_raw, p_raw = _offer_funded(offer)
+    if _is_xrp(g_raw) and not _is_xrp(p_raw):
+        xrp, usd = g_amt, p_amt            # owner delivers XRP, wants IOU
+    elif _is_xrp(p_raw) and not _is_xrp(g_raw):
+        usd, xrp = g_amt, p_amt            # owner delivers IOU, wants XRP
+    else:
+        raise OfferParseError("offer is not an XRP/IOU pair")
+    if xrp <= 0 or usd <= 0:
+        # Fully unfunded: the owner can deliver nothing. Skipped by the
+        # caller, not treated as a price of zero.
+        return 0.0, None
+    price = usd / xrp
+    if price <= 0 or price != price:
+        raise OfferParseError(f"bad price from {g_raw!r}/{p_raw!r}")
+    return usd, price
+
+
+def _book_fetch_blocking(taker_gets: dict, taker_pays: dict):
+    """Single book_offers request. Returns (offers, errored)."""
     try:
-        resp = _client().request(BookOffers(
+        result = _client().request(BookOffers(
             taker_gets=taker_gets, taker_pays=taker_pays,
-            limit=200, ledger_index="validated",
-        ))
-        return (resp.result or {}).get("offers") or []
+            limit=BOOK_REQUEST_LIMIT, ledger_index="validated",
+        )).result or {}
+        return (result.get("offers") or []), False
     except Exception:
-        return []
+        return [], True
+
+
+def measure_book(bid_offers: list, ask_offers: list,
+                 requested_limit: int = BOOK_REQUEST_LIMIT):
+    """Both sides of one book, funded only.
+
+    mid    = (best bid + best ask) / 2
+    spread = (ask - bid) / mid
+    depth  = funded USD within 1% of the MID, both sides added together
+
+    Measuring one side only, and anchoring the band on the best bid rather
+    than the mid, is what produced the GateHub/Bitstamp depth figures that
+    turned out to be artifacts.
+    """
+    def _side(offers):
+        out = []
+        for o in offers:
+            usd, price = _offer_usd_and_price(o)
+            if price is None or usd <= 0:
+                continue                  # unfunded: nothing deliverable
+            out.append((price, usd))
+        return out
+
+    bids, asks = _side(bid_offers), _side(ask_offers)
+    best_bid = max((p for p, _ in bids), default=None)
+    best_ask = min((p for p, _ in asks), default=None)
+    # A side that returned exactly as many offers as we asked for was CAPPED
+    # by the server, so its depth is a lower bound, not a measurement. The
+    # public port caps at 100 regardless of limit; the admin port honours it,
+    # so hitting the limit there means the book really is deeper than we saw.
+    capped = (len(bid_offers) >= requested_limit
+              or len(ask_offers) >= requested_limit)
+    if not best_bid or not best_ask:
+        return dict(mid=None, best_bid=best_bid, best_ask=best_ask,
+                    spread_pct=None, depth_usd=0.0, largest_usd=0.0,
+                    counted=0, offers=len(bid_offers) + len(ask_offers),
+                    capped=capped)
+    mid = (best_bid + best_ask) / 2.0
+    lo, hi = mid * 0.99, mid * 1.01
+    inside = [(p, u) for p, u in bids + asks if lo <= p <= hi]
+    return dict(
+        mid=mid, best_bid=best_bid, best_ask=best_ask,
+        spread_pct=(best_ask - best_bid) / mid * 100.0,
+        depth_usd=sum(u for _, u in inside),
+        largest_usd=max((u for _, u in inside), default=0.0),
+        counted=len(inside), offers=len(bid_offers) + len(ask_offers),
+        capped=capped,
+    )
 
 
 def _xrp_per_unit_via_amm(currency: str, issuer: str) -> Optional[float]:
@@ -285,44 +405,42 @@ def _pool_verdict(name: str, currency: str, issuer: str):
 
 
 def _book_verdict(name: str, currency: str, issuer: str):
-    """Order-book health: depth within 1% of best bid, and spread.
+    """Order-book health from BOTH sides, funded amounts only.
 
-    price_oracle had ZERO book_offers calls before this -- the oracle reads
-    pools. The book is a different VENUE for the same pair, which is why the
-    XRP/USDC book can stand in when the USDC pool thins out.
+    Depth is funded USD within 1% of the MID, bids and asks added together.
+    Anchoring the band on the best bid of a single capped page is what
+    produced the GateHub/Bitstamp figures that turned out to be artifacts.
+
+    An errored fetch makes the verdict IGNORED -- never scored on whatever
+    partial data came back, because a thin book is a fact about the market
+    and a failed fetch is not.
     """
+    xrp = {"currency": "XRP"}
+    tok = {"currency": currency, "issuer": issuer}
     try:
-        xrp = {"currency": "XRP"}
-        tok = {"currency": currency, "issuer": issuer}
-        asks = _AMM_EXECUTOR.submit(
-            _book_fetch_blocking, xrp, tok).result(timeout=AMM_REQUEST_TIMEOUT)
-        bids = _AMM_EXECUTOR.submit(
+        bids, bid_err = _AMM_EXECUTOR.submit(
             _book_fetch_blocking, tok, xrp).result(timeout=AMM_REQUEST_TIMEOUT)
+        asks, ask_err = _AMM_EXECUTOR.submit(
+            _book_fetch_blocking, xrp, tok).result(timeout=AMM_REQUEST_TIMEOUT)
     except Exception:
         return price_health.Verdict(name, "book", None, False,
                                     "book request failed", "no response")
-
-    def _px(offer, invert):
-        g, p = offer.get("TakerGets"), offer.get("TakerPays")
-        gv = float(g["value"]) if isinstance(g, dict) else float(g) / 1e6
-        pv = float(p["value"]) if isinstance(p, dict) else float(p) / 1e6
-        if gv <= 0 or pv <= 0:
-            return None
-        return (gv / pv) if invert else (pv / gv)
-
-    ask_px = [v for v in (_px(o, False) for o in asks) if v]
-    bid_px = [v for v in (_px(o, True) for o in bids) if v]
-    best_ask = min(ask_px) if ask_px else None
-    best_bid = max(bid_px) if bid_px else None
-    depth = 0.0
-    if best_bid:
-        floor = best_bid * 0.99
-        for o in bids:
-            if (_px(o, True) or 0) >= floor:
-                g = o.get("TakerGets")
-                depth += (float(g["value"]) if isinstance(g, dict)
-                          else float(g) / 1e6)
-    return price_health.book_verdict(name, best_bid, best_ask, depth)
+    if bid_err or ask_err:
+        return price_health.Verdict(name, "book", None, False,
+                                    "book request failed",
+                                    "fetch_error partial_data_discarded")
+    try:
+        m = measure_book(bids, asks)
+    except OfferParseError as err:
+        return price_health.Verdict(name, "book", None, False,
+                                    f"unparseable offer: {err}",
+                                    "parse_error")
+    v = price_health.book_verdict(name, m["best_bid"], m["best_ask"],
+                                  m["depth_usd"])
+    v.numbers += (f" offers={m['offers']} counted={m['counted']}"
+                  f" largest_funded=${m['largest_usd']:,.0f}"
+                  + (" depth_is_lower_bound" if m.get("capped") else ""))
+    return v
 
 
 def _evaluate_price_sources():

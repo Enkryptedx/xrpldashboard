@@ -1569,6 +1569,38 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_wallet_usd_rate_provenance.py -q
 
+      # XRP/USD price check: per-source health, and book measurement against
+      # REAL admin-port responses.
+      #
+      # The old guard compared RLUSD against bare sanity prices with no notion
+      # of health, so on 2026-11-29 two dead pools (GateHub 10,035 XRP,
+      # Bitstamp 4,040 XRP) outvoted a live one (RLUSD 1,910,791 XRP) and
+      # withheld every USD figure site-wide, while RLUSD and USDC agreed to
+      # 0.02%.
+      #
+      # Fixtures are LIVE book_offers responses captured from the Lenovo's
+      # loopback admin port, not hand-made shapes. An earlier round shipped
+      # tests mocking a `marker` field book_offers never returns; they passed
+      # review because the mocks were self-consistent with an API I had
+      # assumed. book_offers does not paginate -- the 100-offer public ceiling
+      # is a ROLE cap, and an admin connection returns 346+ on the same book.
+      #
+      # These also pin the funding and both-sides corrections: face amounts
+      # lie (USDC largest $272,478 face vs $50,101 funded; Bitstamp's $6.1M
+      # face offer is unfunded), and GateHub/Bitstamp spreads of 4.51%/5.87%
+      # exceed the 2%-wide band, so their depth is $0 by construction rather
+      # than merely thin. Earlier $17/$1,545 figures were artifacts of
+      # anchoring the band on the best bid of a single capped page.
+      - name: price check health rule (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_price_health.py -q
+
+      - name: book measurement on real fixtures (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_book_measure.py -q
+
       # /wallet badge row per issuer kind, and one shared blackholed rule.
       #
       # Two code paths decided "is this blackholed" from the same AccountRoot:
