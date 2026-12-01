@@ -277,15 +277,36 @@
                       padding: 2px 8px; border-radius: 4px; font-weight: 600;
                       letter-spacing: 0.06em; text-transform: uppercase;
                       margin-top: 0.55em; }
-    .xrp-usd-anchor { display: inline-flex; align-items: center; gap: 0.4em;
-                      margin-top: 0.4em; padding: 0.2em 0.55em;
-                      border: 1px solid rgba(34,211,238,0.32);
-                      border-radius: 999px;
-                      background: rgba(34,211,238,0.06);
-                      color: rgba(220,235,255,0.92);
-                      font-family: var(--mono); font-size: var(--fs-2xs);
-                      letter-spacing: 0.04em; }
-    .xrp-usd-src    { color: rgba(160,180,210,0.7); font-size: 0.85em; }
+    /* Wallet identity pill. Shares _xrp_chip.html with the nav chip so the
+       price, the verdict and the hover copy cannot diverge -- but the nav's
+       own rule is `.nav .xrp-chip`, scoped to .nav, and wallet.html includes
+       neither _nav.html's nor index.html's style block. So the appearance is
+       declared here or the pill renders unstyled.
+
+       SMALL RADIUS, not a 999px pill (Charlie, 2026-12-01). At 390px the
+       old fully-rounded shape could not contain wrapped text: the second
+       line sat visibly outside the curve, because a 999px radius on a
+       two-line box curves the ends past the text box. 6px tolerates
+       wrapping. flex-wrap + max-width:100% keep it inside its column, and
+       the single short line it now renders makes wrapping rare rather than
+       merely survivable. */
+    .xrp-chip-wallet {
+      display: inline-flex; align-items: center;
+      gap: 0.4em; flex-wrap: wrap; max-width: 100%;
+      margin-top: 0.4em; padding: 0.25em 0.6em;
+      border: 1px solid rgba(34,211,238,0.32);
+      border-radius: 6px;
+      background: rgba(34,211,238,0.06);
+      color: rgba(220,235,255,0.92);
+      font-family: var(--mono); font-size: var(--fs-2xs);
+      letter-spacing: 0.04em; line-height: 1.45;
+    }
+    .xrp-chip-wallet .src { color: rgba(160,180,210,0.7); font-size: 0.85em; }
+    .xrp-chip-wallet.xrp-chip-unavailable {
+      border-color: rgba(245,158,11,0.55);
+      background: rgba(245,158,11,0.06);
+      color: #f59e0b;
+    }
     .identity-verify { display: inline-flex; align-items: center; gap: 0.3em;
                        font-size: var(--fs-2xs); font-weight: 600;
                        color: var(--cyan); text-decoration: none;
@@ -1237,17 +1258,26 @@
                title="{{ _('See what identity claim is on file for this address — sources and timestamps, not a verdict.') }}">{{ _('Get honest signals about this address') }} →</a>
           </div>
           <span class="identity-label">{{ _('Snapshot · pulled from XRP Ledger') }}</span>
-          {% if data.xrp_usd %}
-          <span class="identity-label xrp-usd-anchor"
-                title="{{ _('Median of') }} {{ data.xrp_usd_sources | map(attribute=0) | join(' · ') }}. {{ _('All sources on-ledger; refreshed ~60s.') }}">
-            {{ _('Live XRP/USD') }} = ${{ "%.4f"|format(data.xrp_usd) }}
-            <span class="xrp-usd-src">·
-              {% for src in data.xrp_usd_sources -%}
-              {{ src[0] }}{% if not loop.last %}, {% endif %}
-              {%- endfor %}
-            </span>
-          </span>
-          {% endif %}
+          {# PILL -> the shared chip partial (Charlie, 2026-12-01).
+
+             It used to render data.xrp_usd_sources inline: ALL SEVEN
+             sources, raw book_ids included ("XRP/USDC.CIRCLE"), listed as
+             though each one fed the price. Four of them can only ever FAIL
+             the check and never qualify it, so the list misrepresented the
+             method as well as leaking internal identifiers. The hover also
+             still called the result a "Median of ...", which it stopped
+             being when the health filter landed in #222.
+
+             Now the same partial and the same context values as the header
+             chip: price + freshness on the face, provenance and the
+             per-source verdicts in the hover, friendly source names only.
+
+             No {% if %} guard any more -- the partial owns BOTH states, so a
+             withheld price says "XRP price unavailable" here with the
+             failure hover instead of the pill silently vanishing. #}
+          {% with chip_variant = "wallet", chip_label = _('LIVE XRP/USD') %}
+            {% include "_xrp_chip.html" %}
+          {% endwith %}
         </div>
 
         {% if data.is_amm %}
