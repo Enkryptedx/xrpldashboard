@@ -1301,7 +1301,26 @@
           <div class="pool-foot-note">
             {{ _('Pool reserves and price computed from XRPL') }} <code>account_info</code> +
             <code>account_lines</code>. {{ _('Flow direction aggregated from the most recent') }}
-            {{ data.tx_sample_size }} {{ _('on-chain swap') if data.tx_sample_size == 1 else _('on-chain swaps') }} {{ _('on the pool\'s account.') }}
+            {# COUNT CORRECTED (Charlie, 2026-12-01). This printed
+               data.tx_sample_size -- len(txs), EVERY transaction fetched for
+               the account -- next to the word "swaps". But the flow numbers
+               above it come from _compute_pool_flow (wallet_data.py:566),
+               which keeps only Payment / OfferCreate:
+
+                 if inner.get("TransactionType") not in
+                        ("Payment", "OfferCreate"): continue
+
+               AMMDeposit / AMMWithdraw / AMMVote move the pool's XRP too but
+               are liquidity events, not trades, so they are excluded from
+               the flow. The caption was therefore claiming a swap count that
+               was really the whole transaction sample -- an overstatement on
+               any pool with deposit or vote traffic, and it disagreed with
+               the swap_count already rendered in the flow strip above and in
+               the stat row below.
+
+               "on-chain swap(s)" is kept rather than a bare "swap(s)": it is
+               already translated, and it is exactly what the filter selects. #}
+            {{ data.pool_flow.swap_count }} {{ _('on-chain swap') if data.pool_flow.swap_count == 1 else _('on-chain swaps') }} {{ _('on the pool\'s account.') }}
           </div>
         </div>
         {% else %}
