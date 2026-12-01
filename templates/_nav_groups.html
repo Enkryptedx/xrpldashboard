@@ -376,7 +376,6 @@
           <div class="mobile-utility-chip"
                title="{{ live_xrp_usd_source_line }}">
             XRP ${{ '%.4f' | format(live_xrp_usd) }}
-            <span class="src">· {{ live_xrp_usd_source_line }}</span>
             {% if live_xrp_usd_fetched_hhmm %}
               <span class="src">· as of {{ live_xrp_usd_fetched_hhmm }} UTC</span>
             {% endif %}

@@ -104,13 +104,14 @@
     </button>
     {% if live_xrp_usd %}
       {# XRP/RLUSD/USDC are crypto proper nouns — not translated.
-         The source line states the derivation plainly instead of making
-         the reader hover to learn where the number came from. Freshness
-         marker (HH:MM UTC) kept: a frozen pool set is otherwise invisible. #}
+         The chip stays SHORT: price + freshness. The provenance is the
+         first line of the hover rather than inline, because the source
+         line is a full sentence and a nav chip is not the place to read
+         one. The freshness marker stays on the chip — a frozen pool set
+         is otherwise invisible without hovering. #}
       <span class="xrp-chip"
             title="{{ live_xrp_usd_source_line }}">
         XRP ${{ '%.4f' | format(live_xrp_usd) }}
-        <span class="src">· {{ live_xrp_usd_source_line }}</span>
         {% if live_xrp_usd_fetched_hhmm %}
           <span class="src">· as of {{ live_xrp_usd_fetched_hhmm }} UTC</span>
         {% endif %}
