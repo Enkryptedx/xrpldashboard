@@ -455,6 +455,23 @@ USDC_BOOK_ID = "XRP/USDC.circle"
 EXPECTED_BOOK_IDS = (USDC_BOOK_ID, "XRP/USD.gatehub", "XRP/USD.bitstamp")
 
 
+def _book_roster():
+    """A placeholder verdict for every expected book.
+
+    MARKED synthesised: a roster entry explains a book to a reader, it is
+    never evidence that the book was measured. The fail-closed guard in
+    _evaluate_price_sources() counts real rows only.
+    """
+    out = []
+    for book_id in EXPECTED_BOOK_IDS:
+        v = price_health.Verdict(
+            book_id, "book", None, False, "no_recent_measurement", "")
+        v.counts_as_usdc = (book_id == USDC_BOOK_ID)
+        v.synthesized = True
+        out.append(v)
+    return out
+
+
 def _read_book_health():
     """Book verdicts from Postgres, written by the Lenovo.
 
@@ -480,7 +497,12 @@ def _read_book_health():
     except Exception as err:  # noqa: BLE001  missing table included
         logging.getLogger(__name__).warning(
             "book_health unavailable (%s); failing closed", type(err).__name__)
-        return [], True
+        # Still hand back the ROSTER. A database error is the one case where a
+        # reader most needs the full picture, and returning [] here dropped
+        # three of the seven sources out of the hover entirely -- the page
+        # named four sources and silently forgot the rest. db_failed=True
+        # still fails the price closed; this only governs what is EXPLAINED.
+        return _book_roster(), True
 
     out = []
     for (book_id, is_usdc, healthy, capped, mid, bid, ask,
@@ -516,17 +538,7 @@ def _read_book_health():
     # tell whether the missing one was healthy, broken, or forgotten. Absence
     # is a state worth naming, and it reads the same as a stale row.
     seen = {v.name for v in out}
-    for book_id in EXPECTED_BOOK_IDS:
-        if book_id in seen:
-            continue
-        missing = price_health.Verdict(
-            book_id, "book", None, False, "no_recent_measurement", "")
-        missing.counts_as_usdc = (book_id == USDC_BOOK_ID)
-        # MARKED. A synthesised roster entry is a placeholder for a reader,
-        # never evidence that a book was measured. The fail-closed guard
-        # counts real rows only -- see _evaluate_price_sources().
-        missing.synthesized = True
-        out.append(missing)
+    out.extend(v for v in _book_roster() if v.name not in seen)
 
     # Stable order regardless of how Postgres returned the rows, so the hover
     # reads identically on every request.
@@ -734,6 +746,12 @@ def xrp_usd_hover() -> str:
     """
     decision = _cache_get(("xrp_usd_decision",))
     if decision is None:
+        return ""
+    if decision.serving:
+        # No hover to build, and asking for one is not an error. Without
+        # this, failure_hover() raises its "called on a SERVING decision"
+        # guard on EVERY served page and we log a warning for normal,
+        # healthy operation -- training ourselves to ignore the log.
         return ""
     try:
         return price_health.failure_hover(decision)
