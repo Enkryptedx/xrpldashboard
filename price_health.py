@@ -27,6 +27,8 @@ as a backup so one small pool draining cannot switch the price off.
 """
 from __future__ import annotations
 
+import os
+
 # ── thresholds (Charlie, 2026-11-29) ────────────────────────────────
 #
 # Set from the live measurements above, not from taste. Each separates the
@@ -121,7 +123,19 @@ def reason_crosses_family(venue: str, reason: str) -> bool:
 # cross-check issuer is whatever we have actually proven, and a test asserts
 # the two agree.
 USDC_HEX = "5553444300000000000000000000000000000000"
-_TOKEN_NAMES = "/Users/charliebruce/xrpl_test/token_names.json"
+
+# Resolved RELATIVE TO THIS MODULE, never an absolute machine path.
+#
+# This was "/Users/charliebruce/xrpl_test/token_names.json", which passed
+# every local run because the file exists on that Mac -- and failed on the
+# GitHub runner, where CI caught it. The same path would also have been
+# wrong on Render (/opt/render/project/src) and on the Lenovo
+# (/home/charlie/xrpldashboard), so verified_usdc_issuer() would have raised
+# in production, left usdc_issuer = None, and failed the price check CLOSED
+# on every request. A machine-specific path is invisible to a local replay by
+# construction.
+_TOKEN_NAMES = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "token_names.json")
 
 
 def verified_usdc_issuer(path: str = _TOKEN_NAMES) -> str:
