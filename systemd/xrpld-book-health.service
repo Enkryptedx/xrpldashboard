@@ -1,0 +1,50 @@
+[Unit]
+# Measure order-book health on the Lenovo and write it to Postgres.
+#
+# WHY HERE AND NOT ON RENDER. Render computes the header price inside gunicorn
+# and cannot reach 127.0.0.1:5005. Book depth is only measurable through an
+# admin-role connection: the public port caps book_offers at 100 offers
+# regardless of `limit`, and on a dust-heavy book (USDC median offer $10.28
+# across 346 offers) that cap lands somewhere different every call -- which
+# produced a one-off $2,096 depth reading against an otherwise stable $42k.
+# Exposing an admin port so Render could reach it was rejected: an admin role
+# can run `stop` and `can_delete`.
+#
+# Matches the existing Lenovo convention -- 8 systemd timers and 21 xrpld-*
+# units already run here, with zero xrpl crontab entries.
+Description=xrpld book health walker (order-book depth/spread -> Postgres)
+Documentation=file:///home/charlie/xrpldashboard/book_health_walker.py
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=charlie
+WorkingDirectory=/home/charlie/xrpldashboard
+
+# Secrets come from the env file only; never inline in the unit.
+EnvironmentFile=/home/charlie/.config/xrpldashboard/env
+
+# 45s: the walk is six book_offers calls against loopback and normally takes
+# a couple of seconds. The timer fires every 60s, so a hung run must be killed
+# before the next one starts rather than piling up.
+TimeoutStartSec=45
+
+ExecStart=/home/charlie/xrpldashboard/venv/bin/python \
+    /home/charlie/xrpldashboard/book_health_walker.py
+
+# No Restart=: this is oneshot work on a timer. A failed run leaves the
+# previous rows in place with their old measured_at, which Render treats as
+# IGNORED past 180s -- so a dead walker degrades the site to pool-only rather
+# than letting a stale cross-check vouch for a price.
+
+# The job only ever reads loopback RPC and writes Postgres.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/charlie/xrpldashboard/launchd_state
+ReadWritePaths=/home/charlie/xrpldashboard/launchd_logs
+
+[Install]
+WantedBy=multi-user.target
