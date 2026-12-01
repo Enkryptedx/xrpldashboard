@@ -93,10 +93,15 @@ def test_live_pools_are_healthy_and_dead_pools_are_ignored():
     # 2026-12-01: they render to visitors on a fail-closed page, where a
     # dollar amount would hand over the very quote we are declining to
     # publish. The measurements live in `numbers`, which only reaches logs.
+    # Reasons are stored as CODES now, not sentences. price_health.REASON_TEXT
+    # owns the wording so it can change without a migration, and a code can
+    # never carry a figure onto a fail-closed page.
     for v in (gh, bs):
-        assert "pool reserve below the minimum" in v.reason
-        assert "a trade would move the price too far" in v.reason
+        assert v.reason == "reserve_below_min,impact_above_max"
         assert "$" not in v.reason
+        rendered = H.reason_to_text(v.reason)
+        assert "pool reserve below the minimum" in rendered
+        assert "a trade would move the price too far" in rendered
 
 
 def test_live_books_are_healthy_and_a_four_dollar_book_is_not():
@@ -104,9 +109,11 @@ def test_live_books_are_healthy_and_a_four_dollar_book_is_not():
     assert H.book_verdict("RLUSD book", *RLUSD_BOOK).healthy is True
     bs = H.book_verdict("Bitstamp book", 0.9514, 0.9975, 4.0)
     assert bs.healthy is False
-    assert "too little depth near the mid price" in bs.reason
-    assert "the spread is too wide" in bs.reason
+    assert bs.reason == "depth_below_min,spread_above_max"
     assert "$" not in bs.reason
+    rendered = H.reason_to_text(bs.reason)
+    assert "too little depth near the mid price" in rendered
+    assert "the spread is too wide" in rendered
 
 
 def test_empty_venues_are_unhealthy_not_crashes():
@@ -185,7 +192,7 @@ def test_failure_hover_names_every_source_with_its_reason():
     for name in ("USDC pool", "USDC book", "GateHub pool"):
         assert name in hov
     assert "ignored —" in hov
-    assert "pool reserve below the minimum" in hov
+    assert "pool reserve below the minimum" in hov  # rendered from the code
     # The whole point of the figure-free reasons: no price may appear beside
     # "XRP price unavailable".
     assert "$" not in hov
