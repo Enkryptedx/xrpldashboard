@@ -5244,6 +5244,144 @@ def read_credentials_snapshot():
 # ─────────────────────────────────────────────────────────────────────
 
 
+# ─────────────────────────────────────────────────────────────────────
+# walker_runs: append-only run history behind walker_health.
+# ─────────────────────────────────────────────────────────────────────
+#
+# WHY NO SAVEPOINT (Charlie asked for "SAVEPOINT, or a separate short
+# transaction"). _get_writer_conn() opens with autocommit=True, and its own
+# comment warns that "adding SET LOCAL / prepared statements would silently
+# break" because the cached conn may run through PgBouncer in transaction
+# mode. A SAVEPOINT requires an explicit transaction block, which is exactly
+# what that warning forbids -- it would trade a history bug for a pooling
+# bug. Autocommit already gives every statement its own short transaction,
+# so the walker_health write is committed and done before any walker_runs
+# statement is issued. What was missing is the try/except, below.
+#
+# A failed statement under autocommit does NOT leave the connection in an
+# aborted state, so these helpers deliberately do NOT drop the cached conn
+# the way _writer_execute_with_retry does. Dropping it would churn the
+# writer socket on every walker run during the window before the migration
+# lands, which is self-inflicted damage from a monitoring table.
+WALKER_RUNS_RETENTION_DAYS = 30
+
+# Logs ONCE per process, not once per run. A missing table would otherwise
+# emit a line on every walker start across ~20k runs/day and bury the
+# signal it is trying to raise.
+_walker_runs_degraded = False
+
+
+def _walker_runs_write(label, do_write):
+    """Run one walker_runs statement in ISOLATION from walker_health.
+
+    Returns do_write's value, or None on any failure. History is
+    observability: a monitoring table that can fail a production walker is
+    worse than no table, so every failure here is swallowed after one log
+    line and the walker continues.
+    """
+    global _walker_runs_degraded
+    if psycopg is None or not pg_available():
+        return None
+    conn = _get_writer_conn()
+    if conn is None:
+        return None
+    try:
+        return do_write(conn)
+    except Exception as e:  # noqa: BLE001 -- including UndefinedTable
+        if not _walker_runs_degraded:
+            _walker_runs_degraded = True
+            _log_err(f"walker_runs_{label}_failed_history_disabled", e)
+        return None
+
+
+def _walker_runs_start(walker_name):
+    """Open a walker_runs row. Returns its id, or None if history is down."""
+    def _do(conn):
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO walker_runs (walker, started_at) "
+                "VALUES (%s, now()) RETURNING id",
+                (walker_name,),
+            )
+            row = cur.fetchone()
+            return row[0] if row else None
+    return _walker_runs_write("start", _do)
+
+
+def _walker_runs_finish(walker_name, ok, note=None):
+    """Close this walker's most recent OPEN row.
+
+    Looked up by name rather than by an id the caller holds, because six
+    shell wrappers call _start and _end in SEPARATE python processes
+    (python -c "import db; db.write_walker_health_end(...)"):
+    run_auto_pull_mac.sh, run_is_bot_writer.sh, run_lending_snapshot.sh,
+    run_pg_backup_canary.sh, run_refresh_ofac_sdn.sh,
+    run_route_5xx_rate_walker.sh. An in-process handle would be lost for
+    every one of them.
+
+    If no open row exists -- a walker that called end without start, or one
+    whose start happened before this table existed -- a COMPLETED row is
+    inserted instead, mirroring how write_walker_health_end UPSERTs so a
+    walker that forgot start is not invisible.
+    """
+    note = (note or None)
+    if note is not None:
+        note = str(note)[:500]
+
+    def _do(conn):
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE walker_runs SET finished_at = now(), ok = %s, "
+                "       note = %s "
+                " WHERE id = (SELECT id FROM walker_runs "
+                "              WHERE walker = %s AND finished_at IS NULL "
+                "              ORDER BY started_at DESC LIMIT 1) "
+                "RETURNING id",
+                (bool(ok), note, walker_name),
+            )
+            if cur.fetchone() is not None:
+                return True
+            cur.execute(
+                "INSERT INTO walker_runs "
+                "  (walker, started_at, finished_at, ok, note) "
+                "VALUES (%s, now(), now(), %s, %s)",
+                (walker_name, bool(ok), note),
+            )
+            return True
+    return _walker_runs_write("finish", _do)
+
+
+def _walker_runs_sweep_if_due():
+    """Delete rows older than WALKER_RUNS_RETENTION_DAYS, at most ONCE A DAY.
+
+    The fleet does roughly 20k runs/day; a scan-and-delete on every run
+    would be absurd (Charlie, 2026-12-01). The sweep is CLAIMED with a
+    single atomic UPDATE ... RETURNING against a one-row table, so whichever
+    process wins does the delete and everyone else that day gets zero rows
+    back and skips it. No cron entry, no extra unit, and no two hosts
+    sweeping at once.
+
+    Called from the END of a run, never the start: a walker should not pay
+    for maintenance before doing its job.
+    """
+    def _do(conn):
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE walker_runs_retention SET last_swept_at = now() "
+                " WHERE last_swept_at < now() - interval '1 day' "
+                "RETURNING last_swept_at"
+            )
+            if cur.fetchone() is None:
+                return 0          # someone already swept today
+            cur.execute(
+                "DELETE FROM walker_runs "
+                " WHERE started_at < now() - make_interval(days => %s)",
+                (WALKER_RUNS_RETENTION_DAYS,),
+            )
+            return cur.rowcount or 0
+    return _walker_runs_write("sweep", _do)
+
+
 def write_walker_health_start(walker_name, cadence_seconds=None):
     """UPSERT walker_health at the top of a walker run. Sets
     last_run_started=now(), last_run_ok=False, and last_run_message to
@@ -5283,6 +5421,8 @@ def write_walker_health_start(walker_name, cadence_seconds=None):
                 (walker_name, cadence_seconds),
             )
     _writer_execute_with_retry(f"write_walker_health_start[{walker_name}]", _do)
+    # AFTER the health write, in its own statement, and unable to affect it.
+    _walker_runs_start(walker_name)
 
 
 def pause_walker(walker_name, reason=None):
@@ -5461,6 +5601,11 @@ def write_walker_health_end(walker_name, ok, message=None, findings_count=None):
                     (walker_name, message, findings_count),
                 )
     _writer_execute_with_retry(f"write_walker_health_end[{walker_name}]", _do)
+    # AFTER the health write, each in its own autocommit statement, and
+    # unable to affect it. The sweep runs at END of a run, never at the
+    # start: a walker should not pay for maintenance before doing its job.
+    _walker_runs_finish(walker_name, ok, message)
+    _walker_runs_sweep_if_due()
 
 
 def _walker_run_state(last_run_ok, last_run_completed, last_run_message):

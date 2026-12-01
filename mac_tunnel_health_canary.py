@@ -95,59 +95,33 @@ def _write_walker_health(ok: bool, findings: list[dict], connection_count: int) 
             print("[mac_tunnel_canary] pg unavailable; skipping walker_health write",
                   file=sys.stderr, flush=True)
             return
-        with db.pg_connect() as conn:
-            with conn.cursor() as cur:
-                msg = json.dumps({
-                    "ok": ok, "connection_count": connection_count,
-                    "findings": findings,
-                })
-                now = dt.datetime.now(dt.timezone.utc)
-                if ok:
-                    cur.execute(
-                        """
-                        INSERT INTO walker_health
-                            (walker_name, last_run_started, last_run_completed,
-                             last_run_ok, last_run_message, last_success_at,
-                             consecutive_failures, cadence_seconds, findings_count)
-                        VALUES (%s, %s, %s, TRUE, %s, %s, 0, 300, 0)
-                        ON CONFLICT (walker_name) DO UPDATE
-                        SET last_run_started = EXCLUDED.last_run_started,
-                            last_run_completed = EXCLUDED.last_run_completed,
-                            last_run_ok = TRUE,
-                            last_run_message = EXCLUDED.last_run_message,
-                            last_success_at = EXCLUDED.last_success_at,
-                            consecutive_failures = 0,
-                            cadence_seconds = 300,
-                            findings_count = 0
-                        """,
-                        ("mac_tunnel_health_canary", now, now, msg, now),
-                    )
-                else:
-                    cur.execute(
-                        """
-                        INSERT INTO walker_health
-                            (walker_name, last_run_started, last_run_completed,
-                             last_run_ok, last_run_message, last_failure_at,
-                             cadence_seconds, findings_count)
-                        VALUES (%s, %s, %s, FALSE, %s, %s, 300, %s)
-                        ON CONFLICT (walker_name) DO UPDATE
-                        SET last_run_started = EXCLUDED.last_run_started,
-                            last_run_completed = EXCLUDED.last_run_completed,
-                            last_run_ok = FALSE,
-                            last_run_message = EXCLUDED.last_run_message,
-                            last_failure_at = EXCLUDED.last_failure_at,
-                            consecutive_failures = walker_health.consecutive_failures + 1,
-                            cadence_seconds = 300,
-                            findings_count = EXCLUDED.findings_count
-                        """,
-                        ("mac_tunnel_health_canary", now, now, msg, now, len(findings)),
-                    )
-                conn.commit()
+        # ROUTED through the two canonical functions (Charlie, 2026-12-01).
+        #
+        # This used to issue ONE combined UPSERT carrying both start and end
+        # semantics, which bypassed write_walker_health_start/_end entirely --
+        # so it reported health but would leave no walker_runs history. Those
+        # two functions now own both tables, so a walker cannot report health
+        # without also leaving a run row.
+        #
+        # Semantics preserved: cadence 300, the same JSON message,
+        # findings_count, last_success_at only on success, and
+        # last_failure_at + consecutive_failures+1 on failure.
+        #
+        # One visible difference, and it is the house convention: this is now
+        # two statements, so a reader landing between them sees
+        # 'run_in_progress' rather than a row that was never mid-run.
+        msg = json.dumps({
+            "ok": ok, "connection_count": connection_count,
+            "findings": findings,
+        })
+        db.write_walker_health_start("mac_tunnel_health_canary",
+                                     cadence_seconds=300)
+        db.write_walker_health_end("mac_tunnel_health_canary", ok=ok,
+                                   message=msg,
+                                   findings_count=len(findings))
     except Exception as e:
         print(f"[mac_tunnel_canary] walker_health write failed: {type(e).__name__}: {e}",
               file=sys.stderr, flush=True)
-
-
 def main() -> int:
     launchd_ok, launchd_reason = check_launchd()
     edge_ok, edge_reason, edge_count = check_edge_connections()
