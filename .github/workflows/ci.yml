@@ -695,6 +695,15 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_l1_pager_subhourly_stale.py -q
 
+      # walker_runs is observability. A monitoring table that can fail a
+      # production walker is worse than no table, so the isolation is the
+      # thing under test: with walker_runs missing, walker_health must still
+      # be written and the walker must exit 0.
+      - name: walker_runs cannot break a walker (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_walker_runs_history.py -q
+
       # Agreement probes get probe_one's retry. Measured 2026-10-08..15: ten
       # canary failures in eight days, EVERY one an agreement probe (6x
       # ReadTimeout, 1x ConnectError), never a plain route probe -- they call

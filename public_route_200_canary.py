@@ -548,72 +548,40 @@ def run_walker() -> tuple[int, int, list[dict], list[dict]]:
 def _write_walker_health(ok: int, fail: int, failures: list[dict]) -> None:
     """Write one walker_health row per run. Failing routes go into
     findings_json; the row's findings_count = fail is what the L1 pager
-    watches. Falls back to stderr if PG is unavailable."""
+    watches. Falls back to stderr if PG is unavailable.
+
+    ROUTED through the two canonical functions (Charlie, 2026-12-01). This
+    used to issue ONE combined UPSERT carrying both start and end semantics,
+    bypassing write_walker_health_start/_end -- so it reported health but
+    would leave no walker_runs history.
+
+    NOTE the success condition is `fail == 0`, NOT the `ok` argument: `ok` is
+    a COUNT of passing routes, so passing it as the boolean would mark a run
+    successful whenever any route passed, inverting the canary on a partial
+    outage.
+
+    Semantics preserved: cadence 900, the same JSON message,
+    findings_count = fail, last_success_at only when nothing failed, and
+    last_failure_at + consecutive_failures+1 otherwise.
+    """
     try:
         import db
         if not db.pg_available():
             print(f"[public_route_canary] pg not available; skipping walker_health write",
                   file=sys.stderr, flush=True)
             return
-        with db.pg_connect() as conn:
-            with conn.cursor() as cur:
-                # walker_health schema (per db.py): walker_name PK,
-                # last_run_started/completed, last_run_ok, last_run_message,
-                # last_success_at/failure_at, consecutive_failures,
-                # cadence_seconds, findings_count. Failing-route details
-                # go into last_run_message (JSON string) since there's no
-                # findings_json column today.
-                msg = json.dumps({
-                    "ok": ok, "fail": fail,
-                    "failures": [(f["path"], f["reason"]) for f in failures],
-                })
-                now = dt.datetime.now(dt.timezone.utc)
-                if fail == 0:
-                    cur.execute(
-                        """
-                        INSERT INTO walker_health
-                            (walker_name, last_run_started, last_run_completed,
-                             last_run_ok, last_run_message, last_success_at,
-                             consecutive_failures, cadence_seconds, findings_count)
-                        VALUES (%s, %s, %s, TRUE, %s, %s, 0, 900, 0)
-                        ON CONFLICT (walker_name) DO UPDATE
-                        SET last_run_started = EXCLUDED.last_run_started,
-                            last_run_completed = EXCLUDED.last_run_completed,
-                            last_run_ok = TRUE,
-                            last_run_message = EXCLUDED.last_run_message,
-                            last_success_at = EXCLUDED.last_success_at,
-                            consecutive_failures = 0,
-                            cadence_seconds = 900,
-                            findings_count = 0
-                        """,
-                        ("public_route_200_canary", now, now, msg, now),
-                    )
-                else:
-                    cur.execute(
-                        """
-                        INSERT INTO walker_health
-                            (walker_name, last_run_started, last_run_completed,
-                             last_run_ok, last_run_message, last_failure_at,
-                             cadence_seconds, findings_count)
-                        VALUES (%s, %s, %s, FALSE, %s, %s, 900, %s)
-                        ON CONFLICT (walker_name) DO UPDATE
-                        SET last_run_started = EXCLUDED.last_run_started,
-                            last_run_completed = EXCLUDED.last_run_completed,
-                            last_run_ok = FALSE,
-                            last_run_message = EXCLUDED.last_run_message,
-                            last_failure_at = EXCLUDED.last_failure_at,
-                            consecutive_failures = walker_health.consecutive_failures + 1,
-                            cadence_seconds = 900,
-                            findings_count = EXCLUDED.findings_count
-                        """,
-                        ("public_route_200_canary", now, now, msg, now, fail),
-                    )
-                conn.commit()
+        msg = json.dumps({
+            "ok": ok, "fail": fail,
+            "failures": [(f["path"], f["reason"]) for f in failures],
+        })
+        db.write_walker_health_start("public_route_200_canary",
+                                     cadence_seconds=900)
+        db.write_walker_health_end("public_route_200_canary",
+                                   ok=(fail == 0), message=msg,
+                                   findings_count=fail)
     except Exception as e:
         print(f"[public_route_canary] walker_health write failed: {type(e).__name__}: {e}",
               file=sys.stderr, flush=True)
-
-
 def main() -> int:
     ok, fail, failures, results = run_walker()
     # Render a compact table for stdout / logs
