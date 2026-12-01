@@ -50,19 +50,63 @@ DISAGREED = "disagreed"
 IGNORED = "ignored"
 NOT_COMPARED = "not compared"
 
-# book_id / internal name -> the name a visitor reads. Internal ids leak the
-# issuer slug ('XRP/USDC.circle'), which is precise and unreadable.
+# book_id -> the name a visitor reads. Internal ids leak the issuer slug
+# ('XRP/USDC.circle'), which is precise and unreadable.
+#
+# SEVEN sources, and every name states its VENUE. GateHub and Bitstamp are
+# each present TWICE -- once as a pool judged on reserve and impact, once as
+# an order book judged on depth and spread. An earlier version rendered a
+# pool verdict under the name "GateHub USD order book", so a visitor read
+# "order book ignored -- pool reserve below the minimum": the right verdict
+# wearing the wrong venue's name. Renaming could not fix that; the source had
+# to be built as both.
 FRIENDLY_NAMES = {
     "XRP/USDC.circle": "USDC order book",
     "XRP/USD.gatehub": "GateHub USD order book",
     "XRP/USD.bitstamp": "Bitstamp USD order book",
-    "XRP/RLUSD pool": "RLUSD pool",
-    "USDC pool": "USDC pool",
 }
+
+# Reason phrases, split by the rule family that can produce them. A pool is
+# judged on reserve size and price impact; a book on depth, spread and the
+# age of its stored measurement. A reason crossing families means a verdict
+# was built by the wrong code path, which the cross-family test catches.
+POOL_REASON_PHRASES = (
+    "pool reserve below the minimum",
+    "a trade would move the price too far",
+    "pool is empty",
+    "pool request failed",
+    "pool not found",
+)
+BOOK_REASON_PHRASES = (
+    "too little depth near the mid price",
+    "the spread is too wide",
+    "empty order book",
+    "book request failed",
+    "last measured",            # "... older than 180s"
+    "measurement failed",
+    "unparseable offer",
+    "book unhealthy",
+)
 
 
 def friendly(name: str) -> str:
     return FRIENDLY_NAMES.get(name, name)
+
+
+def reason_crosses_family(venue: str, reason: str) -> bool:
+    """True when a reason belongs to the OTHER venue's rule family.
+
+    Used by a test rather than at runtime: the point is to fail the build if a
+    pool verdict ever acquires a book reason or vice versa, which is how
+    "order book ignored -- pool reserve below the minimum" reached a visitor.
+    """
+    if not reason:
+        return False
+    own, other = ((POOL_REASON_PHRASES, BOOK_REASON_PHRASES)
+                  if venue == "pool"
+                  else (BOOK_REASON_PHRASES, POOL_REASON_PHRASES))
+    return (any(p in reason for p in other)
+            and not any(p in reason for p in own))
 
 # ── USDC issuer, READ from our verified records ─────────────────────
 #
@@ -118,6 +162,12 @@ class Verdict:
         self.numbers = numbers      # the measurements, for the log
         self.status = IGNORED if not healthy else None
         self.divergence_pct: float | None = None
+        # Set on the RLUSD pool only. Drives the "price source" phrasing and
+        # keeps it out of the divergence loop.
+        self.is_primary = False
+        # True only for the Circle USDC sources. Only they can SATISFY the
+        # rule; the four legacy sources can fail it but never qualify it.
+        self.counts_as_usdc = False
 
     def as_phrase(self) -> str:
         """The per-source fragment shown in the failure hover.
@@ -133,6 +183,12 @@ class Verdict:
         label = friendly(self.name)
         if not self.healthy:
             return f"{label} ignored — {self.reason or 'unhealthy'}"
+        # The primary is the PRICE SOURCE. It cannot agree or disagree with
+        # itself, so rendering it with a divergence phrase was nonsense --
+        # earlier copy read "RLUSD pool agreed — 0.05% apart", which was the
+        # USDC gap wearing the primary's name.
+        if self.is_primary:
+            return f"{label}: price source"
         if self.divergence_pct is None:
             return (f"{label} not compared — the check stopped before "
                     f"reaching it")
@@ -278,14 +334,8 @@ def failure_hover(decision: Decision) -> str:
     # declining to stand behind -- and it would be the figure that failed its
     # own cross-check. Prices appear only when the verdict is SERVE.
     parts = [f"No XRP/USD price could be verified: {decision.failure_reason}."]
-    if decision.primary.healthy:
-        parts.append(f"{friendly(decision.primary.name)} not compared — "
-                     f"the check stopped before reaching it."
-                     if decision.primary.divergence_pct is None
-                     else decision.primary.as_phrase() + ".")
-    else:
-        parts.append(f"{friendly(decision.primary.name)} ignored — "
-                     f"{decision.primary.reason}.")
+    decision.primary.is_primary = True
+    parts.append(decision.primary.as_phrase() + ".")
     for c in decision.crosschecks:
         parts.append(c.as_phrase() + ".")
     text = " ".join(parts)

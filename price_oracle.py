@@ -512,16 +512,33 @@ def _evaluate_price_sources():
     except Exception as err:
         logging.getLogger(__name__).error("USDC cross-check unavailable: %s", err)
 
-    # LIVE, on this Render request: the two AMM pools. amm_info returns
-    # reserves directly, so pool health needs no order book and works fine
-    # from a public node.
-    primary = _pool_verdict("XRP/RLUSD pool", RLUSD_HEX, RLUSD_ISSUER)
+    # SEVEN SOURCES, each judged in ITS OWN terms (Charlie, 2026-12-01).
+    #
+    # GateHub and Bitstamp appear TWICE each: once as a live AMM pool judged
+    # on reserve size and price impact, once as an order book read from
+    # book_health and judged on depth, spread and measurement age. An earlier
+    # version built them as pools and then rendered them under book names, so
+    # a visitor read "GateHub USD order book ignored -- pool reserve below the
+    # minimum" -- the right verdict wearing the wrong venue's name. Renaming
+    # could not fix that; the source had to exist as both.
+    #
+    # LIVE on this Render request: all four pools. amm_info returns reserves
+    # directly, so pool health needs no order book and works from a public
+    # node.
+    primary = _pool_verdict("RLUSD pool", RLUSD_HEX, RLUSD_ISSUER)
+    primary.is_primary = True
+
     crosschecks = []
     usdc_pool = None
     if usdc_issuer:
         usdc_pool = _pool_verdict("USDC pool", price_health.USDC_HEX,
                                   usdc_issuer)
+        usdc_pool.counts_as_usdc = True
         crosschecks.append(usdc_pool)
+    crosschecks.append(_pool_verdict("GateHub USD pool", "USD",
+                                     USD_GH_ISSUER))
+    crosschecks.append(_pool_verdict("Bitstamp USD pool", "USD",
+                                     USD_BITSTAMP_ISSUER))
 
     # FROM POSTGRES: book verdicts measured on the Lenovo against the
     # loopback admin port. Render cannot reach that port, and the public
@@ -529,8 +546,8 @@ def _evaluate_price_sources():
     books, db_failed = _read_book_health()
     crosschecks.extend(books)
 
-    # Only USDC sources can SATISFY the rule. GateHub and Bitstamp can still
-    # FAIL it by disagreeing while healthy, but a dead legacy book must never
+    # Only the Circle USDC sources can SATISFY the rule. The four legacy
+    # sources can FAIL it by disagreeing while healthy, but none may
     # green-light a price on its own.
     usdc_names = tuple(
         ([usdc_pool.name] if usdc_pool else [])

@@ -37,7 +37,7 @@ def _offers(name):
             .get("result") or {}).get("offers") or []
 
 
-def _healthy_pool(name="XRP/RLUSD pool", price=0.9532):
+def _healthy_pool(name="RLUSD pool", price=0.9532):
     v = H.Verdict(name, "pool", price, True, "", "xrp_reserve=1,886,915")
     return v
 
@@ -102,7 +102,11 @@ def test_read_book_health_reports_db_failure_not_an_exception(monkeypatch):
 
 # ── 4. RPC error on a live pool ─────────────────────────────────────
 
-@pytest.mark.parametrize("broken", ["XRP/RLUSD pool", "USDC pool"])
+# Names must match _evaluate_price_sources exactly. The primary was renamed
+# "XRP/RLUSD pool" -> "RLUSD pool" when the seven-source split landed; a
+# stale value here silently monkeypatched nothing and the check SERVED,
+# which is the failure direction that matters.
+@pytest.mark.parametrize("broken", ["RLUSD pool", "USDC pool"])
 def test_rpc_error_on_either_live_pool_fails_closed(monkeypatch, broken):
     healthy_book = _book_from_fixture("XRP/USDC.circle", True,
                                       "usdc_bids", "usdc_asks")
@@ -194,6 +198,90 @@ def test_friendly_names_replace_book_ids_in_the_hover():
         v = H.Verdict(raw, "book", None, False, "the spread is too wide", "")
         assert nice in v.as_phrase()
         assert raw not in v.as_phrase()
+
+
+# ── each source gets ONE verdict type, named for that type ──────────
+
+def test_no_source_is_ever_given_the_other_venues_reason(monkeypatch):
+    """THE bug this guards. GateHub and Bitstamp were built as POOL verdicts
+    and then rendered under BOOK names, so a visitor read "GateHub USD order
+    book ignored -- pool reserve below the minimum": the right verdict wearing
+    the wrong venue's name. Renaming could not fix it; the sources had to
+    exist as both a pool and a book.
+    """
+    books = [
+        _book_from_fixture("XRP/USDC.circle", True, "usdc_bids", "usdc_asks"),
+        _book_from_fixture("XRP/USD.gatehub", False, "gh_bids", "gh_asks"),
+        _book_from_fixture("XRP/USD.bitstamp", False, "bs_bids", "bs_asks"),
+    ]
+    monkeypatch.setattr(P, "_read_book_health", lambda: (books, False))
+    monkeypatch.setattr(H, "verified_usdc_issuer", lambda *a: "rIssuer")
+    d = P._evaluate_price_sources()
+    sources = [d.primary] + list(d.crosschecks)
+    assert len(sources) == 7, [s.name for s in sources]
+    for s in sources:
+        assert not H.reason_crosses_family(s.venue, s.reason), (
+            f"{s.name} ({s.venue}) carries the other family's reason: "
+            f"{s.reason!r}")
+
+
+def test_friendly_name_matches_the_verdict_venue(monkeypatch):
+    """A source named "... order book" must be a book verdict, and a source
+    named "... pool" must be a pool verdict."""
+    books = [
+        _book_from_fixture("XRP/USD.gatehub", False, "gh_bids", "gh_asks"),
+        _book_from_fixture("XRP/USD.bitstamp", False, "bs_bids", "bs_asks"),
+        _book_from_fixture("XRP/USDC.circle", True, "usdc_bids", "usdc_asks"),
+    ]
+    monkeypatch.setattr(P, "_read_book_health", lambda: (books, False))
+    monkeypatch.setattr(H, "verified_usdc_issuer", lambda *a: "rIssuer")
+    d = P._evaluate_price_sources()
+    for s in [d.primary] + list(d.crosschecks):
+        label = H.friendly(s.name)
+        if "order book" in label:
+            assert s.venue == "book", f"{label} is not a book verdict"
+        elif "pool" in label:
+            assert s.venue == "pool", f"{label} is not a pool verdict"
+
+
+def test_all_four_legacy_sources_are_present_and_cannot_qualify(monkeypatch):
+    """GateHub and Bitstamp appear twice each -- pool and book -- and none of
+    the four may satisfy the USDC requirement. Every one of them can still
+    FAIL the check by disagreeing while healthy."""
+    books = [
+        _book_from_fixture("XRP/USD.gatehub", False, "gh_bids", "gh_asks"),
+        _book_from_fixture("XRP/USD.bitstamp", False, "bs_bids", "bs_asks"),
+    ]
+    for b in books:
+        b.healthy = True          # pretend both tightened
+    monkeypatch.setattr(P, "_read_book_health", lambda: (books, False))
+    monkeypatch.setattr(H, "verified_usdc_issuer", lambda *a: None)
+    monkeypatch.setattr(P, "_pool_verdict", lambda n, c, i: _healthy_pool(n))
+    d = P._evaluate_price_sources()
+    labels = {H.friendly(s.name) for s in d.crosschecks}
+    assert {"GateHub USD pool", "Bitstamp USD pool",
+            "GateHub USD order book", "Bitstamp USD order book"} <= labels
+    assert all(not s.counts_as_usdc for s in d.crosschecks)
+    assert d.serving is False, "legacy sources must never qualify a price"
+
+
+def test_primary_reads_as_price_source_not_as_agreeing():
+    """The price source cannot agree with itself. Earlier copy rendered
+    "RLUSD pool agreed - 0.05% apart", which was the USDC gap wearing the
+    primary's name."""
+    v = _healthy_pool("RLUSD pool", 0.9532)
+    v.is_primary = True
+    assert v.as_phrase() == "RLUSD pool: price source"
+    assert "agreed" not in v.as_phrase()
+
+
+def test_unhealthy_primary_gives_its_pool_reason_not_price_source():
+    v = H.Verdict("RLUSD pool", "pool", None, False,
+                  "pool reserve below the minimum", "")
+    v.is_primary = True
+    ph = v.as_phrase()
+    assert "pool reserve below the minimum" in ph
+    assert "price source" not in ph
 
 
 def test_source_line_is_unchanged():
