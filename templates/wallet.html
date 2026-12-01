@@ -3328,10 +3328,25 @@
         var poolXrp = xrpReserve * 2;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '700 30px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        // TITLE SCALES WITH THE BOX (Charlie, 2026-12-01). Was a hardcoded
+        // 30px while W/H vary with the CSS box, so the title stayed put as
+        // the canvas shrank and swamped the reactor on a phone.
+        //
+        // One canvas unit == one CSS pixel here: sizeCanvas() sets the
+        // backing store to the CSS box x dpr and then setTransform(dpr,...)
+        // scales the drawing space back down. So these numbers ARE on-screen
+        // CSS px and need no backing-store conversion.
+        //
+        // Ratio 0.0714 (~1/14) against min(W,H): at the 667px desktop cap the
+        // box is 667x420, min = 420, giving 420 * 0.0714 = 30px -- matching
+        // the old fixed size exactly at the width it was tuned for. The 11px
+        // floor is the same one the HUD labels use.
+        var titleSize = Math.max(11, Math.round(Math.min(W, H) * 0.0714));
+        var titleSub  = Math.max(11, Math.round(Math.min(W, H) * 0.0333));
+        ctx.font = '700 ' + titleSize + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
         ctx.fillStyle = 'rgba(255,255,255,1.0)';
         ctx.fillText(pair, cx, cy - 12);
-        ctx.font = '600 14px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+        ctx.font = '600 ' + titleSub + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
         ctx.fillStyle = 'rgba(255,255,255,0.95)';
         ctx.fillText(fmtCompact(poolXrp) + ' XRP in pool',
                      cx, cy + 14);
@@ -3342,9 +3357,20 @@
         // reads cleanly across a much larger canvas.
         var isFs = widget.classList.contains('is-fullscreen');
         var pad        = isFs ? 60 : 32;
-        var lbl        = isFs ? 26 : 6;
-        var sub        = isFs ? 22 : 5;
-        var subS       = isFs ? 18 : 5;
+        // HUD LABEL FLOOR: 11 CSS px (Charlie, 2026-12-01). Was 6px and 5px,
+        // which is legible on a 5K panel at arm's length and nowhere else.
+        //
+        // 11 is used DIRECTLY, not scaled. sizeCanvas() resizes the backing
+        // store to the CSS box x dpr and setTransform(dpr,...) scales the
+        // drawing space back, so one canvas unit is one CSS pixel. The
+        // width="1080" height="680" attributes on the element are only the
+        // pre-JS fallback, as the sizing comment says -- converting against
+        // 1080 would overshoot to ~18px on desktop.
+        //
+        // Fullscreen sizes are left exactly as they were.
+        var lbl        = isFs ? 26 : 11;
+        var sub        = isFs ? 22 : 11;
+        var subS       = isFs ? 18 : 11;
         var bottomOff  = isFs ? 40 : 24;
         var bottomBar  = isFs ? 30 : 18;
         var barW       = isFs ? 360 : 220;
