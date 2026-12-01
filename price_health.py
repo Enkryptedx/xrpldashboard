@@ -341,6 +341,37 @@ class Decision:
         return self.price is not None
 
 
+def annotate(primary: Verdict, crosschecks: list[Verdict]) -> None:
+    """Give EVERY source a real verdict, independent of the overall outcome.
+
+    "not compared" is reserved for a source that genuinely could not be
+    measured. It used to leak out for sources that were fetched perfectly
+    well, because every fail-closed path returned a Decision WITHOUT calling
+    evaluate() -- so a healthy USDC pool sitting 0.02% from the primary was
+    reported to visitors as "not compared - the check stopped before reaching
+    it". The check had not stopped; nobody had asked the question.
+
+    That mattered because the hover is the only place a reader can see WHY a
+    price was withheld. Telling them four of seven sources were never looked
+    at, when they were, misdescribes the system as broken rather than
+    cautious.
+
+    Idempotent, so evaluate() calling it after a fail-closed path already did
+    is harmless.
+    """
+    if primary.price is None:
+        # No trustworthy baseline exists, so "not compared" is the honest
+        # answer for every healthy cross-check -- there was nothing to
+        # compare AGAINST.
+        return
+    for c in crosschecks:
+        if not c.healthy or c.price is None:
+            continue          # unhealthy renders as "ignored - <reason>"
+        c.divergence_pct = abs(primary.price - c.price) / primary.price * 100.0
+        c.status = (DISAGREED if c.divergence_pct > MAX_DIVERGENCE_PCT
+                    else AGREED)
+
+
 def evaluate(primary: Verdict, crosschecks: list[Verdict],
              usdc_names: tuple[str, ...]) -> Decision:
     """Serve the primary pool's price only if ALL of:
@@ -353,16 +384,16 @@ def evaluate(primary: Verdict, crosschecks: list[Verdict],
     pool deciding the site's price, and the third is what stops health
     filtering alone from waving through a primary that has itself drifted.
     """
+    # Annotate FIRST, so even the fail-closed returns below describe each
+    # source accurately.
+    annotate(primary, crosschecks)
+
     if not primary.healthy:
         return Decision(None, primary, crosschecks,
                         "the XRP/RLUSD pool is too small or too costly to "
                         "trade to derive a price from")
 
     healthy = [c for c in crosschecks if c.healthy]
-    for c in healthy:
-        c.divergence_pct = abs(primary.price - c.price) / primary.price * 100.0
-        c.status = (DISAGREED if c.divergence_pct > MAX_DIVERGENCE_PCT
-                    else AGREED)
 
     healthy_usdc = [c for c in healthy if c.name in usdc_names]
     if not healthy_usdc:

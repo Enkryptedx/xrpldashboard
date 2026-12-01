@@ -522,6 +522,10 @@ def _read_book_health():
         missing = price_health.Verdict(
             book_id, "book", None, False, "no_recent_measurement", "")
         missing.counts_as_usdc = (book_id == USDC_BOOK_ID)
+        # MARKED. A synthesised roster entry is a placeholder for a reader,
+        # never evidence that a book was measured. The fail-closed guard
+        # counts real rows only -- see _evaluate_price_sources().
+        missing.synthesized = True
         out.append(missing)
 
     # Stable order regardless of how Postgres returned the rows, so the hover
@@ -582,6 +586,18 @@ def _evaluate_price_sources():
         ([usdc_pool.name] if usdc_pool else [])
         + [b.name for b in books if getattr(b, "counts_as_usdc", False)])
 
+    # ANNOTATE BEFORE ANY EARLY RETURN. Every fail-closed path below returns
+    # a Decision WITHOUT calling price_health.evaluate(), so without this the
+    # cross-checks keep divergence_pct=None and the hover tells a visitor
+    # "USDC pool not compared - the check stopped before reaching it" about a
+    # source that was fetched perfectly well and sits 0.02% from the primary.
+    # The check had not stopped; nobody had asked the question.
+    #
+    # The hover is the only place a reader can see WHY a price was withheld.
+    # Reporting four of seven sources as never looked at, when they were,
+    # describes the system as broken rather than cautious.
+    price_health.annotate(primary, crosschecks)
+
     # EXPLICIT FAIL-CLOSED CONDITIONS, each named so the hover can say which
     # one fired. None of these may fall back to a cached price: xrp_usd()
     # caches the whole verdict, so a failure caches None.
@@ -589,7 +605,16 @@ def _evaluate_price_sources():
         return price_health.Decision(
             None, primary, crosschecks,
             "the order-book cross-check store could not be read")
-    if not books:
+    # REAL ROWS ONLY. This read `if not books:` until the roster was added,
+    # and the roster broke it: _read_book_health() now always returns three
+    # verdicts, so `books` is never empty and this guard became unreachable.
+    #
+    # With an empty book_health table and healthy pools, the site therefore
+    # SERVED a price -- the exact failure the order-book cross-check exists
+    # to prevent, reintroduced by a change meant only to improve the hover.
+    # Caught by evaluating the empty-table case directly rather than trusting
+    # that a guard written earlier still guarded anything.
+    if not [b for b in books if not getattr(b, "synthesized", False)]:
         return price_health.Decision(
             None, primary, crosschecks,
             "no order-book cross-check has been recorded yet")
