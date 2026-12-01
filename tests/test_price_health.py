@@ -89,10 +89,14 @@ def test_live_pools_are_healthy_and_dead_pools_are_ignored():
     gh = H.amm_verdict("GateHub", *GATEHUB_POOL)
     bs = H.amm_verdict("Bitstamp", *BITSTAMP_POOL)
     assert gh.healthy is False and bs.healthy is False
-    # both thresholds bite, not just one
+    # Both thresholds bite, not just one. Reasons are FIGURE-FREE as of
+    # 2026-12-01: they render to visitors on a fail-closed page, where a
+    # dollar amount would hand over the very quote we are declining to
+    # publish. The measurements live in `numbers`, which only reaches logs.
     for v in (gh, bs):
-        assert "below 100,000" in v.reason
-        assert "above 1.0%" in v.reason
+        assert "pool reserve below the minimum" in v.reason
+        assert "a trade would move the price too far" in v.reason
+        assert "$" not in v.reason
 
 
 def test_live_books_are_healthy_and_a_four_dollar_book_is_not():
@@ -100,7 +104,9 @@ def test_live_books_are_healthy_and_a_four_dollar_book_is_not():
     assert H.book_verdict("RLUSD book", *RLUSD_BOOK).healthy is True
     bs = H.book_verdict("Bitstamp book", 0.9514, 0.9975, 4.0)
     assert bs.healthy is False
-    assert "below $10,000" in bs.reason and "above 1.0%" in bs.reason
+    assert "too little depth near the mid price" in bs.reason
+    assert "the spread is too wide" in bs.reason
+    assert "$" not in bs.reason
 
 
 def test_empty_venues_are_unhealthy_not_crashes():
@@ -179,7 +185,10 @@ def test_failure_hover_names_every_source_with_its_reason():
     for name in ("USDC pool", "USDC book", "GateHub pool"):
         assert name in hov
     assert "ignored —" in hov
-    assert "below 100,000" in hov
+    assert "pool reserve below the minimum" in hov
+    # The whole point of the figure-free reasons: no price may appear beside
+    # "XRP price unavailable".
+    assert "$" not in hov
 
 
 def test_log_row_carries_every_source_and_the_decision():

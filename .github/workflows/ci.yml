@@ -1601,6 +1601,35 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_book_measure.py -q
 
+      # Fail-closed paths, and the no-dollar-figures rule.
+      #
+      # Render computes the price live from the two AMM pools and reads
+      # order-book verdicts from Postgres, written by the Lenovo against its
+      # loopback admin port. Render cannot reach that port, and the public
+      # port caps book_offers at 100 offers regardless of limit, so book
+      # depth is not measurable from the web process at all.
+      #
+      # That split creates failure modes the old guard never had, and every
+      # one must end with NO price rather than a stale one: an empty or
+      # missing book_health table, every row older than 180s, a database
+      # error, or an RPC error on either live pool.
+      #
+      # NO DOLLAR FIGURES on a fail-closed page: printing one beside "XRP
+      # price unavailable" hands the visitor the very quote we are declining
+      # to stand behind, and it would be the figure that just failed its own
+      # cross-check. failure_hover() raises if a figure ever leaks in.
+      #
+      # Also pins the divergence_pct=None case: a fail-closed path returns a
+      # Decision directly, bypassing evaluate(), so no divergence is
+      # measured. The first version of as_phrase() fell through to the
+      # "agreed" branch there -- it crashed on None.__format__, which was
+      # luck; had the field been 0.0 it would have told a visitor a source
+      # agreed when nothing had been compared.
+      - name: price check fails closed, hover carries no figures (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_price_fail_closed.py -q
+
       # /wallet badge row per issuer kind, and one shared blackholed rule.
       #
       # Two code paths decided "is this blackholed" from the same AccountRoot:

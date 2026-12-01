@@ -48,6 +48,21 @@ MAX_DIVERGENCE_PCT = 3.0
 AGREED = "agreed"
 DISAGREED = "disagreed"
 IGNORED = "ignored"
+NOT_COMPARED = "not compared"
+
+# book_id / internal name -> the name a visitor reads. Internal ids leak the
+# issuer slug ('XRP/USDC.circle'), which is precise and unreadable.
+FRIENDLY_NAMES = {
+    "XRP/USDC.circle": "USDC order book",
+    "XRP/USD.gatehub": "GateHub USD order book",
+    "XRP/USD.bitstamp": "Bitstamp USD order book",
+    "XRP/RLUSD pool": "RLUSD pool",
+    "USDC pool": "USDC pool",
+}
+
+
+def friendly(name: str) -> str:
+    return FRIENDLY_NAMES.get(name, name)
 
 # ── USDC issuer, READ from our verified records ─────────────────────
 #
@@ -115,15 +130,16 @@ class Verdict:
         0.0 instead of None it would have told a visitor a source agreed when
         nothing had been compared.
         """
+        label = friendly(self.name)
         if not self.healthy:
-            return f"{self.name} ignored — {self.reason or 'unhealthy'}"
+            return f"{label} ignored — {self.reason or 'unhealthy'}"
         if self.divergence_pct is None:
-            return (f"{self.name} not compared — the check stopped before "
+            return (f"{label} not compared — the check stopped before "
                     f"reaching it")
         if self.status == DISAGREED:
-            return (f"{self.name} disagreed — {self.divergence_pct:.2f}% apart, "
+            return (f"{label} disagreed — {self.divergence_pct:.2f}% apart, "
                     f"above the {MAX_DIVERGENCE_PCT:.0f}% limit")
-        return f"{self.name} agreed — {self.divergence_pct:.2f}% apart"
+        return f"{label} agreed — {self.divergence_pct:.2f}% apart"
 
 
 def amm_impact_pct(xrp_reserve: float, token_reserve: float,
@@ -158,14 +174,15 @@ def amm_verdict(name: str, xrp_reserve: float, token_reserve: float,
     nums = (f"xrp_reserve={xrp_reserve:,.0f} token_reserve={token_reserve:,.0f} "
             f"fee={fee_pct:.3f}% impact@${AMM_IMPACT_NOTIONAL_USD:,.0f}="
             f"{(impact if impact is not None else float('nan')):.2f}%")
+    # Reasons carry NO figures. They are rendered to visitors on a
+    # fail-closed page, where a dollar amount would read as a live quote for
+    # a price we are explicitly declining to publish. The measurements live
+    # in `nums`, which only ever reaches the logs.
     why = []
     if xrp_reserve < MIN_AMM_XRP_RESERVE:
-        why.append(f"pool holds {xrp_reserve:,.0f} XRP, "
-                   f"below {MIN_AMM_XRP_RESERVE:,.0f}")
+        why.append("pool reserve below the minimum")
     if impact is None or impact > MAX_AMM_IMPACT_PCT:
-        shown = "unknown" if impact is None else f"{impact:.2f}%"
-        why.append(f"a ${AMM_IMPACT_NOTIONAL_USD:,.0f} trade moves the price "
-                   f"{shown}, above {MAX_AMM_IMPACT_PCT:.1f}%")
+        why.append("a trade would move the price too far")
     return Verdict(name, "pool", price, not why, "; ".join(why), nums)
 
 
@@ -178,12 +195,12 @@ def book_verdict(name: str, best_bid: float | None, best_ask: float | None,
     spread = (best_ask - best_bid) / mid * 100.0
     nums = (f"bid={best_bid:.4f} ask={best_ask:.4f} spread={spread:.2f}% "
             f"depth_1pct=${depth_within_1pct_usd:,.0f}")
+    # Figure-free, same reason as amm_verdict.
     why = []
     if depth_within_1pct_usd < MIN_BOOK_DEPTH_USD:
-        why.append(f"depth ${depth_within_1pct_usd:,.0f} within 1%, "
-                   f"below ${MIN_BOOK_DEPTH_USD:,.0f}")
+        why.append("too little depth near the mid price")
     if spread > MAX_BOOK_SPREAD_PCT:
-        why.append(f"spread {spread:.2f}%, above {MAX_BOOK_SPREAD_PCT:.1f}%")
+        why.append("the spread is too wide")
     return Verdict(name, "book", mid, not why, "; ".join(why), nums)
 
 
@@ -256,14 +273,27 @@ def failure_hover(decision: Decision) -> str:
         raise ValueError(
             "failure_hover() called on a SERVING decision; a served price "
             "must never render the unavailable string")
+    # NO DOLLAR FIGURES on a fail-closed page. Publishing a number beside
+    # "XRP price unavailable" would hand the visitor the very quote we are
+    # declining to stand behind -- and it would be the figure that failed its
+    # own cross-check. Prices appear only when the verdict is SERVE.
     parts = [f"No XRP/USD price could be verified: {decision.failure_reason}."]
-    if decision.primary.healthy and decision.primary.price:
-        parts.append(f"XRP/RLUSD pool ${decision.primary.price:.4f}.")
+    if decision.primary.healthy:
+        parts.append(f"{friendly(decision.primary.name)} not compared — "
+                     f"the check stopped before reaching it."
+                     if decision.primary.divergence_pct is None
+                     else decision.primary.as_phrase() + ".")
     else:
-        parts.append(f"XRP/RLUSD pool ignored — {decision.primary.reason}.")
+        parts.append(f"{friendly(decision.primary.name)} ignored — "
+                     f"{decision.primary.reason}.")
     for c in decision.crosschecks:
         parts.append(c.as_phrase() + ".")
-    return " ".join(parts)
+    text = " ".join(parts)
+    if "$" in text:
+        raise ValueError(
+            "failure hover contains a dollar figure; prices may only appear "
+            f"on a SERVE verdict: {text}")
+    return text
 
 
 def log_row(decision: Decision, outside_label: str,
