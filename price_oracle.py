@@ -443,6 +443,65 @@ def _book_verdict(name: str, currency: str, issuer: str):
     return v
 
 
+# A book_health row older than this is IGNORED. Three ticks of grace at the
+# Lenovo's 60s cadence, so one missed tick is invisible to visitors but a
+# stalled timer degrades the site to pool-only rather than letting a stale
+# cross-check vouch for a price it can no longer confirm.
+BOOK_MAX_AGE_SECONDS = 180
+
+
+def _read_book_health():
+    """Book verdicts from Postgres, written by the Lenovo.
+
+    Returns (verdicts, db_failed). db_failed is kept SEPARATE from "no rows":
+    an empty table and an unreachable database both fail closed, but only one
+    of them is a fault worth naming in the hover.
+
+    Every failure path here must fail CLOSED. A missing table, an empty
+    table, rows older than BOOK_MAX_AGE_SECONDS, or a database error all end
+    with no qualifying USDC book -- never with a cached price standing in.
+    """
+    try:
+        import db
+        with db.pg_connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """SELECT book_id, counts_as_usdc, healthy, capped, mid,
+                              best_bid, best_ask, spread_pct, depth_usd,
+                              reason,
+                              EXTRACT(EPOCH FROM (NOW() - measured_at))
+                         FROM book_health""")
+                rows = cur.fetchall()
+    except Exception as err:  # noqa: BLE001  missing table included
+        logging.getLogger(__name__).warning(
+            "book_health unavailable (%s); failing closed", type(err).__name__)
+        return [], True
+
+    out = []
+    for (book_id, is_usdc, healthy, capped, mid, bid, ask,
+         spread, depth, reason, age) in rows:
+        age = float(age or 0)
+        v = price_health.Verdict(
+            book_id, "book", float(mid) if mid is not None else None,
+            bool(healthy) and age <= BOOK_MAX_AGE_SECONDS,
+            "", "")
+        v.counts_as_usdc = bool(is_usdc)
+        if age > BOOK_MAX_AGE_SECONDS:
+            # Stale beats unhealthy as the reason: the measurement may have
+            # been fine, we just cannot trust its age.
+            v.reason = (f"last measured {age:.0f}s ago, older than "
+                        f"{BOOK_MAX_AGE_SECONDS}s")
+        elif not healthy:
+            v.reason = reason or "book unhealthy"
+        v.numbers = (
+            f"mid={mid} bid={bid} ask={ask} "
+            f"spread={float(spread):.2f}%" if spread is not None else ""
+        ) + (f" depth=${float(depth):,.0f}" if depth is not None else "") + (
+            f" age={age:.0f}s" + (" depth_is_lower_bound" if capped else ""))
+        out.append(v)
+    return out, False
+
+
 def _evaluate_price_sources():
     """Build the six sources and apply the rule. One call per venue, all
     behind the PRICE_TTL cache in xrp_usd(), so a page request never pays
@@ -453,18 +512,55 @@ def _evaluate_price_sources():
     except Exception as err:
         logging.getLogger(__name__).error("USDC cross-check unavailable: %s", err)
 
+    # LIVE, on this Render request: the two AMM pools. amm_info returns
+    # reserves directly, so pool health needs no order book and works fine
+    # from a public node.
     primary = _pool_verdict("XRP/RLUSD pool", RLUSD_HEX, RLUSD_ISSUER)
     crosschecks = []
+    usdc_pool = None
     if usdc_issuer:
-        crosschecks.append(_pool_verdict(
-            "USDC pool", price_health.USDC_HEX, usdc_issuer))
-        crosschecks.append(_book_verdict(
-            "USDC book", price_health.USDC_HEX, usdc_issuer))
-    crosschecks.append(_book_verdict("RLUSD book", RLUSD_HEX, RLUSD_ISSUER))
-    crosschecks.append(_pool_verdict("GateHub pool", "USD", USD_GH_ISSUER))
-    crosschecks.append(_pool_verdict("Bitstamp pool", "USD", USD_BITSTAMP_ISSUER))
-    return price_health.evaluate(primary, crosschecks,
-                                 ("USDC pool", "USDC book"))
+        usdc_pool = _pool_verdict("USDC pool", price_health.USDC_HEX,
+                                  usdc_issuer)
+        crosschecks.append(usdc_pool)
+
+    # FROM POSTGRES: book verdicts measured on the Lenovo against the
+    # loopback admin port. Render cannot reach that port, and the public
+    # port's 100-offer cap makes book depth unmeasurable here.
+    books, db_failed = _read_book_health()
+    crosschecks.extend(books)
+
+    # Only USDC sources can SATISFY the rule. GateHub and Bitstamp can still
+    # FAIL it by disagreeing while healthy, but a dead legacy book must never
+    # green-light a price on its own.
+    usdc_names = tuple(
+        ([usdc_pool.name] if usdc_pool else [])
+        + [b.name for b in books if getattr(b, "counts_as_usdc", False)])
+
+    # EXPLICIT FAIL-CLOSED CONDITIONS, each named so the hover can say which
+    # one fired. None of these may fall back to a cached price: xrp_usd()
+    # caches the whole verdict, so a failure caches None.
+    if db_failed:
+        return price_health.Decision(
+            None, primary, crosschecks,
+            "the order-book cross-check store could not be read")
+    if not books:
+        return price_health.Decision(
+            None, primary, crosschecks,
+            "no order-book cross-check has been recorded yet")
+    if all(not b.healthy for b in books) and not (
+            usdc_pool and usdc_pool.healthy):
+        return price_health.Decision(
+            None, primary, crosschecks,
+            "every order-book cross-check is stale or unhealthy")
+    # An RPC error on either live pool means we could not confirm a venue we
+    # price from or check against -- not the same as a venue being thin.
+    for pool in (primary, usdc_pool):
+        if pool is not None and "request failed" in (pool.reason or ""):
+            return price_health.Decision(
+                None, primary, crosschecks,
+                f"{pool.name} could not be reached")
+
+    return price_health.evaluate(primary, crosschecks, usdc_names)
 
 
 def xrp_usd() -> Optional[float]:

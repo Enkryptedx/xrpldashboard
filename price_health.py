@@ -105,9 +105,21 @@ class Verdict:
         self.divergence_pct: float | None = None
 
     def as_phrase(self) -> str:
-        """The per-source fragment shown in the failure hover."""
-        if self.status == IGNORED:
-            return f"{self.name} ignored — {self.reason}"
+        """The per-source fragment shown in the failure hover.
+
+        NEVER claims agreement without a measured divergence. A fail-closed
+        path can short-circuit before evaluate() compares anything, leaving
+        status and divergence_pct unset -- the earlier version fell through to
+        the "agreed" branch in that case and crashed on
+        None.__format__, which was the lucky outcome. Had divergence_pct been
+        0.0 instead of None it would have told a visitor a source agreed when
+        nothing had been compared.
+        """
+        if not self.healthy:
+            return f"{self.name} ignored — {self.reason or 'unhealthy'}"
+        if self.divergence_pct is None:
+            return (f"{self.name} not compared — the check stopped before "
+                    f"reaching it")
         if self.status == DISAGREED:
             return (f"{self.name} disagreed — {self.divergence_pct:.2f}% apart, "
                     f"above the {MAX_DIVERGENCE_PCT:.0f}% limit")
