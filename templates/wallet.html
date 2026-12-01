@@ -540,6 +540,27 @@
     .pool-canvas-wrap {
       position: relative;
       width: 100%; aspect-ratio: 540 / 340;
+      /* DESKTOP CAP (Charlie, 2026-12-01). aspect-ratio alone let height
+         track width forever: in a ~1080px column the reactor rendered
+         ~680px tall and pushed everything below it off the fold.
+
+         Both axes are capped, deliberately. Capping height alone would
+         fight the aspect-ratio and stretch the drawing sideways -- every
+         coordinate in the canvas render assumes a 540:340 field. 667px is
+         420 * 540/340, so the box stays exactly on ratio at its tallest,
+         and margin-inline keeps it centred once width is the binding
+         constraint.
+
+         Chosen over resizing the canvas backing store, which would mean
+         touching the sizing JS and every hardcoded drawing coordinate.
+         Two properties against a coordinate-system rewrite.
+
+         Fullscreen is unaffected: .pool-widget.is-fullscreen
+         .pool-canvas-wrap below re-declares width/height and sets
+         max-width:100vw / max-height:100vh, overriding both caps. */
+      max-height: 420px;
+      max-width: 667px;
+      margin-inline: auto;
       background: radial-gradient(ellipse at 50% 40%, rgba(34,211,238,0.04), transparent 60%),
                   rgba(10,14,39,0.55);
       border: 1px solid var(--border);
