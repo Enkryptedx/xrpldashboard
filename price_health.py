@@ -186,9 +186,26 @@ _TOKEN_NAMES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "token_names.json")
 
 
+# Circle's USDC issuer on the XRP Ledger, PINNED.
+#
+# The address also lives in token_names.json, verified tier="toml" against
+# https://circle.com/.well-known/xrp-ledger.toml. Pinning it here means the
+# one address that can qualify a price is stated in code and changes only by
+# a reviewed edit -- a data file is easier to change than a constant, and a
+# silently swapped issuer would let the wrong token vouch for the site's
+# price. test_usdc_issuer_constant.py fails if the two ever disagree.
+USDC_ISSUER = "rGm7WCVp9gb4jZHWTEtGUr4dd74z2XuWhE"
+
+
 def verified_usdc_issuer(path: str = _TOKEN_NAMES) -> str:
     """The Circle USDC issuer from our verified records. Raises if absent
-    or not toml-verified -- failing loudly beats falling back to a guess."""
+    or not toml-verified -- failing loudly beats falling back to a guess.
+
+    Also raises if the verified record disagrees with the pinned
+    USDC_ISSUER. A new issuer address should arrive as a reviewed code
+    change, never as a quiet edit to a JSON file that the price check then
+    trusts on sight.
+    """
     import json
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
@@ -206,6 +223,11 @@ def verified_usdc_issuer(path: str = _TOKEN_NAMES) -> str:
             raise ValueError(
                 f"USDC record for {issuer} is not toml-verified against "
                 f"circle.com (tier={tier!r}, verified_via={via!r})")
+        if issuer != USDC_ISSUER:
+            raise ValueError(
+                f"verified USDC issuer {issuer} does not match the pinned "
+                f"USDC_ISSUER {USDC_ISSUER}; a changed issuer must be a "
+                f"reviewed code change")
         return issuer
     raise ValueError(f"no verified USDC record found in {path}")
 
