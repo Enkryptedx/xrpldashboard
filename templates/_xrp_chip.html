@@ -24,10 +24,21 @@
 {%- if chip_variant == "mobile" -%}
 {%- set _tag = "div" -%}
 {%- set _cls = "mobile-utility-chip" -%}
+{%- elif chip_variant == "wallet" -%}
+{#- The wallet identity pill. Same data and same verdict logic as the nav
+    chip -- it previously rendered its own list of ALL SEVEN sources, raw
+    book_ids included ("XRP/USDC.CIRCLE"), as if every one fed the price.
+    Four of them can only ever fail the check, never qualify it. -#}
+{%- set _tag = "span" -%}
+{%- set _cls = "xrp-chip xrp-chip-wallet" -%}
 {%- else -%}
 {%- set _tag = "span" -%}
 {%- set _cls = "xrp-chip" -%}
 {%- endif -%}
+{#- Caller-supplied prefix. The nav chip says "XRP $x"; the wallet pill says
+    "LIVE XRP/USD $x" because it sits among other identity labels and needs
+    to name itself. Default keeps every existing include unchanged. -#}
+{%- set _label = chip_label | default('XRP', true) -%}
 <!--XRPCHIP:{{ chip_variant }}-->
 {%- if live_xrp_usd %}
   {#- XRP/RLUSD/USDC are crypto proper nouns — not translated.
@@ -36,7 +47,7 @@
       chip is not the place to read one. The freshness marker stays on the
       chip — a frozen pool set is otherwise invisible without hovering. -#}
   <{{ _tag }} class="{{ _cls }}" title="{{ live_xrp_usd_source_line }}">
-    XRP ${{ '%.4f' | format(live_xrp_usd) }}
+    {{ _label }} ${{ '%.4f' | format(live_xrp_usd) }}
     {%- if live_xrp_usd_fetched_hhmm %}
     <span class="src">· as of {{ live_xrp_usd_fetched_hhmm }} UTC</span>
     {%- endif %}
