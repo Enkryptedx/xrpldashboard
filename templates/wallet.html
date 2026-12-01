@@ -730,14 +730,29 @@
     .wp-area { transition: opacity 1s ease 1s; }
 
     .cp-stats { display: flex; flex-wrap: wrap;
-                align-items: center; gap: 0.35em 0.6em;
+                align-items: center;
+                /* Column gap widened 0.6em -> 1.4em so the boundary BETWEEN
+                   stats is unmistakably larger than the gap INSIDE one.
+                   Before: .cp-stat had no rule at all, so label and value
+                   were separated only by collapsed whitespace (~0.25em at
+                   this font) while stats were 0.6em apart -- near enough
+                   identical that the row read as one run-on list. */
+                gap: 0.35em 1.4em;
                 padding: 0.45em 0.65em; margin-top: 0.4em;
                 background: var(--bg-card-2); border-radius: 7px;
                 font-size: var(--fs-2xs); color: var(--text-2);
                 line-height: 1.4; }
+    /* One stat = label + value, bound together. inline-flex keeps the pair
+       from ever wrapping between the two, which is what made a narrow
+       viewport strand a value on its own line under someone else's label.
+       baseline alignment because .v is mono and .k is not -- centre
+       alignment leaves the digits sitting visibly low. */
+    .cp-stat   { display: inline-flex; align-items: baseline;
+                 gap: 0.25em; white-space: nowrap; }
     .cp-stats .v   { font-family: var(--mono); color: var(--text);
                      font-weight: 600; }
-    .cp-stats .sep { color: var(--text-3); opacity: 0.5; }
+    .cp-stats .sep { color: var(--text-3); opacity: 0.5;
+                     margin-inline: 0.2em; }
     .cp-stat-top   { background: transparent; border: 0; padding: 0;
                      color: var(--text-2); font: inherit; cursor: pointer;
                      display: inline-flex; align-items: center; gap: 0.3em; }
