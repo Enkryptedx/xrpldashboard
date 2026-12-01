@@ -3264,6 +3264,58 @@ def _top_tokens_recent(limit=5, hours_back=24 * 7):
     return out
 
 
+# ── request-time price chip inside a pre-rendered body ──────────────────
+#
+# homepage_summary_walker bakes a whole rendered body into Postgres and `/`
+# serves it for up to 30 minutes. That froze the chip's "as of" stamp into
+# the cached HTML: measured on 2026-12-01, plain `/` served a chip stamped
+# 20:15 UTC at 20:18:20 UTC -- 200 seconds old, presented as current, with
+# cf-cache-status DYNAMIC proving no edge cache was involved. The price has
+# a 60s TTL and the body has a 30-minute one; the shorter must win.
+#
+# _xrp_chip.html wraps itself in <!--XRPCHIP:variant--> comments, so the one
+# region that must be request-time can be swapped without re-rendering the
+# expensive page around it. HTML comments survive the Postgres round-trip
+# and cost a visitor nothing.
+def _refresh_xrp_chip(html):
+    """Swap the baked price chip in a cached body for a freshly rendered one.
+
+    Returns None if the chip cannot be refreshed, which tells the caller to
+    ABANDON the cached body and render live. Returning the body unchanged
+    would publish a stale price as current -- the precise thing this exists
+    to prevent -- and a missing chip would leave a visitor unable to tell
+    whether the price was withheld or simply absent. Paying for a full
+    render is the right cost when the alternative is a quiet lie.
+    """
+    # Both LOCAL imports. app.py has neither `re` nor `logging` at module
+    # level -- every other use is function-local. Relying on them here meant
+    # the except branch raised NameError instead of logging, so the fail-safe
+    # path was itself unsafe. Caught by the render-failure test, not by
+    # ast.parse(), which cannot see an unresolved name.
+    import logging as _logging
+    import re as _re
+    if not html or "<!--XRPCHIP:" not in html:
+        # No markers: a body pre-rendered before this change shipped. It
+        # carries a baked chip we cannot locate, so it is not servable.
+        return None
+    try:
+        ctx = inject_xrp_usd()
+        pattern = _re.compile(
+            r"<!--XRPCHIP:(desktop|mobile)-->.*?<!--/XRPCHIP:\1-->", _re.S)
+        out, n = pattern.subn(
+            lambda m: render_template("_xrp_chip.html",
+                                     chip_variant=m.group(1), **ctx),
+            html)
+        if not n:
+            return None
+        return out
+    except Exception:
+        _logging.getLogger(__name__).warning(
+            "chip refresh failed on cached homepage body; rendering live",
+            exc_info=True)
+        return None
+
+
 @app.route("/")
 def index():
     """The public landing page. Mosaic of every subsystem so visitors
@@ -3293,13 +3345,20 @@ def index():
             else db.read_homepage_summary(loc)
         )
         if body_html and age_s is not None and age_s < 30 * 60:
-            from flask import make_response
-            resp = make_response(body_html)
-            resp.headers["Content-Type"] = "text/html; charset=utf-8"
-            resp.headers["X-Homepage-Cache"] = (
-                f"homepage_summary locale={loc} age={int(age_s)}s gen_ms={gen_ms}"
-            )
-            return resp
+            # The body may be up to 30 minutes old; the CHIP may not be.
+            # Re-render just that region at request time. A None result
+            # means we could not, so fall through to the live render rather
+            # than serve a stale price as current.
+            fresh_html = _refresh_xrp_chip(body_html)
+            if fresh_html is not None:
+                from flask import make_response
+                resp = make_response(fresh_html)
+                resp.headers["Content-Type"] = "text/html; charset=utf-8"
+                resp.headers["X-Homepage-Cache"] = (
+                    f"homepage_summary locale={loc} age={int(age_s)}s "
+                    f"gen_ms={gen_ms} chip=request-time"
+                )
+                return resp
     except Exception:
         pass
 
@@ -11567,18 +11626,51 @@ def api_xrp_usd():
       • USD.GH (GateHub)
       • USD.Bitstamp (Bitstamp)
     Cached ~60s server-side."""
-    from price_oracle import xrp_usd, xrp_usd_sources, PRICE_TTL
+    from price_oracle import (xrp_usd, xrp_usd_sources, xrp_usd_fetched_at,
+                              PRICE_TTL)
     rate = xrp_usd()
-    if rate is None:
-        return {"error": "no anchor pools resolved"}, 503
-    return {
-        "xrp_usd": round(rate, 6),
+    # as_of FIRST-CLASS (2026-12-01). The endpoint previously published a
+    # price with no timestamp at all, so no consumer could tell a 2-second
+    # -old figure from a 59-second-old one -- or, during an outage, from one
+    # that stopped moving entirely. A price without its own sample time is
+    # an assertion with no expiry.
+    #
+    # This is the moment THIS worker last refreshed (int(time.time()) inside
+    # xrp_usd()), not the ledger's own close time. Values are cached per
+    # gunicorn worker, so two consecutive calls can legitimately differ by
+    # up to ttl_seconds -- which is exactly why the field has to be here
+    # rather than inferred from the response's Date header.
+    fetched_at = xrp_usd_fetched_at()
+    # Module-level names (line 18: from datetime import ... datetime, timezone).
+    # `dt.` appears elsewhere in this file but only via LOCAL imports inside
+    # those functions; there is no module-level `import datetime as dt`, so
+    # using it here would raise NameError on the first request. ast.parse()
+    # would not have caught that.
+    as_of = (
+        datetime.fromtimestamp(int(fetched_at), timezone.utc)
+        .isoformat().replace("+00:00", "Z")
+        if fetched_at else None
+    )
+    payload = {
+        # NULL, not a stale number, when the check is failing closed. A
+        # consumer that ignores `serving` still cannot read a price we are
+        # declining to stand behind.
+        "xrp_usd": round(rate, 6) if rate is not None else None,
+        "serving": rate is not None,
+        "as_of": as_of,
         "sources": [
             {"label": label, "xrp_usd": round(usd, 6)}
             for (label, usd) in xrp_usd_sources()
         ],
         "ttl_seconds": PRICE_TTL,
     }
+    if rate is None:
+        # 503 retained deliberately: existing consumers branch on the status
+        # code, and a withheld price IS a service-unavailable condition. The
+        # body now carries the full shape so they can also read WHY.
+        payload["error"] = "no anchor pools resolved"
+        return payload, 503
+    return payload
 
 
 @app.route("/api/pools/recent_events")

@@ -102,37 +102,10 @@
         <line x1="13" y1="13" x2="18" y2="18"/>
       </svg>
     </button>
-    {% if live_xrp_usd %}
-      {# XRP/RLUSD/USDC are crypto proper nouns — not translated.
-         The chip stays SHORT: price + freshness. The provenance is the
-         first line of the hover rather than inline, because the source
-         line is a full sentence and a nav chip is not the place to read
-         one. The freshness marker stays on the chip — a frozen pool set
-         is otherwise invisible without hovering. #}
-      <span class="xrp-chip"
-            title="{{ live_xrp_usd_source_line }}">
-        XRP ${{ '%.4f' | format(live_xrp_usd) }}
-        {% if live_xrp_usd_fetched_hhmm %}
-          <span class="src">· as of {{ live_xrp_usd_fetched_hhmm }} UTC</span>
-        {% endif %}
-      </span>
-    {% else %}
-      {# NOT {% elif live_xrp_usd_check_failed %}. That old condition meant a
-         None price with check_failed False rendered NOTHING AT ALL, so a
-         visitor saw an empty gap and could not tell whether the price was
-         withheld or simply missing. Withholding a price is a statement and
-         it is always made explicitly now.
-
-         The old chip said "⚠ price check failed", which described OUR
-         machinery rather than what the reader wanted to know. It also put
-         raw source figures in the tooltip — dollar amounts on a page whose
-         whole point is that it has no verified number to show. #}
-      <span class="xrp-chip xrp-chip-unavailable"
-            style="border-color: rgba(245, 158, 11, 0.55); color: #f59e0b;"
-            title="{{ live_xrp_usd_hover }}">
-        {{ live_xrp_usd_failure_header }}
-      </span>
-    {% endif %}
+    {# The chip markup lives in _xrp_chip.html so desktop and mobile cannot
+       drift apart, and so the homepage pre-render can replace just this
+       region with a request-time copy. See app.py::_refresh_xrp_chip(). #}
+    {% with chip_variant = "desktop" %}{% include "_xrp_chip.html" %}{% endwith %}
     {% include "_liveness_chip.html" %}
     {# Language switcher. Native labels so users recognize their own language
        without knowing English. /lang/<code> sets cookie and redirects back. #}
