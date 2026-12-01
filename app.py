@@ -3277,15 +3277,50 @@ def _top_tokens_recent(limit=5, hours_back=24 * 7):
 # region that must be request-time can be swapped without re-rendering the
 # expensive page around it. HTML comments survive the Postgres round-trip
 # and cost a visitor nothing.
+# When rendering the chip fails, we still owe the visitor an honest chip.
+# This is the "XRP price unavailable" state as STATIC markup, carrying no
+# price and no timestamp, so it cannot itself go stale. It deliberately
+# duplicates the shape of _xrp_chip.html's failure branch rather than
+# calling the template engine, because the only way we reach this constant
+# is the template engine having just failed.
+#
+# No hover text: a hover is built from a Decision, and if we could build one
+# we would not be here. Silence beats a guessed explanation.
+_XRPCHIP_STATIC_UNAVAILABLE = (
+    '<!--XRPCHIP:{variant}-->'
+    '<{tag} class="{cls} xrp-chip-unavailable"'
+    ' style="border-color: rgba(245, 158, 11, 0.55); color: #f59e0b;"'
+    ' title="No XRP/USD price could be verified.">'
+    'XRP price unavailable'
+    '</{tag}>'
+    '<!--/XRPCHIP:{variant}-->'
+)
+
+
+def _static_unavailable_chip(variant):
+    """The failure chip, with its markers, so a later refresh can replace it."""
+    if variant == "mobile":
+        return _XRPCHIP_STATIC_UNAVAILABLE.format(
+            variant=variant, tag="div", cls="mobile-utility-chip")
+    return _XRPCHIP_STATIC_UNAVAILABLE.format(
+        variant=variant, tag="span", cls="xrp-chip")
+
+
 def _refresh_xrp_chip(html):
     """Swap the baked price chip in a cached body for a freshly rendered one.
 
-    Returns None if the chip cannot be refreshed, which tells the caller to
-    ABANDON the cached body and render live. Returning the body unchanged
-    would publish a stale price as current -- the precise thing this exists
-    to prevent -- and a missing chip would leave a visitor unable to tell
-    whether the price was withheld or simply absent. Paying for a full
-    render is the right cost when the alternative is a quiet lie.
+    On a RENDER FAILURE the marked region is replaced with the static
+    "XRP price unavailable" chip and the cached body is still served
+    (Charlie, 2026-12-01). The previous version abandoned the cache and paid
+    for a full live render, which put the homepage's hottest path at the
+    mercy of the price code: a template or oracle fault turned every request
+    into a ~1-9s render. Withholding the price costs a visitor one number;
+    re-rendering the whole page costs them the page.
+
+    Still returns None when there are no markers at all -- a body
+    pre-rendered before markers shipped has a baked chip we cannot locate,
+    so there is nothing to substitute INTO and serving it would publish a
+    stale price as current.
     """
     # Both LOCAL imports. app.py has neither `re` nor `logging` at module
     # level -- every other use is function-local. Relying on them here meant
@@ -3298,10 +3333,10 @@ def _refresh_xrp_chip(html):
         # No markers: a body pre-rendered before this change shipped. It
         # carries a baked chip we cannot locate, so it is not servable.
         return None
+    pattern = _re.compile(
+        r"<!--XRPCHIP:(desktop|mobile)-->.*?<!--/XRPCHIP:\1-->", _re.S)
     try:
         ctx = inject_xrp_usd()
-        pattern = _re.compile(
-            r"<!--XRPCHIP:(desktop|mobile)-->.*?<!--/XRPCHIP:\1-->", _re.S)
         out, n = pattern.subn(
             lambda m: render_template("_xrp_chip.html",
                                      chip_variant=m.group(1), **ctx),
@@ -3311,9 +3346,18 @@ def _refresh_xrp_chip(html):
         return out
     except Exception:
         _logging.getLogger(__name__).warning(
-            "chip refresh failed on cached homepage body; rendering live",
-            exc_info=True)
-        return None
+            "chip refresh failed on cached homepage body; substituting the "
+            "unavailable chip and serving the cached page", exc_info=True)
+        try:
+            out, n = pattern.subn(
+                lambda m: _static_unavailable_chip(m.group(1)), html)
+            return out if n else None
+        except Exception:
+            # The regex itself failing is not a thing we can work around.
+            _logging.getLogger(__name__).error(
+                "chip substitution failed; abandoning the cached body",
+                exc_info=True)
+            return None
 
 
 @app.route("/")

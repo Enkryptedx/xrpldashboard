@@ -103,10 +103,35 @@ WEEKLY_STALE_MULTIPLIER = 2
 WEEKLY_STALE_GRACE_S = 86400                # +1d grace
 STALE_MAX_AGE_SECONDS = 30 * 86400          # skip rows older than 30d
 
+# ── sub-hourly walkers (Charlie, 2026-12-01) ──────────────────────────
+#
+# STALE_FLOOR_SECONDS now applies ONLY at cadence >= 1 hour. Below that the
+# threshold is 5x cadence.
+#
+# THE WOUND: book_health_walker runs every 60s and feeds the site's XRP/USD
+# price. Its consumer gives up on a measurement after 180s
+# (price_oracle.BOOK_MAX_AGE_SECONDS) -- but max(60*3, 86400) made the pager
+# wait 24 HOURS before calling it stale. The fastest walker on the fleet was
+# the least observable: the site would degrade to pool-only within three
+# minutes while the pager stayed silent for a day. walker_failing still
+# fires on 3 consecutive failures, so a CRASHING walker pages promptly; a
+# STOPPED one did not.
+#
+# The floor exists so a daily walker does not page on ordinary scheduler
+# jitter, which is a real concern at 86400s cadence and meaningless at 60s.
+# 5x rather than 3x leaves room for a missed cycle plus a retry before the
+# page fires: 5 minutes for a 60s walker, 25 for a 5-minute one.
+SUB_HOURLY_CADENCE_S = 3600                 # < 1h skips the floor
+SUB_HOURLY_STALE_MULTIPLIER = 5
+
 
 def _stale_threshold_for(cadence_s: int) -> int:
     if cadence_s >= WEEKLY_TIGHTEN_CADENCE_S:
         return cadence_s * WEEKLY_STALE_MULTIPLIER + WEEKLY_STALE_GRACE_S
+    if cadence_s < SUB_HOURLY_CADENCE_S:
+        # No floor below an hour: a 24h floor on a 60s walker is not a
+        # safety margin, it is a blind spot. See the constants above.
+        return cadence_s * SUB_HOURLY_STALE_MULTIPLIER
     return max(cadence_s * STALE_CADENCE_MULTIPLIER, STALE_FLOOR_SECONDS)
 CONSECUTIVE_FAILURE_THRESHOLD = 3
 
