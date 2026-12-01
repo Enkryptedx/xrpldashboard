@@ -22,16 +22,25 @@ Type=oneshot
 User=charlie
 WorkingDirectory=/home/charlie/xrpldashboard
 
-# Secrets come from the env file only; never inline in the unit.
-EnvironmentFile=/home/charlie/.config/xrpldashboard/env
-
 # 45s: the walk is six book_offers calls against loopback and normally takes
 # a couple of seconds. The timer fires every 60s, so a hung run must be killed
 # before the next one starts rather than piling up.
 TimeoutStartSec=45
 
-ExecStart=/home/charlie/xrpldashboard/venv/bin/python \
-    /home/charlie/xrpldashboard/book_health_walker.py
+# COPIED VERBATIM from the installed xrpld-anchor-canary.service pattern.
+#
+# My first version used EnvironmentFile= plus a bare `venv/bin/python` path.
+# Both were wrong, and running it by hand proved it:
+#   bash: line 4: ./venv/bin/python: No such file or directory
+# The interpreter is `.venv` (dot-prefixed), and every working xrpld-* unit
+# sources the env INSIDE a bash -c wrapper rather than via EnvironmentFile.
+# EnvironmentFile cannot evaluate `export` lines or shell quoting, which is
+# presumably why the convention exists. A unit written from an assumed
+# convention instead of a read one would have failed on every 60s tick.
+#
+# -u keeps output unbuffered so journalctl shows progress rather than a
+# silent gap followed by everything at once.
+ExecStart=/bin/bash -c 'set -a; source /home/charlie/.config/xrpldashboard/env; set +a; exec /home/charlie/xrpldashboard/.venv/bin/python -u /home/charlie/xrpldashboard/book_health_walker.py'
 
 # No Restart=: this is oneshot work on a timer. A failed run leaves the
 # previous rows in place with their old measured_at, which Render treats as

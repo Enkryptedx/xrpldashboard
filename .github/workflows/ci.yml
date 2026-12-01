@@ -1601,6 +1601,21 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_book_measure.py -q
 
+      # USDC is the ONLY cross-check that can qualify a price, so the one
+      # address that decides whether a price is servable is pinned in code
+      # and must keep matching our toml-verified record.
+      - name: pinned USDC issuer matches token_names.json (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_usdc_issuer_constant.py -q
+
+      # The chip as a VISITOR sees it. The #222 decision was correct for days
+      # while rendering nothing, so the page itself is now under test.
+      - name: price chip renders in every state (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_price_chip_render.py -q
+
       # Fail-closed paths, and the no-dollar-figures rule.
       #
       # Render computes the price live from the two AMM pools and reads

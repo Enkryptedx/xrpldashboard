@@ -93,10 +93,15 @@ def test_live_pools_are_healthy_and_dead_pools_are_ignored():
     # 2026-12-01: they render to visitors on a fail-closed page, where a
     # dollar amount would hand over the very quote we are declining to
     # publish. The measurements live in `numbers`, which only reaches logs.
+    # Reasons are stored as CODES now, not sentences. price_health.REASON_TEXT
+    # owns the wording so it can change without a migration, and a code can
+    # never carry a figure onto a fail-closed page.
     for v in (gh, bs):
-        assert "pool reserve below the minimum" in v.reason
-        assert "a trade would move the price too far" in v.reason
+        assert v.reason == "reserve_below_min,impact_above_max"
         assert "$" not in v.reason
+        rendered = H.reason_to_text(v.reason)
+        assert "pool reserve below the minimum" in rendered
+        assert "a trade would move the price too far" in rendered
 
 
 def test_live_books_are_healthy_and_a_four_dollar_book_is_not():
@@ -104,9 +109,11 @@ def test_live_books_are_healthy_and_a_four_dollar_book_is_not():
     assert H.book_verdict("RLUSD book", *RLUSD_BOOK).healthy is True
     bs = H.book_verdict("Bitstamp book", 0.9514, 0.9975, 4.0)
     assert bs.healthy is False
-    assert "too little depth near the mid price" in bs.reason
-    assert "the spread is too wide" in bs.reason
+    assert bs.reason == "depth_below_min,spread_above_max"
     assert "$" not in bs.reason
+    rendered = H.reason_to_text(bs.reason)
+    assert "too little depth near the mid price" in rendered
+    assert "the spread is too wide" in rendered
 
 
 def test_empty_venues_are_unhealthy_not_crashes():
@@ -175,6 +182,60 @@ def test_6_a_serving_verdict_can_never_render_unavailable():
 
 # ── hover and log shape ─────────────────────────────────────────────
 
+def test_an_unhealthy_source_can_never_be_labelled_agreed_or_disagreed():
+    """An unhealthy source has no vote. It must read "ignored - <reason>",
+    never "agreed" or "disagreed".
+
+    Agreement is a claim about a number we TRUST. A pool whose reserve is
+    too small for a $1,000 trade can still quote a price that happens to sit
+    near the primary's -- labelling that "agreed" would let a venue we just
+    declared unusable appear to corroborate the site's price, which is
+    exactly backwards. On 2026-12-01 the GateHub and Bitstamp pools failed
+    the reserve rule while quoting within a fraction of a percent of RLUSD,
+    so this is the realistic case, not a contrived one.
+    """
+    primary = H.Verdict("RLUSD pool", "pool", 1.0000, True, "", "")
+    primary.is_primary = True
+
+    # Unhealthy, yet quoting a price nearly identical to the primary.
+    near = H.Verdict("GateHub USD pool", "pool", 1.0001, False,
+                     "reserve_below_min,impact_above_max", "")
+    # Unhealthy and far away.
+    far = H.Verdict("Bitstamp USD pool", "pool", 1.9000, False,
+                    "reserve_below_min", "")
+    # Unhealthy book with no price at all.
+    none_price = H.Verdict("XRP/USD.gatehub", "book", None, False,
+                           "no_recent_measurement", "")
+
+    crosschecks = [near, far, none_price]
+    H.annotate(primary, crosschecks)
+
+    for v in crosschecks:
+        assert v.status not in (H.AGREED, H.DISAGREED), (
+            f"{v.name} was labelled {v.status!r} despite being unhealthy")
+        assert v.divergence_pct is None, (
+            f"{v.name} got a divergence despite being unhealthy")
+        phrase = v.as_phrase()
+        assert phrase.startswith(f"{H.friendly(v.name)} ignored —"), phrase
+        assert "agreed" not in phrase
+
+
+def test_evaluate_also_refuses_to_label_unhealthy_sources():
+    """Same guarantee through the full decision path, not just annotate()."""
+    primary = H.Verdict("RLUSD pool", "pool", 1.0000, True, "", "")
+    primary.is_primary = True
+    usdc = H.Verdict("USDC pool", "pool", 1.0001, True, "", "")
+    dead = H.Verdict("Bitstamp USD pool", "pool", 1.0000, False,
+                     "reserve_below_min", "")
+
+    d = H.evaluate(primary, [usdc, dead], ("USDC pool",))
+
+    assert usdc.status == H.AGREED          # healthy source does get a verdict
+    assert dead.status == H.IGNORED
+    assert dead.divergence_pct is None
+    assert "agreed" not in dead.as_phrase()
+
+
 def test_failure_hover_names_every_source_with_its_reason():
     cc = [H.amm_verdict("USDC pool", 5_000.0, 4_630.0, 0.097),
           H.book_verdict("USDC book", 0.92, 0.95, 900.0),
@@ -185,7 +246,7 @@ def test_failure_hover_names_every_source_with_its_reason():
     for name in ("USDC pool", "USDC book", "GateHub pool"):
         assert name in hov
     assert "ignored —" in hov
-    assert "pool reserve below the minimum" in hov
+    assert "pool reserve below the minimum" in hov  # rendered from the code
     # The whole point of the figure-free reasons: no price may appear beside
     # "XRP price unavailable".
     assert "$" not in hov

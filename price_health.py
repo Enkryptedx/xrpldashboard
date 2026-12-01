@@ -27,6 +27,7 @@ as a backup so one small pool draining cannot switch the price off.
 """
 from __future__ import annotations
 
+import logging
 import os
 
 # ── thresholds (Charlie, 2026-11-29) ────────────────────────────────
@@ -67,6 +68,53 @@ FRIENDLY_NAMES = {
     "XRP/USD.gatehub": "GateHub USD order book",
     "XRP/USD.bitstamp": "Bitstamp USD order book",
 }
+
+# ── reason CODES, not sentences ────────────────────────────────
+#
+# The walker used to store prose like
+#   "funded depth $0 within 1% of mid, below $10,000; spread 4.49%..."
+# straight into book_health.reason, which Render then rendered. Two problems:
+# the figures violate the no-dollar rule on a fail-closed page, and prose in
+# a database column cannot be re-worded without a migration.
+#
+# Codes are stored; the TEXT lives here and is figure-free by construction.
+REASON_TEXT = {
+    "depth_below_min": "too little depth near the mid price",
+    "spread_above_max": "the spread is too wide",
+    "empty_book": "no offers on the book",
+    "reserve_below_min": "pool reserve below the minimum",
+    "impact_above_max": "a trade would move the price too far",
+    "pool_empty": "pool is empty",
+    "pool_not_found": "pool not found",
+    "fetch_failed": "the measurement could not be completed",
+    "no_recent_measurement": "no recent measurement",
+    "unparseable_offer": "an offer could not be read",
+}
+REASON_FALLBACK = "reason unavailable"
+
+
+def reason_to_text(reason: str | None) -> str:
+    """Turn stored codes into figure-free text. NEVER raises.
+
+    A clause carrying a '$' or an unknown code is DROPPED and logged rather
+    than rendered -- nothing in the request path may raise, and a visitor
+    must never be shown a dollar figure on a page that says it has no price.
+    If every clause is dropped, the caller gets REASON_FALLBACK.
+    """
+    if not reason:
+        return REASON_FALLBACK
+    out = []
+    for raw in str(reason).split(","):
+        code = raw.strip()
+        if not code:
+            continue
+        if "$" in code or code not in REASON_TEXT:
+            logging.getLogger(__name__).warning(
+                "dropping unrenderable reason clause %r", code)
+            continue
+        out.append(REASON_TEXT[code])
+    return "; ".join(out) if out else REASON_FALLBACK
+
 
 # Reason phrases, split by the rule family that can produce them. A pool is
 # judged on reserve size and price impact; a book on depth, spread and the
@@ -138,9 +186,26 @@ _TOKEN_NAMES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "token_names.json")
 
 
+# Circle's USDC issuer on the XRP Ledger, PINNED.
+#
+# The address also lives in token_names.json, verified tier="toml" against
+# https://circle.com/.well-known/xrp-ledger.toml. Pinning it here means the
+# one address that can qualify a price is stated in code and changes only by
+# a reviewed edit -- a data file is easier to change than a constant, and a
+# silently swapped issuer would let the wrong token vouch for the site's
+# price. test_usdc_issuer_constant.py fails if the two ever disagree.
+USDC_ISSUER = "rGm7WCVp9gb4jZHWTEtGUr4dd74z2XuWhE"
+
+
 def verified_usdc_issuer(path: str = _TOKEN_NAMES) -> str:
     """The Circle USDC issuer from our verified records. Raises if absent
-    or not toml-verified -- failing loudly beats falling back to a guess."""
+    or not toml-verified -- failing loudly beats falling back to a guess.
+
+    Also raises if the verified record disagrees with the pinned
+    USDC_ISSUER. A new issuer address should arrive as a reviewed code
+    change, never as a quiet edit to a JSON file that the price check then
+    trusts on sight.
+    """
     import json
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
@@ -158,6 +223,11 @@ def verified_usdc_issuer(path: str = _TOKEN_NAMES) -> str:
             raise ValueError(
                 f"USDC record for {issuer} is not toml-verified against "
                 f"circle.com (tier={tier!r}, verified_via={via!r})")
+        if issuer != USDC_ISSUER:
+            raise ValueError(
+                f"verified USDC issuer {issuer} does not match the pinned "
+                f"USDC_ISSUER {USDC_ISSUER}; a changed issuer must be a "
+                f"reviewed code change")
         return issuer
     raise ValueError(f"no verified USDC record found in {path}")
 
@@ -196,7 +266,7 @@ class Verdict:
         """
         label = friendly(self.name)
         if not self.healthy:
-            return f"{label} ignored — {self.reason or 'unhealthy'}"
+            return f"{label} ignored — {reason_to_text(self.reason)}"
         # The primary is the PRICE SOURCE. It cannot agree or disagree with
         # itself, so rendering it with a divergence phrase was nonsense --
         # earlier copy read "RLUSD pool agreed — 0.05% apart", which was the
@@ -237,7 +307,7 @@ def amm_verdict(name: str, xrp_reserve: float, token_reserve: float,
                 fee_pct: float) -> Verdict:
     """Health of an AMM pool: reserve size AND price impact at $1,000."""
     if xrp_reserve <= 0 or token_reserve <= 0:
-        return Verdict(name, "pool", None, False, "pool is empty",
+        return Verdict(name, "pool", None, False, "pool_empty",
                        "xrp_reserve=0")
     price = token_reserve / xrp_reserve
     impact = amm_impact_pct(xrp_reserve, token_reserve, fee_pct)
@@ -248,30 +318,34 @@ def amm_verdict(name: str, xrp_reserve: float, token_reserve: float,
     # fail-closed page, where a dollar amount would read as a live quote for
     # a price we are explicitly declining to publish. The measurements live
     # in `nums`, which only ever reaches the logs.
+    # CODES, matching the walker. as_phrase() runs every reason through
+    # reason_to_text(), so prose here would be dropped as an unknown code and
+    # every unhealthy pool would render "reason unavailable".
     why = []
     if xrp_reserve < MIN_AMM_XRP_RESERVE:
-        why.append("pool reserve below the minimum")
+        why.append("reserve_below_min")
     if impact is None or impact > MAX_AMM_IMPACT_PCT:
-        why.append("a trade would move the price too far")
-    return Verdict(name, "pool", price, not why, "; ".join(why), nums)
+        why.append("impact_above_max")
+    return Verdict(name, "pool", price, not why, ",".join(why), nums)
 
 
 def book_verdict(name: str, best_bid: float | None, best_ask: float | None,
                  depth_within_1pct_usd: float) -> Verdict:
     """Health of an order book: depth within 1% AND spread."""
     if not best_bid or not best_ask or best_bid <= 0 or best_ask <= 0:
-        return Verdict(name, "book", None, False, "empty order book", "no offers")
+        return Verdict(name, "book", None, False, "empty_book", "no offers")
     mid = (best_bid + best_ask) / 2.0
     spread = (best_ask - best_bid) / mid * 100.0
     nums = (f"bid={best_bid:.4f} ask={best_ask:.4f} spread={spread:.2f}% "
             f"depth_1pct=${depth_within_1pct_usd:,.0f}")
     # Figure-free, same reason as amm_verdict.
+    # CODES, same reason as amm_verdict.
     why = []
     if depth_within_1pct_usd < MIN_BOOK_DEPTH_USD:
-        why.append("too little depth near the mid price")
+        why.append("depth_below_min")
     if spread > MAX_BOOK_SPREAD_PCT:
-        why.append("the spread is too wide")
-    return Verdict(name, "book", mid, not why, "; ".join(why), nums)
+        why.append("spread_above_max")
+    return Verdict(name, "book", mid, not why, ",".join(why), nums)
 
 
 class Decision:
@@ -289,6 +363,37 @@ class Decision:
         return self.price is not None
 
 
+def annotate(primary: Verdict, crosschecks: list[Verdict]) -> None:
+    """Give EVERY source a real verdict, independent of the overall outcome.
+
+    "not compared" is reserved for a source that genuinely could not be
+    measured. It used to leak out for sources that were fetched perfectly
+    well, because every fail-closed path returned a Decision WITHOUT calling
+    evaluate() -- so a healthy USDC pool sitting 0.02% from the primary was
+    reported to visitors as "not compared - the check stopped before reaching
+    it". The check had not stopped; nobody had asked the question.
+
+    That mattered because the hover is the only place a reader can see WHY a
+    price was withheld. Telling them four of seven sources were never looked
+    at, when they were, misdescribes the system as broken rather than
+    cautious.
+
+    Idempotent, so evaluate() calling it after a fail-closed path already did
+    is harmless.
+    """
+    if primary.price is None:
+        # No trustworthy baseline exists, so "not compared" is the honest
+        # answer for every healthy cross-check -- there was nothing to
+        # compare AGAINST.
+        return
+    for c in crosschecks:
+        if not c.healthy or c.price is None:
+            continue          # unhealthy renders as "ignored - <reason>"
+        c.divergence_pct = abs(primary.price - c.price) / primary.price * 100.0
+        c.status = (DISAGREED if c.divergence_pct > MAX_DIVERGENCE_PCT
+                    else AGREED)
+
+
 def evaluate(primary: Verdict, crosschecks: list[Verdict],
              usdc_names: tuple[str, ...]) -> Decision:
     """Serve the primary pool's price only if ALL of:
@@ -301,16 +406,16 @@ def evaluate(primary: Verdict, crosschecks: list[Verdict],
     pool deciding the site's price, and the third is what stops health
     filtering alone from waving through a primary that has itself drifted.
     """
+    # Annotate FIRST, so even the fail-closed returns below describe each
+    # source accurately.
+    annotate(primary, crosschecks)
+
     if not primary.healthy:
         return Decision(None, primary, crosschecks,
                         "the XRP/RLUSD pool is too small or too costly to "
                         "trade to derive a price from")
 
     healthy = [c for c in crosschecks if c.healthy]
-    for c in healthy:
-        c.divergence_pct = abs(primary.price - c.price) / primary.price * 100.0
-        c.status = (DISAGREED if c.divergence_pct > MAX_DIVERGENCE_PCT
-                    else AGREED)
 
     healthy_usdc = [c for c in healthy if c.name in usdc_names]
     if not healthy_usdc:
@@ -352,12 +457,19 @@ def failure_hover(decision: Decision) -> str:
     parts.append(decision.primary.as_phrase() + ".")
     for c in decision.crosschecks:
         parts.append(c.as_phrase() + ".")
-    text = " ".join(parts)
-    if "$" in text:
-        raise ValueError(
-            "failure hover contains a dollar figure; prices may only appear "
-            f"on a SERVE verdict: {text}")
-    return text
+    # LAST-RESORT SWEEP. reason_to_text() already drops unrenderable clauses,
+    # but nothing in the request path may raise, so a figure that reaches here
+    # by some other route is dropped and logged rather than thrown. A visitor
+    # seeing one fewer clause is survivable; a 500 on every page is not.
+    clean = []
+    for part in parts:
+        if "$" in part:
+            logging.getLogger(__name__).warning(
+                "dropping hover clause containing a figure: %r", part)
+            continue
+        clean.append(part)
+    return " ".join(clean) if clean else (
+        f"No XRP/USD price could be verified: {REASON_FALLBACK}.")
 
 
 def log_row(decision: Decision, outside_label: str,

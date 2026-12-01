@@ -167,15 +167,33 @@ def test_failure_hover_never_contains_a_dollar_figure(monkeypatch):
     assert H.FAILURE_HEADER not in hov, "the hover is the reason, not the header"
 
 
-def test_hover_raises_if_a_figure_ever_leaks():
-    """Belt as well as braces: failure_hover refuses to return text with a
-    dollar sign, so a future reason string carrying one fails loudly rather
-    than publishing a price on a page that says it has none."""
+def test_hover_drops_a_leaked_figure_instead_of_raising():
+    """CONTRACT CHANGED 2026-12-01: nothing in the request path may raise.
+
+    This previously asserted failure_hover() RAISED on a dollar figure. That
+    was the wrong trade: the hover runs on every fail-closed page render, so
+    raising turns one bad reason string into a site-wide 500. It now drops
+    the clause, logs it, and falls back to "reason unavailable".
+
+    The live rows proved the risk was real -- the walker was storing
+    "funded depth $0 within 1% of mid, below $10,000" straight into
+    book_health.reason, which would have hit this path the moment the
+    template was wired.
+    """
     v = _healthy_pool()
     bad = H.Verdict("USDC pool", "pool", 0.95, False, "depth $4,202 too low", "")
     d = H.Decision(None, v, [bad], "a cross-check was unhealthy")
-    with pytest.raises(ValueError):
-        H.failure_hover(d)
+    hov = H.failure_hover(d)          # must NOT raise
+    assert "$" not in hov
+    assert H.REASON_FALLBACK in hov
+
+
+def test_unknown_reason_code_falls_back_without_raising():
+    v = _healthy_pool()
+    bad = H.Verdict("USDC pool", "pool", 0.95, False, "some_future_code", "")
+    d = H.Decision(None, v, [bad], "a cross-check was unhealthy")
+    hov = H.failure_hover(d)
+    assert H.REASON_FALLBACK in hov
 
 
 def test_unevaluated_source_says_not_compared_never_agreed():
@@ -276,8 +294,8 @@ def test_primary_reads_as_price_source_not_as_agreeing():
 
 
 def test_unhealthy_primary_gives_its_pool_reason_not_price_source():
-    v = H.Verdict("RLUSD pool", "pool", None, False,
-                  "pool reserve below the minimum", "")
+    # Reasons are CODES now; as_phrase renders them via REASON_TEXT.
+    v = H.Verdict("RLUSD pool", "pool", None, False, "reserve_below_min", "")
     v.is_primary = True
     ph = v.as_phrase()
     assert "pool reserve below the minimum" in ph

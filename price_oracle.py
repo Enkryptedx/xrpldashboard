@@ -449,6 +449,28 @@ def _book_verdict(name: str, currency: str, issuer: str):
 # cross-check vouch for a price it can no longer confirm.
 BOOK_MAX_AGE_SECONDS = 180
 
+# The books the walker is expected to measure, in the order a visitor reads
+# them in the hover. Only Circle's USDC book may ever qualify a price.
+USDC_BOOK_ID = "XRP/USDC.circle"
+EXPECTED_BOOK_IDS = (USDC_BOOK_ID, "XRP/USD.gatehub", "XRP/USD.bitstamp")
+
+
+def _book_roster():
+    """A placeholder verdict for every expected book.
+
+    MARKED synthesised: a roster entry explains a book to a reader, it is
+    never evidence that the book was measured. The fail-closed guard in
+    _evaluate_price_sources() counts real rows only.
+    """
+    out = []
+    for book_id in EXPECTED_BOOK_IDS:
+        v = price_health.Verdict(
+            book_id, "book", None, False, "no_recent_measurement", "")
+        v.counts_as_usdc = (book_id == USDC_BOOK_ID)
+        v.synthesized = True
+        out.append(v)
+    return out
+
 
 def _read_book_health():
     """Book verdicts from Postgres, written by the Lenovo.
@@ -475,7 +497,12 @@ def _read_book_health():
     except Exception as err:  # noqa: BLE001  missing table included
         logging.getLogger(__name__).warning(
             "book_health unavailable (%s); failing closed", type(err).__name__)
-        return [], True
+        # Still hand back the ROSTER. A database error is the one case where a
+        # reader most needs the full picture, and returning [] here dropped
+        # three of the seven sources out of the hover entirely -- the page
+        # named four sources and silently forgot the rest. db_failed=True
+        # still fails the price closed; this only governs what is EXPLAINED.
+        return _book_roster(), True
 
     out = []
     for (book_id, is_usdc, healthy, capped, mid, bid, ask,
@@ -489,16 +516,34 @@ def _read_book_health():
         if age > BOOK_MAX_AGE_SECONDS:
             # Stale beats unhealthy as the reason: the measurement may have
             # been fine, we just cannot trust its age.
-            v.reason = (f"last measured {age:.0f}s ago, older than "
-                        f"{BOOK_MAX_AGE_SECONDS}s")
+            #
+            # CODE, not prose. This used to build
+            #   f"last measured {age:.0f}s ago, older than {MAX}s"
+            # which puts a FIGURE into a visitor-facing hover on a page whose
+            # whole point is that it has no trustworthy number to show.
+            v.reason = "no_recent_measurement"
         elif not healthy:
-            v.reason = reason or "book unhealthy"
+            v.reason = reason or "book_unhealthy"
         v.numbers = (
             f"mid={mid} bid={bid} ask={ask} "
             f"spread={float(spread):.2f}%" if spread is not None else ""
         ) + (f" depth=${float(depth):,.0f}" if depth is not None else "") + (
             f" age={age:.0f}s" + (" depth_is_lower_bound" if capped else ""))
         out.append(v)
+
+    # EVERY book is a named source, ALWAYS (Charlie, 2026-12-01). A book with
+    # no row at all -- empty table, a book the walker has never reached, a
+    # book_id dropped from a future walk -- previously just VANISHED from the
+    # hover. A visitor counting sources then saw five or six and could not
+    # tell whether the missing one was healthy, broken, or forgotten. Absence
+    # is a state worth naming, and it reads the same as a stale row.
+    seen = {v.name for v in out}
+    out.extend(v for v in _book_roster() if v.name not in seen)
+
+    # Stable order regardless of how Postgres returned the rows, so the hover
+    # reads identically on every request.
+    order = {b: i for i, b in enumerate(EXPECTED_BOOK_IDS)}
+    out.sort(key=lambda v: order.get(v.name, len(order)))
     return out, False
 
 
@@ -553,6 +598,18 @@ def _evaluate_price_sources():
         ([usdc_pool.name] if usdc_pool else [])
         + [b.name for b in books if getattr(b, "counts_as_usdc", False)])
 
+    # ANNOTATE BEFORE ANY EARLY RETURN. Every fail-closed path below returns
+    # a Decision WITHOUT calling price_health.evaluate(), so without this the
+    # cross-checks keep divergence_pct=None and the hover tells a visitor
+    # "USDC pool not compared - the check stopped before reaching it" about a
+    # source that was fetched perfectly well and sits 0.02% from the primary.
+    # The check had not stopped; nobody had asked the question.
+    #
+    # The hover is the only place a reader can see WHY a price was withheld.
+    # Reporting four of seven sources as never looked at, when they were,
+    # describes the system as broken rather than cautious.
+    price_health.annotate(primary, crosschecks)
+
     # EXPLICIT FAIL-CLOSED CONDITIONS, each named so the hover can say which
     # one fired. None of these may fall back to a cached price: xrp_usd()
     # caches the whole verdict, so a failure caches None.
@@ -560,7 +617,16 @@ def _evaluate_price_sources():
         return price_health.Decision(
             None, primary, crosschecks,
             "the order-book cross-check store could not be read")
-    if not books:
+    # REAL ROWS ONLY. This read `if not books:` until the roster was added,
+    # and the roster broke it: _read_book_health() now always returns three
+    # verdicts, so `books` is never empty and this guard became unreachable.
+    #
+    # With an empty book_health table and healthy pools, the site therefore
+    # SERVED a price -- the exact failure the order-book cross-check exists
+    # to prevent, reintroduced by a change meant only to improve the hover.
+    # Caught by evaluating the empty-table case directly rather than trusting
+    # that a guard written earlier still guarded anything.
+    if not [b for b in books if not getattr(b, "synthesized", False)]:
         return price_health.Decision(
             None, primary, crosschecks,
             "no order-book cross-check has been recorded yet")
@@ -653,6 +719,46 @@ def xrp_usd_sources():
     """Returns the list of (label, usd_per_xrp) samples used in the last
     median calculation. Useful for the methodology page and debugging."""
     return _cache_get(("xrp_usd_sources",)) or []
+
+
+def xrp_usd_source_line() -> str:
+    """The one-line provenance shown UNDER a served price.
+
+    Only ever rendered on a SERVE verdict, so it can state the derivation
+    plainly. price_health owns the wording.
+    """
+    return price_health.SOURCE_LINE
+
+
+def xrp_usd_failure_header() -> str:
+    """What the header says INSTEAD of a price when we fail closed."""
+    return price_health.FAILURE_HEADER
+
+
+def xrp_usd_hover() -> str:
+    """Visitor-facing explanation of a fail-closed verdict, naming every
+    source and why each one did or did not count.
+
+    NEVER raises and never returns a dollar figure: failure_hover() drops
+    any clause carrying one. Returning "" here (no decision cached yet)
+    lets the template fall back to its own copy rather than render an
+    empty tooltip.
+    """
+    decision = _cache_get(("xrp_usd_decision",))
+    if decision is None:
+        return ""
+    if decision.serving:
+        # No hover to build, and asking for one is not an error. Without
+        # this, failure_hover() raises its "called on a SERVING decision"
+        # guard on EVERY served page and we log a warning for normal,
+        # healthy operation -- training ourselves to ignore the log.
+        return ""
+    try:
+        return price_health.failure_hover(decision)
+    except Exception as err:  # noqa: BLE001  belt and braces
+        logging.getLogger(__name__).warning(
+            "failure_hover failed (%s); falling back", type(err).__name__)
+        return ""
 
 
 def xrp_usd_fetched_at() -> Optional[int]:

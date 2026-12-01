@@ -91,19 +91,21 @@ def measure_one(book_id: str, currency: str, issuer: str) -> dict:
     asks = _fetch_side(xrp, tok)
     m = measure_book(bids, asks, requested_limit=REQUEST_LIMIT)
 
+    # REASON CODES, never sentences. This used to store prose like
+    #   "funded depth $0 within 1% of mid, below $10,000; spread 4.49%..."
+    # which Render then rendered verbatim -- putting dollar figures on a page
+    # that says it has no price, and making the wording un-editable without a
+    # migration. price_health.REASON_TEXT owns the words; this owns the facts.
     reasons = []
     if m["mid"] is None:
-        reasons.append("empty order book")
+        reasons.append("empty_book")
     else:
         if (m["depth_usd"] or 0) < MIN_DEPTH_USD:
-            reasons.append(
-                f"funded depth ${m['depth_usd']:,.0f} within 1% of mid, "
-                f"below ${MIN_DEPTH_USD:,.0f}")
+            reasons.append("depth_below_min")
         if (m["spread_pct"] or 0) > MAX_SPREAD_PCT:
-            reasons.append(
-                f"spread {m['spread_pct']:.2f}%, above {MAX_SPREAD_PCT:.1f}%")
+            reasons.append("spread_above_max")
     m["healthy"] = not reasons
-    m["reason"] = "; ".join(reasons)
+    m["reason"] = ",".join(reasons)
     return m
 
 
@@ -126,7 +128,7 @@ def run() -> dict:
                 capped=False, mid=None, best_bid=None, best_ask=None,
                 spread_pct=None, depth_usd=None, largest_usd=None,
                 offers=None, counted=None,
-                reason=f"measurement failed ({type(err).__name__})"))
+                reason="fetch_failed"))
 
     with db.pg_connect() as conn:
         with conn.cursor() as cur:
@@ -182,6 +184,7 @@ def main() -> int:
 
     msg = (f"ok books={res['books']} healthy={res['healthy']}"
            + (f" errors={len(res['errors'])}" if res["errors"] else ""))
+    # Figures are fine HERE -- this is the journal, not a visitor page.
     for r in res["rows"]:
         log.info("  %-18s healthy=%s depth=%s spread=%s capped=%s %s",
                  r["book_id"], r["healthy"],
