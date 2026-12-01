@@ -1813,8 +1813,12 @@ def inject_xrp_usd():
     try:
         from price_oracle import (
             xrp_usd, xrp_usd_sources, xrp_usd_fetched_at,
-            xrp_usd_check_failed,
+            xrp_usd_check_failed, xrp_usd_hover, xrp_usd_source_line,
+            xrp_usd_failure_header,
         )
+        # xrp_usd() FIRST -- it populates the cached decision that
+        # xrp_usd_hover() reads. Reversing these renders an empty hover on
+        # the first request after a cache expiry.
         rate = xrp_usd()
         fetched_at = xrp_usd_fetched_at()
         check_failed = xrp_usd_check_failed()
@@ -1831,14 +1835,29 @@ def inject_xrp_usd():
             "live_xrp_usd_fetched_at": fetched_at,
             "live_xrp_usd_fetched_hhmm": fetched_hhmm,
             "live_xrp_usd_check_failed": check_failed,
+            # Visitor copy. The strings live in price_health so the page and
+            # the decision cannot drift apart.
+            "live_xrp_usd_source_line": xrp_usd_source_line(),
+            "live_xrp_usd_failure_header": xrp_usd_failure_header(),
+            "live_xrp_usd_hover": xrp_usd_hover(),
         }
     except Exception:
+        # FAIL CLOSED, with copy. The old version returned check_failed=False
+        # here, which rendered NO chip at all -- a visitor saw an empty space
+        # and could not tell the price was withheld rather than simply absent.
+        # A context processor that throws would 500 every page, so this path
+        # must stay total.
         return {
             "live_xrp_usd": None,
             "live_xrp_usd_sources": [],
             "live_xrp_usd_fetched_at": None,
             "live_xrp_usd_fetched_hhmm": None,
-            "live_xrp_usd_check_failed": False,
+            "live_xrp_usd_check_failed": True,
+            "live_xrp_usd_source_line": "",
+            "live_xrp_usd_failure_header": "XRP price unavailable",
+            "live_xrp_usd_hover": (
+                "No XRP/USD price could be verified: the price check could "
+                "not be run."),
         }
 
 

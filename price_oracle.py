@@ -684,6 +684,40 @@ def xrp_usd_sources():
     return _cache_get(("xrp_usd_sources",)) or []
 
 
+def xrp_usd_source_line() -> str:
+    """The one-line provenance shown UNDER a served price.
+
+    Only ever rendered on a SERVE verdict, so it can state the derivation
+    plainly. price_health owns the wording.
+    """
+    return price_health.SOURCE_LINE
+
+
+def xrp_usd_failure_header() -> str:
+    """What the header says INSTEAD of a price when we fail closed."""
+    return price_health.FAILURE_HEADER
+
+
+def xrp_usd_hover() -> str:
+    """Visitor-facing explanation of a fail-closed verdict, naming every
+    source and why each one did or did not count.
+
+    NEVER raises and never returns a dollar figure: failure_hover() drops
+    any clause carrying one. Returning "" here (no decision cached yet)
+    lets the template fall back to its own copy rather than render an
+    empty tooltip.
+    """
+    decision = _cache_get(("xrp_usd_decision",))
+    if decision is None:
+        return ""
+    try:
+        return price_health.failure_hover(decision)
+    except Exception as err:  # noqa: BLE001  belt and braces
+        logging.getLogger(__name__).warning(
+            "failure_hover failed (%s); falling back", type(err).__name__)
+        return ""
+
+
 def xrp_usd_fetched_at() -> Optional[int]:
     """Unix timestamp (UTC seconds) of the LAST successful xrp_usd()
     sample fetch, or None if we've never successfully sampled. Read by

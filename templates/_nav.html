@@ -103,28 +103,33 @@
       </svg>
     </button>
     {% if live_xrp_usd %}
-      {# XRP/AMM/self-sourced are crypto proper nouns — not translated.
-         Freshness marker (HH:MM UTC) + expected-spread tooltip added
-         2026-09-21. Second Charlie ruling same day: RLUSD is the
-         primary anchor; USD.GH + USD.Bitstamp are sanity checks. If
-         RLUSD diverges >3% from BOTH, the chip renders "price check
-         failed" with the three values in the tooltip so the reader
-         sees exactly what disagreed — never a bogus number papered
-         over by a median. #}
+      {# XRP/RLUSD/USDC are crypto proper nouns — not translated.
+         The source line states the derivation plainly instead of making
+         the reader hover to learn where the number came from. Freshness
+         marker (HH:MM UTC) kept: a frozen pool set is otherwise invisible. #}
       <span class="xrp-chip"
-            title="XRP/USD — RLUSD/XRP AMM as primary anchor (Ripple's regulated stablecoin), USD.GH + USD.Bitstamp as sanity checks. 60s in-memory cache. Real spread vs centralized exchanges (CEX) is typically 1–2% because XRPL AMM prices settle at each pool's constant-product midpoint, not at CEX order-book mid — a wider gap for a few minutes during high-volume moves is normal. If RLUSD ever diverges from BOTH sanity checks by >3%, the chip shows 'price check failed' instead of a number.">
+            title="{{ live_xrp_usd_source_line }}">
         XRP ${{ '%.4f' | format(live_xrp_usd) }}
+        <span class="src">· {{ live_xrp_usd_source_line }}</span>
         {% if live_xrp_usd_fetched_hhmm %}
           <span class="src">· as of {{ live_xrp_usd_fetched_hhmm }} UTC</span>
-        {% else %}
-          <span class="src">· self-sourced</span>
         {% endif %}
       </span>
-    {% elif live_xrp_usd_check_failed %}
-      <span class="xrp-chip xrp-chip-check-failed"
+    {% else %}
+      {# NOT {% elif live_xrp_usd_check_failed %}. That old condition meant a
+         None price with check_failed False rendered NOTHING AT ALL, so a
+         visitor saw an empty gap and could not tell whether the price was
+         withheld or simply missing. Withholding a price is a statement and
+         it is always made explicitly now.
+
+         The old chip said "⚠ price check failed", which described OUR
+         machinery rather than what the reader wanted to know. It also put
+         raw source figures in the tooltip — dollar amounts on a page whose
+         whole point is that it has no verified number to show. #}
+      <span class="xrp-chip xrp-chip-unavailable"
             style="border-color: rgba(245, 158, 11, 0.55); color: #f59e0b;"
-            title="RLUSD (primary) diverged from BOTH sanity checks (USD.GH, USD.Bitstamp) by >3%. Refusing to serve a median that would paper over a primary-anchor drift. Values fetched: {% for label, value in live_xrp_usd_sources %}{{ label }}=${{ '%.4f' | format(value) }}{% if not loop.last %}; {% endif %}{% endfor %}. Retry after the 60s cache expires.">
-        ⚠ price check failed
+            title="{{ live_xrp_usd_hover }}">
+        {{ live_xrp_usd_failure_header }}
       </span>
     {% endif %}
     {% include "_liveness_chip.html" %}
