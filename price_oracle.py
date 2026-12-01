@@ -449,6 +449,11 @@ def _book_verdict(name: str, currency: str, issuer: str):
 # cross-check vouch for a price it can no longer confirm.
 BOOK_MAX_AGE_SECONDS = 180
 
+# The books the walker is expected to measure, in the order a visitor reads
+# them in the hover. Only Circle's USDC book may ever qualify a price.
+USDC_BOOK_ID = "XRP/USDC.circle"
+EXPECTED_BOOK_IDS = (USDC_BOOK_ID, "XRP/USD.gatehub", "XRP/USD.bitstamp")
+
 
 def _read_book_health():
     """Book verdicts from Postgres, written by the Lenovo.
@@ -489,16 +494,40 @@ def _read_book_health():
         if age > BOOK_MAX_AGE_SECONDS:
             # Stale beats unhealthy as the reason: the measurement may have
             # been fine, we just cannot trust its age.
-            v.reason = (f"last measured {age:.0f}s ago, older than "
-                        f"{BOOK_MAX_AGE_SECONDS}s")
+            #
+            # CODE, not prose. This used to build
+            #   f"last measured {age:.0f}s ago, older than {MAX}s"
+            # which puts a FIGURE into a visitor-facing hover on a page whose
+            # whole point is that it has no trustworthy number to show.
+            v.reason = "no_recent_measurement"
         elif not healthy:
-            v.reason = reason or "book unhealthy"
+            v.reason = reason or "book_unhealthy"
         v.numbers = (
             f"mid={mid} bid={bid} ask={ask} "
             f"spread={float(spread):.2f}%" if spread is not None else ""
         ) + (f" depth=${float(depth):,.0f}" if depth is not None else "") + (
             f" age={age:.0f}s" + (" depth_is_lower_bound" if capped else ""))
         out.append(v)
+
+    # EVERY book is a named source, ALWAYS (Charlie, 2026-12-01). A book with
+    # no row at all -- empty table, a book the walker has never reached, a
+    # book_id dropped from a future walk -- previously just VANISHED from the
+    # hover. A visitor counting sources then saw five or six and could not
+    # tell whether the missing one was healthy, broken, or forgotten. Absence
+    # is a state worth naming, and it reads the same as a stale row.
+    seen = {v.name for v in out}
+    for book_id in EXPECTED_BOOK_IDS:
+        if book_id in seen:
+            continue
+        missing = price_health.Verdict(
+            book_id, "book", None, False, "no_recent_measurement", "")
+        missing.counts_as_usdc = (book_id == USDC_BOOK_ID)
+        out.append(missing)
+
+    # Stable order regardless of how Postgres returned the rows, so the hover
+    # reads identically on every request.
+    order = {b: i for i, b in enumerate(EXPECTED_BOOK_IDS)}
+    out.sort(key=lambda v: order.get(v.name, len(order)))
     return out, False
 
 
