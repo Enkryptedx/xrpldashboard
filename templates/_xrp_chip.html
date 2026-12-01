@@ -1,0 +1,61 @@
+{#- The XRP/USD price chip, in ONE place.
+
+     Used by _nav.html (desktop, variant="desktop") and _nav_groups.html
+     (mobile, variant="mobile"). The two surfaces previously carried
+     duplicate copies of this markup, which is how they could drift apart
+     on wording while both claiming to describe the same verdict.
+
+     WHY THE MARKERS. The homepage pre-render (homepage_summary_walker)
+     bakes a whole rendered body into Postgres and `/` serves it for up to
+     30 minutes. That froze the chip's "as of" stamp into the cached HTML:
+     a measured 200s-old price was served as current, which is exactly what
+     the no-stale-price rule forbids. The price has a 60s TTL; the body has
+     a 30-minute one, and the shorter must win.
+
+     app.py::_refresh_xrp_chip() finds the region between these comments in
+     a cached body and replaces it with a freshly rendered copy, so the chip
+     is always request-time even when everything around it is half an hour
+     old. The markers are HTML comments so they survive the round-trip
+     through Postgres untouched and cost a visitor nothing.
+
+     Keep the markers immediately around the element with NO template logic
+     between them -- the replacement is a regex, not a parser.
+-#}
+{%- if chip_variant == "mobile" -%}
+{%- set _tag = "div" -%}
+{%- set _cls = "mobile-utility-chip" -%}
+{%- else -%}
+{%- set _tag = "span" -%}
+{%- set _cls = "xrp-chip" -%}
+{%- endif -%}
+<!--XRPCHIP:{{ chip_variant }}-->
+{%- if live_xrp_usd %}
+  {#- XRP/RLUSD/USDC are crypto proper nouns — not translated.
+      The chip stays SHORT: price + freshness. Provenance is the first line
+      of the hover, because the source line is a full sentence and a nav
+      chip is not the place to read one. The freshness marker stays on the
+      chip — a frozen pool set is otherwise invisible without hovering. -#}
+  <{{ _tag }} class="{{ _cls }}" title="{{ live_xrp_usd_source_line }}">
+    XRP ${{ '%.4f' | format(live_xrp_usd) }}
+    {%- if live_xrp_usd_fetched_hhmm %}
+    <span class="src">· as of {{ live_xrp_usd_fetched_hhmm }} UTC</span>
+    {%- endif %}
+  </{{ _tag }}>
+{%- else %}
+  {#- NOT {% elif live_xrp_usd_check_failed %}. That old condition meant a
+      None price with check_failed False rendered NOTHING AT ALL, so a
+      visitor saw an empty gap and could not tell whether the price was
+      withheld or simply missing. Withholding a price is a statement and it
+      is always made explicitly.
+
+      The old chip said "⚠ price check failed", which described OUR
+      machinery rather than the reader's question, and its tooltip listed
+      raw source figures — dollar amounts on a page whose whole point is
+      that it has no verified number to show. -#}
+  <{{ _tag }} class="{{ _cls }} xrp-chip-unavailable"
+      style="border-color: rgba(245, 158, 11, 0.55); color: #f59e0b;"
+      title="{{ live_xrp_usd_hover }}">
+    {{ live_xrp_usd_failure_header }}
+  </{{ _tag }}>
+{%- endif %}
+<!--/XRPCHIP:{{ chip_variant }}-->

@@ -1616,6 +1616,15 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_price_chip_render.py -q
 
+      # A 30-minute-old pre-rendered body must still carry a chip under 60s
+      # old. Measured defect 2026-12-01: plain / served a 200s-old price as
+      # current, with cf-cache-status DYNAMIC proving it was ours, not an
+      # edge cache.
+      - name: price chip is request-time inside a cached body (no DB)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_chip_always_fresh.py -q
+
       # Fail-closed paths, and the no-dollar-figures rule.
       #
       # Render computes the price live from the two AMM pools and reads
