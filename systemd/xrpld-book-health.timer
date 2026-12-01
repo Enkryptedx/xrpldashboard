@@ -1,0 +1,26 @@
+[Unit]
+# 60s cadence. Render treats any book_health row older than 180s as IGNORED,
+# so this gives three ticks of grace before the site degrades to pool-only.
+# Tighter than that would hammer the node for no gain; looser would make a
+# single missed tick visible to visitors.
+Description=Run xrpld book health walker every 60s
+Documentation=file:///home/charlie/xrpldashboard/book_health_walker.py
+
+[Timer]
+# Start 90s after boot so rippled is accepting RPC on loopback before the
+# first measurement. A run that fires into a cold node writes
+# healthy=false with a reason, which is correct but noisy at boot.
+OnBootSec=90s
+
+# 60s after the previous run FINISHED, not after it started. With
+# TimeoutStartSec=45 in the unit, this cannot overlap itself.
+OnUnitActiveSec=60s
+
+# Never run two at once: the walker upserts by book_id, and two concurrent
+# runs could interleave a stale measurement over a fresh one.
+AccuracySec=1s
+
+Unit=xrpld-book-health.service
+
+[Install]
+WantedBy=timers.target

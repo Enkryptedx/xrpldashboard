@@ -24,14 +24,17 @@ from the snapshot table. The interface stays the same.
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 import statistics
+
+import price_health
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from typing import Optional, Tuple
 
 from xrpl.clients import JsonRpcClient
-from xrpl.models.requests import AMMInfo
+from xrpl.models.requests import AMMInfo, BookOffers
 
 # Reuse the same node config as the rest of the app.
 XRPL_NODE = os.environ.get("XRPL_NODE", "https://s1.ripple.com:51234")
@@ -74,8 +77,31 @@ _USD_ANCHORS = [
 # through the XRP/USD anchor — the anchor already trusts them, so cycling
 # through it would be circular).
 _STABLE_KEYS = {(c, i) for (c, i, _) in _USD_ANCHORS}
-_STABLE_KEYS.add(("USDC", "rcEGREd8NmkKRE8GE424sksyt1tJVFZwu"))  # placeholder
-# (Add more stables here as we verify them.)
+
+# USDC, READ from our verified records -- never hand-typed.
+#
+# This line previously read:
+#     _STABLE_KEYS.add(("USDC", "rcEGREd8NmkKRE8GE424sksyt1tJVFZwu"))  # placeholder
+# which was wrong twice over: the address was a placeholder, and the currency
+# was the bare string "USDC" rather than the 40-char hex the ledger actually
+# uses. The ONE consumer of this set is the short-circuit at
+# _usd_per_token() -- `if (currency, issuer) in _STABLE_KEYS` -- so the tuple
+# could never match a real USDC trustline. Consequence: every USDC balance
+# was re-derived through the XRP/USD anchor instead of being taken as $1,
+# which is both slower and circular in exactly the way the short-circuit
+# exists to avoid.
+#
+# price_health.verified_usdc_issuer() reads the token_names.json entry (tier
+# `toml`, verified_via circle.com) and RAISES if it is not toml-verified, so
+# a guess can never silently take its place.
+try:
+    _STABLE_KEYS.add((price_health.USDC_HEX,
+                      price_health.verified_usdc_issuer()))
+except Exception as _usdc_err:  # pragma: no cover - fail visibly, not silently
+    logging.getLogger(__name__).error(
+        "USDC stable key unavailable (%s); USDC will be re-derived through "
+        "the XRP/USD anchor rather than short-circuited to $1", _usdc_err)
+# (Add more stables here as we verify them -- always READ, never typed.)
 
 # ---------------------------------------------------------------------------
 # In-memory cache. Test scope only — production reads from a snapshot table.
@@ -153,6 +179,145 @@ def _amm_fetch_blocking(currency: str, issuer: str):
         return None
 
 
+# The node caps a book_offers page at 100 offers no matter what `limit` asks
+# for. Measured 2026-11-30: ten consecutive fetches of the XRP/USDC book all
+# returned EXACTLY 100 bids with limit=200 and no marker. A single page is
+# therefore a PARTIAL view, and depth summed from it is wrong whenever the
+# orders inside the 1% band run past the cap -- which is what produced a
+# one-off $2,096 reading against a stable $41-42k. My first hypothesis was
+# marker truncation; there were no markers, and the cap was the real cause.
+# book_offers does NOT paginate. xrpl-py's BookOffers has no `marker` field,
+# and the node returns none at any limit (verified 2026-12-01 at limit
+# 100/200/400/1000: always 100 offers, never a marker, through the public
+# port). The 100-offer ceiling is a ROLE cap, not a page boundary -- an
+# admin-role loopback connection returns 346 on the same book. Marker-
+# following code was removed rather than kept as dead weight.
+BOOK_REQUEST_LIMIT = 5000
+
+
+class OfferParseError(ValueError):
+    """An offer whose price cannot be trusted.
+
+    Raised rather than returned-as-None on purpose. The previous parser
+    swallowed bad offers by returning None and letting a comprehension drop
+    them, which is how a whole column of `last=0.0000` reached a report
+    without anybody noticing the parse had failed. A silent filter turns a
+    parsing bug into a quiet undercount.
+    """
+
+
+def _amount(raw) -> float:
+    """One XRPL amount as a float. XRP arrives as a STRING OF DROPS, an IOU as
+    an object carrying currency/issuer/value. Both shapes appear on both
+    sides of a book, so neither can be assumed."""
+    if isinstance(raw, dict):
+        v = float(raw.get("value"))
+    else:
+        v = float(raw) / 1e6
+    if v != v or v in (float("inf"), float("-inf")):
+        raise OfferParseError(f"non-finite amount: {raw!r}")
+    return v
+
+
+def _is_xrp(raw) -> bool:
+    return not isinstance(raw, dict)
+
+
+def _offer_funded(offer: dict):
+    """(gets, pays) as FUNDED amounts, preferring *_funded when present.
+
+    An offer's face amount is what the owner asked for; the funded amount is
+    what they can actually deliver. Bitstamp's book carried a $6,100,000 face
+    offer, and counting face value inflates depth by orders of magnitude.
+    """
+    gets = offer.get("taker_gets_funded", offer.get("TakerGets"))
+    pays = offer.get("taker_pays_funded", offer.get("TakerPays"))
+    return _amount(gets), _amount(pays), offer.get("TakerGets"), offer.get("TakerPays")
+
+
+def _offer_usd_and_price(offer: dict):
+    """(funded_usd, usd_per_xrp) for one offer, whichever side XRP is on.
+
+    Raises OfferParseError on a zero or non-finite price -- never filtered
+    away silently.
+    """
+    g_amt, p_amt, g_raw, p_raw = _offer_funded(offer)
+    if _is_xrp(g_raw) and not _is_xrp(p_raw):
+        xrp, usd = g_amt, p_amt            # owner delivers XRP, wants IOU
+    elif _is_xrp(p_raw) and not _is_xrp(g_raw):
+        usd, xrp = g_amt, p_amt            # owner delivers IOU, wants XRP
+    else:
+        raise OfferParseError("offer is not an XRP/IOU pair")
+    if xrp <= 0 or usd <= 0:
+        # Fully unfunded: the owner can deliver nothing. Skipped by the
+        # caller, not treated as a price of zero.
+        return 0.0, None
+    price = usd / xrp
+    if price <= 0 or price != price:
+        raise OfferParseError(f"bad price from {g_raw!r}/{p_raw!r}")
+    return usd, price
+
+
+def _book_fetch_blocking(taker_gets: dict, taker_pays: dict):
+    """Single book_offers request. Returns (offers, errored)."""
+    try:
+        result = _client().request(BookOffers(
+            taker_gets=taker_gets, taker_pays=taker_pays,
+            limit=BOOK_REQUEST_LIMIT, ledger_index="validated",
+        )).result or {}
+        return (result.get("offers") or []), False
+    except Exception:
+        return [], True
+
+
+def measure_book(bid_offers: list, ask_offers: list,
+                 requested_limit: int = BOOK_REQUEST_LIMIT):
+    """Both sides of one book, funded only.
+
+    mid    = (best bid + best ask) / 2
+    spread = (ask - bid) / mid
+    depth  = funded USD within 1% of the MID, both sides added together
+
+    Measuring one side only, and anchoring the band on the best bid rather
+    than the mid, is what produced the GateHub/Bitstamp depth figures that
+    turned out to be artifacts.
+    """
+    def _side(offers):
+        out = []
+        for o in offers:
+            usd, price = _offer_usd_and_price(o)
+            if price is None or usd <= 0:
+                continue                  # unfunded: nothing deliverable
+            out.append((price, usd))
+        return out
+
+    bids, asks = _side(bid_offers), _side(ask_offers)
+    best_bid = max((p for p, _ in bids), default=None)
+    best_ask = min((p for p, _ in asks), default=None)
+    # A side that returned exactly as many offers as we asked for was CAPPED
+    # by the server, so its depth is a lower bound, not a measurement. The
+    # public port caps at 100 regardless of limit; the admin port honours it,
+    # so hitting the limit there means the book really is deeper than we saw.
+    capped = (len(bid_offers) >= requested_limit
+              or len(ask_offers) >= requested_limit)
+    if not best_bid or not best_ask:
+        return dict(mid=None, best_bid=best_bid, best_ask=best_ask,
+                    spread_pct=None, depth_usd=0.0, largest_usd=0.0,
+                    counted=0, offers=len(bid_offers) + len(ask_offers),
+                    capped=capped)
+    mid = (best_bid + best_ask) / 2.0
+    lo, hi = mid * 0.99, mid * 1.01
+    inside = [(p, u) for p, u in bids + asks if lo <= p <= hi]
+    return dict(
+        mid=mid, best_bid=best_bid, best_ask=best_ask,
+        spread_pct=(best_ask - best_bid) / mid * 100.0,
+        depth_usd=sum(u for _, u in inside),
+        largest_usd=max((u for _, u in inside), default=0.0),
+        counted=len(inside), offers=len(bid_offers) + len(ask_offers),
+        capped=capped,
+    )
+
+
 def _xrp_per_unit_via_amm(currency: str, issuer: str) -> Optional[float]:
     """Query the XRP/<token> AMM and return how many XRP equal 1 unit of the
     token. Returns None if no XRP-paired AMM exists, the request fails, or
@@ -214,6 +379,207 @@ def _rlusd_diverges_from_both(rlusd: float, sanity: list[tuple[str, float]]) -> 
     return True  # every sanity check disagreed
 
 
+def _pool_verdict(name: str, currency: str, issuer: str):
+    """AMM pool health: reserve size and $1,000 price impact.
+
+    Reuses _amm_fetch_blocking so this adds no new transport, but reads the
+    RESERVES and fee rather than only the ratio -- _xrp_per_unit_via_amm
+    returns a midpoint, which cannot tell a $1.9M pool from a $4k one.
+    """
+    try:
+        result = _AMM_EXECUTOR.submit(
+            _amm_fetch_blocking, currency, issuer).result(
+                timeout=AMM_REQUEST_TIMEOUT)
+    except Exception:
+        return price_health.Verdict(name, "pool", None, False,
+                                    "pool request failed", "no response")
+    amm = (result or {}).get("amm") or {}
+    a1, a2 = amm.get("amount"), amm.get("amount2")
+    xrp_side = _amount_xrp(a1) if _amount_xrp(a1) is not None else _amount_xrp(a2)
+    tok = _amount_token(a2) if _amount_token(a2) is not None else _amount_token(a1)
+    if xrp_side is None or tok is None:
+        return price_health.Verdict(name, "pool", None, False,
+                                    "pool not found", "no reserves")
+    fee_pct = float(amm.get("trading_fee") or 0) / 1000.0
+    return price_health.amm_verdict(name, xrp_side, tok[2], fee_pct)
+
+
+def _book_verdict(name: str, currency: str, issuer: str):
+    """Order-book health from BOTH sides, funded amounts only.
+
+    Depth is funded USD within 1% of the MID, bids and asks added together.
+    Anchoring the band on the best bid of a single capped page is what
+    produced the GateHub/Bitstamp figures that turned out to be artifacts.
+
+    An errored fetch makes the verdict IGNORED -- never scored on whatever
+    partial data came back, because a thin book is a fact about the market
+    and a failed fetch is not.
+    """
+    xrp = {"currency": "XRP"}
+    tok = {"currency": currency, "issuer": issuer}
+    try:
+        bids, bid_err = _AMM_EXECUTOR.submit(
+            _book_fetch_blocking, tok, xrp).result(timeout=AMM_REQUEST_TIMEOUT)
+        asks, ask_err = _AMM_EXECUTOR.submit(
+            _book_fetch_blocking, xrp, tok).result(timeout=AMM_REQUEST_TIMEOUT)
+    except Exception:
+        return price_health.Verdict(name, "book", None, False,
+                                    "book request failed", "no response")
+    if bid_err or ask_err:
+        return price_health.Verdict(name, "book", None, False,
+                                    "book request failed",
+                                    "fetch_error partial_data_discarded")
+    try:
+        m = measure_book(bids, asks)
+    except OfferParseError as err:
+        return price_health.Verdict(name, "book", None, False,
+                                    f"unparseable offer: {err}",
+                                    "parse_error")
+    v = price_health.book_verdict(name, m["best_bid"], m["best_ask"],
+                                  m["depth_usd"])
+    v.numbers += (f" offers={m['offers']} counted={m['counted']}"
+                  f" largest_funded=${m['largest_usd']:,.0f}"
+                  + (" depth_is_lower_bound" if m.get("capped") else ""))
+    return v
+
+
+# A book_health row older than this is IGNORED. Three ticks of grace at the
+# Lenovo's 60s cadence, so one missed tick is invisible to visitors but a
+# stalled timer degrades the site to pool-only rather than letting a stale
+# cross-check vouch for a price it can no longer confirm.
+BOOK_MAX_AGE_SECONDS = 180
+
+
+def _read_book_health():
+    """Book verdicts from Postgres, written by the Lenovo.
+
+    Returns (verdicts, db_failed). db_failed is kept SEPARATE from "no rows":
+    an empty table and an unreachable database both fail closed, but only one
+    of them is a fault worth naming in the hover.
+
+    Every failure path here must fail CLOSED. A missing table, an empty
+    table, rows older than BOOK_MAX_AGE_SECONDS, or a database error all end
+    with no qualifying USDC book -- never with a cached price standing in.
+    """
+    try:
+        import db
+        with db.pg_connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """SELECT book_id, counts_as_usdc, healthy, capped, mid,
+                              best_bid, best_ask, spread_pct, depth_usd,
+                              reason,
+                              EXTRACT(EPOCH FROM (NOW() - measured_at))
+                         FROM book_health""")
+                rows = cur.fetchall()
+    except Exception as err:  # noqa: BLE001  missing table included
+        logging.getLogger(__name__).warning(
+            "book_health unavailable (%s); failing closed", type(err).__name__)
+        return [], True
+
+    out = []
+    for (book_id, is_usdc, healthy, capped, mid, bid, ask,
+         spread, depth, reason, age) in rows:
+        age = float(age or 0)
+        v = price_health.Verdict(
+            book_id, "book", float(mid) if mid is not None else None,
+            bool(healthy) and age <= BOOK_MAX_AGE_SECONDS,
+            "", "")
+        v.counts_as_usdc = bool(is_usdc)
+        if age > BOOK_MAX_AGE_SECONDS:
+            # Stale beats unhealthy as the reason: the measurement may have
+            # been fine, we just cannot trust its age.
+            v.reason = (f"last measured {age:.0f}s ago, older than "
+                        f"{BOOK_MAX_AGE_SECONDS}s")
+        elif not healthy:
+            v.reason = reason or "book unhealthy"
+        v.numbers = (
+            f"mid={mid} bid={bid} ask={ask} "
+            f"spread={float(spread):.2f}%" if spread is not None else ""
+        ) + (f" depth=${float(depth):,.0f}" if depth is not None else "") + (
+            f" age={age:.0f}s" + (" depth_is_lower_bound" if capped else ""))
+        out.append(v)
+    return out, False
+
+
+def _evaluate_price_sources():
+    """Build the six sources and apply the rule. One call per venue, all
+    behind the PRICE_TTL cache in xrp_usd(), so a page request never pays
+    for more than one refresh per 60s."""
+    usdc_issuer = None
+    try:
+        usdc_issuer = price_health.verified_usdc_issuer()
+    except Exception as err:
+        logging.getLogger(__name__).error("USDC cross-check unavailable: %s", err)
+
+    # SEVEN SOURCES, each judged in ITS OWN terms (Charlie, 2026-12-01).
+    #
+    # GateHub and Bitstamp appear TWICE each: once as a live AMM pool judged
+    # on reserve size and price impact, once as an order book read from
+    # book_health and judged on depth, spread and measurement age. An earlier
+    # version built them as pools and then rendered them under book names, so
+    # a visitor read "GateHub USD order book ignored -- pool reserve below the
+    # minimum" -- the right verdict wearing the wrong venue's name. Renaming
+    # could not fix that; the source had to exist as both.
+    #
+    # LIVE on this Render request: all four pools. amm_info returns reserves
+    # directly, so pool health needs no order book and works from a public
+    # node.
+    primary = _pool_verdict("RLUSD pool", RLUSD_HEX, RLUSD_ISSUER)
+    primary.is_primary = True
+
+    crosschecks = []
+    usdc_pool = None
+    if usdc_issuer:
+        usdc_pool = _pool_verdict("USDC pool", price_health.USDC_HEX,
+                                  usdc_issuer)
+        usdc_pool.counts_as_usdc = True
+        crosschecks.append(usdc_pool)
+    crosschecks.append(_pool_verdict("GateHub USD pool", "USD",
+                                     USD_GH_ISSUER))
+    crosschecks.append(_pool_verdict("Bitstamp USD pool", "USD",
+                                     USD_BITSTAMP_ISSUER))
+
+    # FROM POSTGRES: book verdicts measured on the Lenovo against the
+    # loopback admin port. Render cannot reach that port, and the public
+    # port's 100-offer cap makes book depth unmeasurable here.
+    books, db_failed = _read_book_health()
+    crosschecks.extend(books)
+
+    # Only the Circle USDC sources can SATISFY the rule. The four legacy
+    # sources can FAIL it by disagreeing while healthy, but none may
+    # green-light a price on its own.
+    usdc_names = tuple(
+        ([usdc_pool.name] if usdc_pool else [])
+        + [b.name for b in books if getattr(b, "counts_as_usdc", False)])
+
+    # EXPLICIT FAIL-CLOSED CONDITIONS, each named so the hover can say which
+    # one fired. None of these may fall back to a cached price: xrp_usd()
+    # caches the whole verdict, so a failure caches None.
+    if db_failed:
+        return price_health.Decision(
+            None, primary, crosschecks,
+            "the order-book cross-check store could not be read")
+    if not books:
+        return price_health.Decision(
+            None, primary, crosschecks,
+            "no order-book cross-check has been recorded yet")
+    if all(not b.healthy for b in books) and not (
+            usdc_pool and usdc_pool.healthy):
+        return price_health.Decision(
+            None, primary, crosschecks,
+            "every order-book cross-check is stale or unhealthy")
+    # An RPC error on either live pool means we could not confirm a venue we
+    # price from or check against -- not the same as a venue being thin.
+    for pool in (primary, usdc_pool):
+        if pool is not None and "request failed" in (pool.reason or ""):
+            return price_health.Decision(
+                None, primary, crosschecks,
+                f"{pool.name} could not be reached")
+
+    return price_health.evaluate(primary, crosschecks, usdc_names)
+
+
 def xrp_usd() -> Optional[float]:
     """USD per 1 XRP, derived from the RLUSD/XRP AMM as the PRIMARY
     anchor, with USD.GH and USD.Bitstamp as sanity checks. Returns:
@@ -230,50 +596,49 @@ def xrp_usd() -> Optional[float]:
     if _cache_has_fresh(("xrp_usd",)):
         return _cache_get(("xrp_usd",))
 
-    # For each anchor (XRP/STABLE), the AMM tells us how many XRP equal 1
-    # stablecoin. If 1 stable ≈ $1, then 1 stable ≈ that-many XRP, so:
-    #     XRP/USD = 1 / (XRP_per_stable)
-    debug = []
-    rlusd_rate = None
-    sanity = []
-    for cur, iss, label in _USD_ANCHORS:
-        xrp_per_stable = _xrp_per_unit_via_amm(cur, iss)
-        if not xrp_per_stable or xrp_per_stable <= 0:
-            continue
-        usd_per_xrp = 1.0 / xrp_per_stable
-        debug.append((label, usd_per_xrp))
-        if label == "RLUSD":
-            rlusd_rate = usd_per_xrp
-        else:
-            sanity.append((label, usd_per_xrp))
+    # HEALTH-FILTERED (2026-11-29). The old path built a `sanity` list of
+    # bare prices and called _rlusd_diverges_from_both, which had no notion
+    # of whether a source was worth listening to. Two dead pools
+    # (GateHub 10,035 XRP, Bitstamp 4,040 XRP) therefore outvoted a live one
+    # (RLUSD 1,910,791 XRP) and withheld every USD figure site-wide, while
+    # RLUSD and USDC agreed with each other to 0.02%.
+    #
+    # Now every source carries a health verdict in ITS OWN terms -- pools on
+    # reserve size and $1,000 price impact, books on depth and spread -- and
+    # price_health.evaluate() applies the rule. _rlusd_diverges_from_both is
+    # no longer on the live path.
+    decision = _evaluate_price_sources()
 
-    _cache_put(("xrp_usd_sources",), debug)
+    # Keep the legacy (label, price) shape for the chip surface, now drawn
+    # from the verdicts so the tooltip and the decision cannot disagree.
+    _cache_put(("xrp_usd_sources",),
+               [(s.name, s.price) for s in
+                [decision.primary] + list(decision.crosschecks)
+                if s.price is not None])
+    _cache_put(("xrp_usd_decision",), decision)
 
-    if rlusd_rate is None:
-        # RLUSD primary unavailable — fail-closed even if sanity checks
-        # resolved. Charlie ruling: RLUSD is the source of truth; the
-        # sanity checks are for divergence detection, not fallback.
-        _cache_put(("xrp_usd",), None)
-        _cache_put(("xrp_usd_fetched_at",), None)
-        _cache_put(("xrp_usd_check_failed",), False)
-        return None
-
-    if _rlusd_diverges_from_both(rlusd_rate, sanity):
-        # RLUSD disagrees with EVERY sanity check by >threshold — refuse
-        # to serve. The chip renders "price check failed"; the tooltip
-        # shows all three values so the reader can see what disagreed.
+    if not decision.serving:
+        # FAIL CLOSED, and clear the value so no stale figure stays
+        # readable. The 2026-11-29 incident left $0.9487 in the header for
+        # hours while the live mid was $0.9263, because the previous value
+        # was never cleared -- a stale number shown as current.
         _cache_put(("xrp_usd",), None)
         _cache_put(("xrp_usd_fetched_at",), int(time.time()))
         _cache_put(("xrp_usd_check_failed",), True)
         return None
 
-    _cache_put(("xrp_usd",), rlusd_rate)
+    _cache_put(("xrp_usd",), decision.price)
     # Stamp the wall-clock time of the successful sample fetch so the
     # header chip can show "as of HH:MM UTC" — a frozen anchor pool set
     # would otherwise be invisible to the reader.
     _cache_put(("xrp_usd_fetched_at",), int(time.time()))
     _cache_put(("xrp_usd_check_failed",), False)
-    return rlusd_rate
+    # decision.price, not the old rlusd_rate local -- that variable was
+    # defined by the sanity-list loop this edit removed, and leaving the
+    # stale `return rlusd_rate` behind raised NameError at the end of the
+    # serve path. The verdict block ran fine, so only a real call through
+    # xrp_usd() surfaced it.
+    return decision.price
 
 
 def xrp_usd_check_failed() -> bool:
