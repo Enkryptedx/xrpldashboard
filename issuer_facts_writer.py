@@ -578,6 +578,16 @@ def brake_check(added: int, changed: int, removed: int, existing_rows: int,
     }
 
 
+def should_apply(dry_run: bool, brake_tripped: bool) -> bool:
+    """Single source of truth for "may this run write?".
+
+    Extracted so "nothing is written whenever the brake trips" is a test
+    rather than an eyeball over an if/elif pair sitting in front of a
+    whole-table upsert.
+    """
+    return (not dry_run) and (not brake_tripped)
+
+
 def apply_plan(cur, plan: dict) -> int:
     """COPY into a temp table, then ONE INSERT ... ON CONFLICT DO UPDATE.
 
@@ -831,20 +841,7 @@ def run(dry_run: bool = True, limit: int | None = None,
         "brake_limits": brake["limits"],
         "brake_override_used": brake["override_used"],
     }
-    if not dry_run and brake["tripped"]:
-        # KEEP THE EXISTING DATA. No backup roll either: rolling the backup
-        # here would overwrite the one good copy with... the same good copy,
-        # which is harmless, but it also burns the slot that would hold the
-        # pre-incident state if a second bad run followed. Nothing is touched.
-        #
-        # The start stamp is still written so the row does not read as
-        # "never ran", and main() turns this into an ok=False row carrying
-        # findings_count > 0 -- which l1_pager escalates on the FIRST
-        # occurrence, independently of the 3-consecutive-failure rule.
-        db.write_walker_health_start(
-            WALKER_NAME, cadence_seconds=WALKER_CADENCE_SECONDS)
-        result["applied"] = 0
-    elif not dry_run:
+    if should_apply(dry_run, brake["tripped"]):
         # start/end pair, not a single write: the start stamp is what lets a
         # reader tell "crashed silently" from "still running" on a job whose
         # run takes tens of minutes. token_facts_writer's first production
@@ -856,6 +853,21 @@ def run(dry_run: bool = True, limit: int | None = None,
                 result["backup_rows"] = TFW.roll_backup(cur, "issuer_facts")
                 result["applied"] = apply_plan(cur, plan)
             conn.commit()
+    elif not dry_run:
+        # BRAKE TRIPPED on a real apply run. KEEP THE EXISTING DATA.
+        #
+        # No apply_plan, and deliberately NO backup roll either: rolling it
+        # here would overwrite the one good copy with the same good copy --
+        # harmless in itself, but it burns the slot that would hold the
+        # pre-incident state if a second bad run followed. Nothing is touched.
+        #
+        # The start stamp is still written so the row does not read as
+        # "never ran", and main() turns this into an ok=False row carrying
+        # findings_count > 0 -- which l1_pager escalates on the FIRST
+        # occurrence, independently of the 3-consecutive-failure rule.
+        db.write_walker_health_start(
+            WALKER_NAME, cadence_seconds=WALKER_CADENCE_SECONDS)
+        result["applied"] = 0
     result["runtime_s"] = round(time.perf_counter() - t0, 1)
     return result
 
