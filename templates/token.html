@@ -314,7 +314,16 @@
           · {{ _('currency hex') }} <span class="iss" style="word-break: break-all;">{{ data.currency_raw }}</span>
         {% endif %}
       </div>
-      {% if data.tier and data.tier != 'unknown' %}
+      {# LP TOKENS CARRY NO VERIFICATION VERDICT (Charlie, 2026-12-02).
+         shared_tier_verifier returns "self-described" for this XRP/RLUSD LP
+         token, whose tooltip reads "publishes an XRPL TOML but not in the
+         canonical shape" -- the pool account publishes no TOML at all, so
+         the verdict is not merely harsh, it is false. Gated here rather
+         than in shared_tier_verifier because that feeds /tokens and the
+         registry too; narrowing the data source is a separate change. The
+         neutral LP clarifier above already states what the token is. #}
+      {% if data.tier and data.tier != 'unknown'
+            and data.category != 'lp_token' %}
       <div class="tier-line">
         <span class="v5-tier v5-tier--{{ data.tier }}"
               title="{% if data.tier == 'verified' %}{{ _('Verified = the issuer proved control of its domain via two-way toml match. Not an endorsement.') }}{% elif data.tier == 'self-described' %}{{ _('Self-described = publishes an XRPL TOML but not in the canonical shape — treated as self-report, never verification.') }}{% elif data.tier == 'labeled' %}{{ _('Labeled = we labeled it, citing a source; the issuer hasn&apos;t proven control.') }}{% elif data.tier == 'bare' %}{{ _('Bare = no TOML we could verify — either domain-only or fully anonymous.') }}{% endif %}">

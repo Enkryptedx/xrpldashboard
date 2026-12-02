@@ -169,6 +169,14 @@
     .issuance-badge-unverified { color: var(--text-3);
                                  border: 1px solid var(--border-strong);
                                  background: transparent; }
+    /* LP tokens are not issuer-verifiable, so their badge must not borrow
+       the warning palette. Cyan matches the `lp` family colour /tokens
+       already uses for this category, and it is the only badge here that
+       states a FACT rather than a verification verdict. */
+    .issuance-badge-lp { color: #67e8f9;
+                         border: 1px solid rgba(34,211,238,0.40);
+                         background: rgba(34,211,238,0.08);
+                         text-transform: none; letter-spacing: 0.02em; }
     .issuance-category { font-size: var(--fs-2xs); color: var(--text-3);
                          text-transform: lowercase; }
     .issuance-more { margin-top: 0.7em; font-size: var(--fs-xs);
@@ -1797,7 +1805,12 @@
           <span class="meta">{{ data.amm_pair or _('AMM pool') }} · {{ _('pulled from XRP Ledger') }}</span>
         </div>
         <div style="color: var(--muted); font-size: var(--fs-sm); padding: 0.6em 0;">
-          {{ _('This account') }} <em>{{ _('is') }}</em> {{ _('the AMM pool — its XRP balance and top token holding above are the pool reserves. Detailed pool stats (volume, fee history, LP count) are coming in a dedicated pool view post-launch.') }}
+          {# The trailing "Detailed pool stats (volume, fee history, LP
+             count) are coming in a dedicated pool view post-launch."
+             sentence was removed 2026-12-02: the pool view shipped, so the
+             promise had outlived itself. Split from the original single
+             msgid; no replacement copy was written. #}
+          {{ _('This account') }} <em>{{ _('is') }}</em> {{ _('the AMM pool — its XRP balance and top token holding above are the pool reserves.') }}
         </div>
       </div>
       {% elif data.is_vault %}
@@ -1911,7 +1924,17 @@
                  here -- that is the matcher's field. #}
               <span class="issuance-symbol">{{ tok.display_labelled or tok.currency_display }}</span>
               <span class="issuance-meta">
-                {% if tok.verification_tier == 1 %}
+                {# LP TOKENS ARE NEVER JUDGED ON TOML (Charlie, 2026-12-02).
+                   An AMM LP token is minted by the pool account, which has
+                   no domain and cannot publish an xrp-ledger.toml -- so the
+                   old yellow FLAGGED badge read "identity attestation
+                   pending" for an attestation that can never arrive. All
+                   240 LP tokens were caught by it. tier 0 comes from
+                   wallet_data.TIER_LP via token_label.is_lp_token. #}
+                {% if tok.verification_tier == 0 %}
+                  <span class="issuance-badge issuance-badge-lp"
+                        title="{% if tok.lp_pair_label %}{{ _('Represents a share of the %(pair)s AMM pool. Issued by the pool itself, so there is no issuer identity to attest.', pair=tok.lp_pair_label) }}{% else %}{{ _('Represents a share of an AMM pool. Issued by the pool itself, so there is no issuer identity to attest.') }}{% endif %}">{{ _('LP token · pool share') }}</span>
+                {% elif tok.verification_tier == 1 %}
                   <span class="issuance-badge issuance-badge-verified"
                         title="{{ _('Identity attested via TOML') }}">✓ {{ _('verified') }}</span>
                 {% elif tok.verification_tier == 2 %}

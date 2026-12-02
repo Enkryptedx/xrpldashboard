@@ -508,9 +508,18 @@ def fetch_token_data(currency, issuer):
     # string ("LP: XRP/RLUSD" -> "XRP/RLUSD") so the template can render a
     # one-line explanation. Reuses the already-resolved pair label rather than
     # re-deriving from asset_pair so naming stays consistent with the title.
+    # DERIVED, not just scraped off the display string (Charlie, 2026-12-02).
+    # The "LP: " prefix is not guaranteed, and when it was absent this stayed
+    # None -- which silently gated OFF the good clarifier copy already sitting
+    # in token.html ("AMM LP token - represents a share of the %(pair)s
+    # pool"). The fallback reads asset_pair, present on all 240 LP entries,
+    # so the clarifier now actually renders.
     pool_pair_label = None
-    if category == "lp_token" and isinstance(display, str) and display.startswith("LP: "):
-        pool_pair_label = display[4:]
+    if token_label.is_lp_token(category):
+        if isinstance(display, str) and display.startswith("LP: "):
+            pool_pair_label = display[4:].strip() or None
+        if not pool_pair_label:
+            pool_pair_label = token_label.lp_pair_label(meta)
 
     # 2. Trade history. Prefer Postgres (Render reads here — volumes.db
     # is gitignored, so the SQLite path returns all-zero in prod and the
