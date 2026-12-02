@@ -36,6 +36,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12.7"
+      # Node is for the /pools backoff assertions, which run under node with a
+      # fake clock and fake fetch. DECLARED rather than assumed: ubuntu-24.04
+      # ships a node, but tests/test_pools_feed_backoff.py skips when `node` is
+      # absent -- so relying on the runner image would mean 16 assertions could
+      # silently stop running after an image change and protect nothing.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Install pinned dependencies + test tooling
         run: pip install -r requirements-dev.txt
       - name: Trust-critical render tests (no DB)
@@ -1652,6 +1660,17 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_chip_always_fresh.py -q
+
+      # /pools live-feed recovery. The feed took 30,777 rate-limit 429s in
+      # three days while the page swallowed every one of them and kept polling
+      # at 3s, status pill still reading LIVE. These assert the backoff ladder,
+      # Retry-After handling, the reset on success, and the paused microcopy --
+      # under node, with a fake clock, so the 60s ceiling is checked without
+      # sleeping through it.
+      - name: pools live-feed backoff and rate limit (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_pools_feed_backoff.py -q
 
       # Fail-closed paths, and the no-dollar-figures rule.
       #
