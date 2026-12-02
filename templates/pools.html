@@ -294,6 +294,17 @@
       color: rgba(34,211,238,0.55); letter-spacing: 0.12em;
       pointer-events: none; z-index: 6;
     }
+    /* Quiet by design: amber so it reads as a state, not an error, and it
+       sits directly above the status pill so "LIVE" and "paused" are seen
+       together rather than in different corners. Hidden via [hidden] until
+       the poller actually backs off. */
+    .constellation .feed-paused {
+      position: absolute; bottom: 26px; right: 14px;
+      font-family: var(--mono); font-size: 0.58rem;
+      color: rgba(245,158,11,0.78); letter-spacing: 0.08em;
+      pointer-events: none; z-index: 6; white-space: nowrap;
+    }
+    .constellation .feed-paused[hidden] { display: none; }
     .constellation .header-tag {
       position: absolute; top: 10px; left: 14px;
       font-family: var(--mono); font-size: 0.62rem;
@@ -596,6 +607,11 @@
       <button type="button" class="mt-btn" data-mode="sim"  aria-pressed="false">{{ _('SIM') }}</button>
     </div>
     <span class="compass" id="constellation-status">10 {{ _('POOLS · STANDBY') }}</span>
+    {#- Data-labelling microcopy: states that the feed is NOT updating, so the
+        page stops implying "LIVE" while it is actually being throttled.
+        Hidden until the poller backs off; cleared on the first success. -#}
+    <span class="feed-paused" id="feed-paused" role="status" aria-live="polite"
+          hidden>{{ _('Live feed paused — retrying') }}</span>
     <span class="legend">
       <span class="lg"><span class="dot in"></span>{{ _('DEPOSIT') }}</span>
       <span class="lg"><span class="dot out"></span>{{ _('WITHDRAW') }}</span>
@@ -756,6 +772,7 @@
   </div>
 
 </div>
+<script src="{{ url_for('static', filename='js/pools_feed_backoff.js') }}"></script>
 <script>
   // Live constellation comets — polls /api/pools/recent_events and fires a
   // comet at the matching star: cyan inbound for deposit, amber outbound for
@@ -938,12 +955,56 @@
     })();
 
     var polling = false;
+
+    // ── live-feed recovery ────────────────────────────────────────
+    //
+    // This used to be `setInterval(poll, POLL_MS)` with
+    //   .then(function (r) { return r.ok ? r.json() : null; })
+    // so a 429 produced null, the handler no-opped, and the page kept asking
+    // every 3s forever while the status pill still read LIVE. 30,777 429s in
+    // three days, and a visitor could not tell the feed had stopped.
+    //
+    // Now: setTimeout chaining so the delay can vary, a backoff ladder from
+    // static/js/pools_feed_backoff.js, and a visible paused note.
+    var feed = PoolsFeedBackoff.create();
+    var pausedEl = document.getElementById('feed-paused');
+    var pollTimer = null;
+
+    function showPaused(on) {
+      if (!pausedEl) return;
+      if (on) pausedEl.removeAttribute('hidden');
+      else pausedEl.setAttribute('hidden', '');
+    }
+
+    // Single scheduling point. POLL_MS is the floor, so no code path here can
+    // poll faster than 3s even if a server sends Retry-After: 0.
+    function scheduleNext(ms) {
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = setTimeout(poll, Math.max(POLL_MS, ms || POLL_MS));
+    }
+
     function poll() {
-      if (mode !== 'live') return;
-      if (polling || document.hidden) return;
+      // Hidden tabs and non-live mode still RESCHEDULE -- with setInterval the
+      // next tick came for free, but a timeout chain that returns without
+      // rescheduling would stop the feed permanently.
+      if (mode !== 'live') { scheduleNext(POLL_MS); return; }
+      if (polling || document.hidden) { scheduleNext(POLL_MS); return; }
       polling = true;
       fetch('/api/pools/recent_events?seconds=' + POLL_WINDOW_S, { cache: 'no-store' })
-        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (r) {
+          if (r.ok) {
+            feed.onSuccess();       // first success -> straight back to 3s
+            showPaused(false);
+            return r.json();
+          }
+          // 429 / 5xx escalate the ladder; 4xx keeps the normal cadence so a
+          // real bug stays visible instead of being smoothed into a trickle.
+          var ra = null;
+          try { ra = r.headers && r.headers.get('Retry-After'); } catch (e) { ra = null; }
+          feed.onFailure(r.status, ra);
+          showPaused(feed.isPaused());
+          return null;
+        })
         .then(function (data) {
           if (!data || mode !== 'live') return;
           var events = data.events || [];
@@ -972,8 +1033,16 @@
             arr.forEach(function (id) { seenIds.add(id); });
           }
         })
-        .catch(function () { /* silent retry next tick */ })
-        .then(function () { polling = false; });
+        .catch(function () {
+          // Network-level failure (offline, DNS, abort). Treat as retryable so
+          // a dropped connection backs off instead of spinning at 3s.
+          feed.onFailure(503, null);
+          showPaused(feed.isPaused());
+        })
+        .then(function () {
+          polling = false;
+          scheduleNext(feed.delay());
+        });
     }
 
     // Simulated mode — neutral-scale comets only (no fake magnitudes injected).
@@ -1034,7 +1103,7 @@
     });
 
     applyMode();
-    setInterval(poll, POLL_MS);
+    scheduleNext(POLL_MS);
 
     // Exposed for the WebSocket IIFE below — WS path has no magnitude yet,
     // so it renders at neutral 1.0 scale until client-side meta extraction
