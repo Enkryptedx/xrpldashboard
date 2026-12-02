@@ -1330,6 +1330,14 @@
              data-xrp-reserve="{{ data.pool_flow.xrp_reserve }}"
              data-token-reserve="{{ data.pool_flow.token_reserve }}"
              data-token-label="{{ data.pool_flow.token_label }}"
+             {# Pool-agnostic reserves in the pool's own Asset/Asset2 order.
+                On an XRP pool reserve-a IS the XRP side, so the canvas's
+                existing XRP maths below is unchanged for those. #}
+             data-has-xrp-side="{{ '1' if data.pool_flow.has_xrp_side else '0' }}"
+             data-reserve-a="{{ data.pool_flow.reserve_a }}"
+             data-reserve-b="{{ data.pool_flow.reserve_b }}"
+             data-label-a="{{ data.pool_flow.label_a }}"
+             data-label-b="{{ data.pool_flow.label_b }}"
              data-current-price="{{ data.pool_flow.current_price }}"
              data-swap-count="{{ data.pool_flow.swap_count }}"
              data-address-short="{{ data.address_short }}"
@@ -1363,12 +1371,23 @@
           </div>
           <script type="application/json" class="pool-swaps-data">{{ data.pool_flow.swaps | tojson }}</script>
           <div class="pool-flow-strip">
+            {% if data.pool_flow.has_xrp_side %}
             <span class="pf-arrow pf-in">↑ {{ "{:,.0f}".format(data.pool_flow.xrp_in) }} XRP {{ _('in') }}</span>
             <span class="pf-arrow pf-out">↓ {{ "{:,.0f}".format(data.pool_flow.xrp_out) }} XRP {{ _('out') }}</span>
             {% set net = data.pool_flow.xrp_in - data.pool_flow.xrp_out %}
             <span class="pf-net {% if net >= 0 %}pf-net-in{% else %}pf-net-out{% endif %}">
               {{ _('net') }} {% if net >= 0 %}+{% endif %}{{ "{:,.0f}".format(net) }} XRP
             </span>
+            {% else %}
+            {# TOKEN/TOKEN: SWAP COUNT ONLY (Charlie's decision, 2026-12-02).
+               _compute_pool_flow measures the account's XRP balance delta per
+               swap, which is ALWAYS ZERO here -- which is why the strip read
+               "0 XRP in / 0 XRP out" rather than something wrong-but-nonzero.
+               Per-asset flow from trustline deltas is a later item; until
+               then this says what is actually being counted instead of
+               inventing an XRP figure. #}
+            <span class="pf-arrow">{{ "{:,}".format(data.pool_flow.swap_count) }} {{ _('swaps') }} · {{ _('no XRP side to measure in/out') }}</span>
+            {% endif %}
           </div>
           <div class="pool-foot-note">
             {{ _('Pool reserves and price computed from XRPL') }} <code>account_info</code> +
@@ -1684,9 +1703,28 @@
           </div>
         {% else %}
           <div class="cp-stats">
-            <div class="cp-stat"><span class="k">{{ _('Spot price') }}</span><span class="v">1 XRP = {{ "%.4f"|format(data.pool_flow.current_price) }} {{ data.pool_flow.token_label }}</span></div>
+            {# SPOT PRICE / RESERVES, pool-agnostic (Charlie, 2026-12-02).
+               ~7,887 pools are token/token and have no XRP side, where this
+               read "1 XRP = 0.0000 <token>" and "XRP reserve 0 XRP" -- both
+               false. label_a/label_b come from the pool's own Asset/Asset2
+               order, so an XRP pool still renders "1 XRP = ..." exactly as
+               before, with label_a == "XRP". #}
+            <div class="cp-stat"><span class="k">{{ _('Spot price') }}</span><span class="v">{% if data.pool_flow.current_price is none %}{{ _('unavailable — no') }} {{ data.pool_flow.label_a }} {{ _('reserve') }}{% else %}1 {{ data.pool_flow.label_a }} = {{ "%.4f"|format(data.pool_flow.current_price) }} {{ data.pool_flow.label_b }}{% endif %}</span></div>
+            {% if data.pool_flow.has_xrp_side %}
             <div class="cp-stat"><span class="k">{{ _('XRP reserve') }}</span><span class="v">{{ "{:,.0f}".format(data.pool_flow.xrp_reserve) }} XRP</span></div>
+            {% else %}
+            {# Both sides, each in its own unit. Two stats rather than one
+               so neither reserve is implied by the other. #}
+            <div class="cp-stat"><span class="k">{{ _('Reserve') }} 1</span><span class="v">{{ "{:,.4f}".format(data.pool_flow.reserve_a) }} {{ data.pool_flow.label_a }}</span></div>
+            <div class="cp-stat"><span class="k">{{ _('Reserve') }} 2</span><span class="v">{{ "{:,.4f}".format(data.pool_flow.reserve_b) }} {{ data.pool_flow.label_b }}</span></div>
+            {% endif %}
+            {% if data.pool_flow.has_xrp_side %}
+            {# Suppressed on token/token (Charlie, 2026-12-02): it duplicates
+               "Reserve 2" above and, formatted {:,.0f}, truncated 9.4569 to
+               a bare "9" -- two stats for one side, one of them rounded to
+               something that looks like a different number. #}
             <div class="cp-stat"><span class="k">{{ data.pool_flow.token_label }} {{ _('reserve') }}</span><span class="v">{{ "{:,.0f}".format(data.pool_flow.token_reserve) }}</span></div>
+            {% endif %}
             <div class="cp-stat"><span class="k">{{ _('Recent swaps') }}</span><span class="v">{{ data.pool_flow.swap_count }}</span></div>
           </div>
         {% endif %}
@@ -1844,7 +1882,14 @@
              sentence was removed 2026-12-02: the pool view shipped, so the
              promise had outlived itself. Split from the original single
              msgid; no replacement copy was written. #}
+          {% if data.pool_flow and not data.pool_flow.has_xrp_side %}
+          {# Names the pool's ACTUAL assets and makes no XRP-balance claim.
+             On a token/token pool the XRP balance is the account reserve,
+             not a pool reserve, so the old sentence was simply untrue. #}
+          {{ _('This account') }} <em>{{ _('is') }}</em> {{ _('the AMM pool — its') }} {{ data.pool_flow.label_a }} {{ _('and') }} {{ data.pool_flow.label_b }} {{ _('balances above are the pool reserves. It holds no XRP side.') }}
+          {% else %}
           {{ _('This account') }} <em>{{ _('is') }}</em> {{ _('the AMM pool — its XRP balance and top token holding above are the pool reserves.') }}
+          {% endif %}
         </div>
       </div>
       {% elif data.is_vault %}
@@ -1922,7 +1967,11 @@
           </div>
         {% else %}
           <div style="color: var(--muted); font-size: var(--fs-sm); padding: 0.6em 0;">
-            {{ _('This wallet holds no AMM liquidity positions. Pools you join will appear here with your share of each pool\'s XRP reserve and projected fee earnings.') }}
+            {# "each pool's reserves" -- not "XRP reserve" (Charlie,
+               2026-12-02): ~7,887 pools are token/token and have no XRP
+               side, so the old copy promised a figure that cannot exist for
+               those positions. #}
+            {{ _('This wallet holds no AMM liquidity positions. Pools you join will appear here with your share of each pool\'s reserves and projected fee earnings.') }}
           </div>
         {% endif %}
       </div>
@@ -3135,6 +3184,17 @@
       var xrpIn  = parseFloat(widget.dataset.xrpIn)  || 0;
       var xrpOut = parseFloat(widget.dataset.xrpOut) || 0;
       var xrpReserve   = parseFloat(widget.dataset.xrpReserve)   || 0;
+      var hasXrpSide   = widget.dataset.hasXrpSide !== '0';
+      var reserveA     = parseFloat(widget.dataset.reserveA)     || 0;
+      var reserveB     = parseFloat(widget.dataset.reserveB)     || 0;
+      var labelA       = widget.dataset.labelA || 'A';
+      var labelB       = widget.dataset.labelB || 'B';
+      // The stat strip shows the full tier-qualified label (e.g.
+      // "USD.Bitstamp · informal source"); the canvas has room for the
+      // ticker only, so strip the qualifier after the separator.
+      function shortLabel(s) {
+        return String(s || '').split(' \u00b7 ')[0].trim() || '?';
+      }
       var tokenReserve = parseFloat(widget.dataset.tokenReserve) || 0;
       var tokenLabel   = widget.dataset.tokenLabel   || '?';
       var pair         = widget.dataset.pair         || ('XRP/' + tokenLabel);
@@ -3413,6 +3473,17 @@
         // AMM is constant-product 50/50 by value, so TVL in XRP terms
         // is 2 × xrpReserve (the paired side equals XRP side by value).
         var poolXrp = xrpReserve * 2;
+        // TOKEN/TOKEN POOLS HAVE NO XRP SIDE (Charlie, 2026-12-02). poolXrp
+        // above is xrpReserve * 2 -- "the paired side equals the XRP side by
+        // value" -- which on a token/token pool is 0 * 2 = 0, so the centre
+        // read "0 XRP in pool". Short labels here because the stat strip
+        // carries the full tier-qualified name and the canvas centre has
+        // room for roughly a dozen characters per side.
+        var centreText = fmtCompact(poolXrp) + ' XRP in pool';
+        if (!hasXrpSide) {
+          centreText = fmtCompact(reserveA) + ' ' + shortLabel(labelA)
+                     + '  \u00b7  ' + fmtCompact(reserveB) + ' ' + shortLabel(labelB);
+        }
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         // TITLE SCALES WITH THE BOX (Charlie, 2026-12-01). Was a hardcoded
@@ -3435,7 +3506,10 @@
         ctx.fillText(pair, cx, cy - 12);
         ctx.font = '600 ' + titleSub + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
         ctx.fillStyle = 'rgba(255,255,255,0.95)';
-        ctx.fillText(fmtCompact(poolXrp) + ' XRP in pool',
+        // Exposed so a test can sweep EVERY drawn string for stray 'XRP' on
+        // the token/token path -- canvas text is invisible to DOM greps.
+        try { widget.__centreText = centreText; } catch (e) {}
+        ctx.fillText(centreText,
                      cx, cy + 14);
 
         // ---- Corner HUD readouts ----
@@ -3497,9 +3571,18 @@
         ctx.fillStyle = 'rgba(34,211,238,1.0)';
         ctx.fillText('▸ RESERVES', pad, H - pad - bottomOff);
 
+        // Split bar. On a token/token pool the two reserves are already in
+        // comparable units via the pool's own spot price, so A-vs-B by value
+        // replaces XRP-vs-token. A zero A side falls back to 0.5 rather than
+        // dividing by zero, same as the XRP path always did.
         var tokUsd = price > 0 ? tokenReserve * price : tokenReserve;
         var totalRes = xrpReserve + tokUsd;
         var xrpFrac = totalRes > 0 ? xrpReserve / totalRes : 0.5;
+        if (!hasXrpSide) {
+          var bInA = price > 0 ? reserveB / price : reserveB;
+          var totAB = reserveA + bInA;
+          xrpFrac = totAB > 0 ? reserveA / totAB : 0.5;
+        }
         var barX = pad, barY = H - pad - bottomBar;
         ctx.shadowBlur = 0;
         ctx.fillStyle = 'rgba(255,255,255,0.10)';
@@ -3510,29 +3593,69 @@
         ctx.fillRect(barX + barW * xrpFrac, barY, barW * (1 - xrpFrac), barH);
         if (isFs) ctx.shadowBlur = 10;
 
-        ctx.textBaseline = 'top';
-        ctx.font = subWeight + ' ' + subS + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
-        ctx.fillStyle = 'rgba(255,255,255,0.95)';
-        ctx.fillText(fmtCompact(xrpReserve) + ' XRP  ·  '
-                     + fmtCompact(tokenReserve) + ' ' + tokenLabel,
-                     barX, barY + barH + 4);
+        // ── bottom row: RESERVES value (left) and NET value (right) ─────
+        //
+        // THEY USED TO SHARE ONE BASELINE and were drawn blind of each
+        // other -- left-aligned at barX, right-aligned at W - pad, both at
+        // barY + barH + 4. At 390px the two strings are wider than the
+        // canvas together, so they overlapped and rendered as "9 0RMBSD".
+        // Both are now MEASURED first and the NET value drops to its own
+        // line whenever they would collide, at any width.
+        var resText = hasXrpSide
+              ? (fmtCompact(xrpReserve) + ' XRP  ·  '
+                 + fmtCompact(tokenReserve) + ' ' + tokenLabel)
+              : (fmtCompact(reserveA) + ' ' + shortLabel(labelA)
+                 + '  ·  ' + fmtCompact(reserveB) + ' ' + shortLabel(labelB));
 
-        // BR: net + swaps
+        // NO XRP ON THE TOKEN/TOKEN PATH. netStr always appended ' XRP', so
+        // a token/token pool read "+0 XRP · 0 swaps" -- a net of an asset
+        // the pool does not hold. There it is the swap count alone.
+        var swapsText = swapCount + ' swap' + (swapCount === 1 ? '' : 's');
+        var netText = hasXrpSide
+              ? ((net >= 0 ? '+' : '') + fmtCompact(net) + ' XRP  ·  ' + swapsText)
+              : swapsText;
+
+        var resFont = subWeight + ' ' + subS + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+        var netFont = subWeight + ' ' + sub + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+        ctx.font = resFont;
+        var resW = ctx.measureText(resText).width;
+        ctx.font = netFont;
+        var netW = ctx.measureText(netText).width;
+        var rowY = barY + barH + 4;
+        var lineH = Math.max(subS, sub) + 3;
+        var stacked = (resW + netW + 14) > (W - pad * 2);
+        var netY = stacked ? rowY + lineH : rowY;
+
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'left';
+        ctx.font = resFont;
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        ctx.fillText(resText, barX, rowY);
+
+        // BR label
         ctx.textAlign = 'right';
         ctx.textBaseline = 'bottom';
         ctx.font = lblWeight + ' ' + lbl + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
         ctx.fillStyle = 'rgba(34,211,238,1.0)';
         ctx.fillText('NET ◂', W - pad, H - pad - bottomOff);
 
-        var netStr = (net >= 0 ? '+' : '') + fmtCompact(net) + ' XRP';
         ctx.textBaseline = 'top';
-        ctx.font = subWeight + ' ' + sub + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
-        ctx.fillStyle = net >= 0
-                     ? 'rgba(34,211,238,1.0)'
-                     : 'rgba(245,158,11,1.0)';
-        ctx.fillText(netStr + '  ·  ' + swapCount + ' swap'
-                     + (swapCount === 1 ? '' : 's'),
-                     W - pad, barY + barH + 4);
+        ctx.font = netFont;
+        ctx.fillStyle = (hasXrpSide && net < 0)
+                     ? 'rgba(245,158,11,1.0)'
+                     : 'rgba(34,211,238,1.0)';
+        ctx.fillText(netText, W - pad, netY);
+
+        // Exposed in CSS px (sizeCanvas sets W/H to the CSS box and applies
+        // setTransform(dpr), so measureText is CSS px too) purely so a test
+        // can assert the two boxes never intersect at any width.
+        try {
+          widget.__bottomBoxes = {
+            stacked: stacked,
+            res: {x: barX, y: rowY, w: resW, h: lineH, text: resText},
+            net: {x: (W - pad - netW), y: netY, w: netW, h: lineH, text: netText}
+          };
+        } catch (e) { /* measurement hook only */ }
 
         ctx.restore();
 

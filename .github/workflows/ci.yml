@@ -1732,6 +1732,17 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_wallet_issuer_kind_badges.py -q
 
+      # ~7,887 pools are token/token and have no XRP side. The page used to
+      # claim "Spot price 1 XRP = 0.0000", "XRP reserve 0 XRP" and that the
+      # XRP balance WAS the pool reserve -- all false. Asserts XRP pools are
+      # unchanged, token/token shows no XRP in the pool card, a drained side
+      # says "unavailable", and asset order follows the pool's own
+      # Asset/Asset2 rather than balance size.
+      - name: token/token pools invent no XRP side (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_pool_token_pairs.py -q
+
       # xrp_usd_history: the XRP/USD anchor finally gets recorded.
       # price_oracle.xrp_usd() was never persisted -- it lived in a ~60s
       # in-memory cache and nowhere else, so nothing could answer "what was

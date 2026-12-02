@@ -537,6 +537,46 @@ def _amm_pair_label_from_info(amm):
     return None
 
 
+def _amm_asset_spec(side):
+    """Normalise one AMM side to {is_xrp, currency, issuer}.
+
+    Handles BOTH shapes the two sources use:
+      * amm_info `amount`/`amount2` -- a drops STRING for XRP, or an
+        {currency, issuer, value} dict for an IOU
+      * the local index / AMM object `Asset`/`Asset2` -- {currency: "XRP"}
+        or {currency, issuer}, with no value
+
+    Returns None if the side cannot be read at all.
+    """
+    if isinstance(side, str):          # drops string => the XRP side
+        return {"is_xrp": True, "currency": "XRP", "issuer": None}
+    if isinstance(side, dict):
+        cur = side.get("currency")
+        if not cur:
+            return None
+        if cur == "XRP" and not side.get("issuer"):
+            return {"is_xrp": True, "currency": "XRP", "issuer": None}
+        return {"is_xrp": False, "currency": cur, "issuer": side.get("issuer")}
+    return None
+
+
+def _amm_ordered_assets(side_a, side_b):
+    """The pool's two assets IN THE POOL'S OWN ORDER, or None.
+
+    ORDER MATTERS AND IS NOT NEGOTIABLE (Charlie, 2026-12-02). The old code
+    took holdings_token[0] -- the LARGEST holding -- which on a token/token
+    pool silently discarded the other side and could render
+    USD.Bitstamp/RLUSD as RLUSD/USD.Bitstamp depending on which reserve
+    happened to be bigger that minute. Asset/Asset2 (or amount/amount2) is
+    the pool's own declared order and never moves.
+    """
+    a = _amm_asset_spec(side_a)
+    b = _amm_asset_spec(side_b)
+    if not a or not b:
+        return None
+    return [a, b]
+
+
 def _special_account_self_info(fetcher, account_data, address):
     """Detect whether `address` is a special pseudo-account using its
     AccountRoot's stored ledger fields. Per XRPL spec:
@@ -552,15 +592,21 @@ def _special_account_self_info(fetcher, account_data, address):
     is_amm = bool(account_data.get("AMMID"))
     is_vault = bool(account_data.get("VaultID"))
     amm_pair = None
+    amm_assets = None
     if is_amm:
         cached = _amm_by_account().get(address)
         if cached:
             amm_pair = _amm_pair_label(cached.get("Asset", {}), cached.get("Asset2", {}))
+            amm_assets = _amm_ordered_assets(
+                cached.get("Asset"), cached.get("Asset2"))
         else:
             resp = _safe_request(fetcher, AMMInfo(amm_account=address))
             if resp:
-                amm_pair = _amm_pair_label_from_info(resp.get("amm") or {})
-    return is_amm, is_vault, amm_pair
+                amm = resp.get("amm") or {}
+                amm_pair = _amm_pair_label_from_info(amm)
+                amm_assets = _amm_ordered_assets(
+                    amm.get("amount"), amm.get("amount2"))
+    return is_amm, is_vault, amm_pair, amm_assets
 
 
 def _compute_pool_flow(txs, amm_account):
@@ -2050,7 +2096,8 @@ def _fetch_wallet_data_impl(address, lookback_days, collector):
             "sourcing": main.sourcing,
         }
     account_data = info.get("account_data", {})
-    is_amm, is_vault, amm_pair = _special_account_self_info(main, account_data, address)
+    is_amm, is_vault, amm_pair, amm_assets = _special_account_self_info(
+        main, account_data, address)
     # Blackhole detection (Charlie ruling 2026-09-21 Mon PM): true
     # blackhole = master key disabled AND no RegularKey set. Common with
     # token issuers that want to guarantee no more issuance. The
@@ -2238,13 +2285,64 @@ def _fetch_wallet_data_impl(address, lookback_days, collector):
             span_s, swap_events,
             xrp_in_24h_drops, xrp_out_24h_drops, swap_count_24h,
         ) = _compute_pool_flow(txs, address)
-        # Token reserve = the largest non-LP holding (XRP-paired AMMs only
-        # hold their two assets, so this is the paired-token side).
-        token_holding = holdings_token[0] if holdings_token else None
-        token_reserve = abs(token_holding["balance"]) if token_holding else 0.0
-        token_label = token_holding["display"] if token_holding else "?"
-        # Implied price = token per 1 XRP (constant-product spot price).
-        current_price = (token_reserve / balance_xrp) if balance_xrp > 0 else 0.0
+        # ── which assets does this pool actually hold? ───────────────────
+        #
+        # ~7,887 pools are token/token and have NO XRP side at all. The old
+        # code assumed one side was always XRP: it took holdings_token[0]
+        # (the LARGEST holding) as "the paired token" and divided by
+        # balance_xrp. On a token/token pool balance_xrp is the account
+        # reserve, near zero, so a visitor saw "Spot price 1 XRP = 0.0000",
+        # "XRP reserve 0 XRP", and a claim that the XRP balance WAS the
+        # pool reserve. All three were false.
+        #
+        # has_xrp_side drives every downstream branch. XRP pools keep the
+        # exact fields and values they had before, so their rendering is
+        # untouched.
+        has_xrp_side = True
+        if amm_assets:
+            has_xrp_side = any(a["is_xrp"] for a in amm_assets)
+
+        def _reserve_for(spec):
+            """Trustline balance for one declared pool asset, by identity.
+
+            Matched on (currency, issuer) -- NOT by size. Order comes from
+            the pool's own Asset/Asset2, so USD.Bitstamp/RLUSD cannot flip
+            to RLUSD/USD.Bitstamp when the second reserve happens to be
+            larger.
+            """
+            for h in holdings_token:
+                if (h.get("currency_raw") == spec["currency"]
+                        and h.get("issuer") == spec["issuer"]):
+                    return abs(h["balance"]), h["display"]
+            # Declared by the pool but absent from account_lines: report 0
+            # against its real label rather than dropping the side, so a
+            # drained pool still shows both assets.
+            return 0.0, _short_currency(spec["currency"], spec["issuer"])
+
+        if has_xrp_side:
+            # UNCHANGED PATH. Token reserve = the largest non-LP holding
+            # (an XRP-paired AMM holds only its two assets, so this is the
+            # paired-token side).
+            token_holding = holdings_token[0] if holdings_token else None
+            token_reserve = abs(token_holding["balance"]) if token_holding else 0.0
+            token_label = token_holding["display"] if token_holding else "?"
+            # Implied price = token per 1 XRP (constant-product spot price).
+            current_price = (token_reserve / balance_xrp) if balance_xrp > 0 else 0.0
+            reserve_a = balance_xrp
+            reserve_b = token_reserve
+            label_a = "XRP"
+            label_b = token_label
+        else:
+            # TOKEN/TOKEN. Both reserves read from their own trustlines, in
+            # the pool's declared order.
+            reserve_a, label_a = _reserve_for(amm_assets[0])
+            reserve_b, label_b = _reserve_for(amm_assets[1])
+            token_reserve = reserve_b
+            token_label = label_b
+            # Spot price is "1 A = X B". Guarded: a drained A side would
+            # divide by zero, and a pool with no A reserve has no spot price
+            # to state -- None renders as "unavailable", not as 0.0000.
+            current_price = (reserve_b / reserve_a) if reserve_a > 0 else None
         last_swap_age_s = (
             int(time.time() - last_swap_unix) if last_swap_unix else None
         )
@@ -2269,6 +2367,15 @@ def _fetch_wallet_data_impl(address, lookback_days, collector):
             "token_reserve": token_reserve,
             "token_label": token_label,
             "swaps": swaps_xrp,
+            # Pool-agnostic view of the same two reserves, in the pool's own
+            # order. XRP pools get reserve_a = the XRP side, so existing
+            # XRP-named fields above stay identical and their rendering is
+            # byte-for-byte unchanged.
+            "has_xrp_side": has_xrp_side,
+            "reserve_a": reserve_a,
+            "reserve_b": reserve_b,
+            "label_a": label_a,
+            "label_b": label_b,
         }
 
     # Hoisted out of the dict literal below so the capability filter can
