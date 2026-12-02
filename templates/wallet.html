@@ -142,6 +142,15 @@
                      gap: 0.4em; }
     .issuance-item { margin: 0; }
     .issuance-link { display: flex; align-items: center;
+                     /* THE ROW WRAPS (Charlie, 2026-12-02). When the name and
+                        the badge cannot sit side by side, the badge drops
+                        onto its own line UNDER the name. Previously the row
+                        was nowrap-by-default, so something had to give --
+                        and in 6f4221e the thing that gave was the name,
+                        collapsing to a two-character vertical column
+                        ("LP / : / US / D. / Bi"). Wrapping means neither
+                        element has to be squeezed. */
+                     flex-wrap: wrap;
                      justify-content: space-between; gap: 0.6em;
                      padding: 0.55em 0.75em; border-radius: 8px;
                      background: rgba(255,255,255,0.025);
@@ -153,12 +162,21 @@
     .issuance-symbol { font-family: var(--mono); font-weight: 700;
                        font-size: var(--fs-sm); letter-spacing: -0.01em;
                        color: var(--text);
-                       /* min-width:0 so this YIELDS space instead of pinning
-                          its intrinsic width. A flex item defaults to
-                          min-width:auto, so "LP: USD.Bitstamp/RLUSD · pool
-                          data" refused to shrink and squeezed .issuance-meta
-                          until the badge wrapped word-by-word. */
-                       min-width: 0; overflow-wrap: anywhere; }
+                       /* NEVER SQUEEZED. 6f4221e had `min-width: 0;
+                          overflow-wrap: anywhere` here, which was a
+                          self-inflicted regression: it let the name break
+                          mid-word and collapse into a ~2ch vertical column
+                          on both pool pages at 1280px. I had measured the
+                          badge and not the name.
+
+                          min-width floors the name at a readable width;
+                          flex-grow lets it take the slack. overflow-wrap and
+                          word-break stay at their defaults ON PURPOSE, so it
+                          breaks only at word boundaries -- the spaces around
+                          " · " and after "LP:" -- and never inside
+                          "USD.Bitstamp/RLUSD". */
+                       flex: 1 1 auto; min-width: 120px;
+                       overflow-wrap: normal; word-break: normal; }
     .issuance-meta { display: inline-flex; align-items: center;
                      gap: 0.35em; flex-wrap: wrap;
                      justify-content: flex-end;
