@@ -156,8 +156,19 @@ test('isPaused drives the note: false -> true -> false', () => {
 });
 
 test('the exact microcopy is pinned in the module', () => {
-  assert.strictEqual(B.PAUSED_LABEL, 'Live feed paused \u2014 retrying');
+  assert.strictEqual(B.PAUSED_LABEL, 'Event catch-up paused \u2014 retrying');
   assert.ok(B.PAUSED_LABEL.includes('\u2014'), 'em dash, not a hyphen');
+});
+
+test('the note does NOT claim the whole live feed is paused', () => {
+  // Comets have two sources: the WebSocket relay (pools.html:1118,
+  // worker-independent) and this recent_events poll (:1021). The relay keeps
+  // firing while the poll is throttled, so the green pill's "connected -
+  // listening for AMM events" is TRUE at the same moment. A note reading
+  // "Live feed paused" contradicted a pill that was being honest.
+  assert.ok(!/live feed/i.test(B.PAUSED_LABEL),
+    'must not overstate: the relay is still live, only catch-up stopped');
+  assert.ok(/catch-up/i.test(B.PAUSED_LABEL), 'name what actually stopped');
 });
 
 // ── 5. the loop contract: fake clock + fake fetch, never faster than 3s ──

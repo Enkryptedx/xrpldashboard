@@ -110,8 +110,17 @@
     CEIL_MS: CEIL_MS,
     LADDER_MS: LADDER_MS,
     /* Exact visitor-facing microcopy. Defined here so the template and the
-     * tests cannot drift apart on the wording. */
-    PAUSED_LABEL: 'Live feed paused \u2014 retrying'
+     * tests cannot drift apart on the wording.
+     *
+     * NOT "Live feed paused" (Charlie, 2026-12-02). Comets have TWO sources:
+     * the WebSocket relay (templates/pools.html:1118, worker-independent)
+     * and this recent_events poll (:1021, which replays the worker-written
+     * amm_pool_events ring buffer). The relay is the primary live path, and
+     * it keeps firing comets while this poll is throttled -- so the green
+     * pill reading "connected - listening for AMM events" is TRUE at the
+     * same time, and claiming the live feed is paused contradicted a pill
+     * that was being honest. The note now names only what actually stopped. */
+    PAUSED_LABEL: 'Event catch-up paused \u2014 retrying'
   };
 
   if (typeof module === 'object' && module.exports) {

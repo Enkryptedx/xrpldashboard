@@ -294,17 +294,20 @@
       color: rgba(34,211,238,0.55); letter-spacing: 0.12em;
       pointer-events: none; z-index: 6;
     }
-    /* Quiet by design: amber so it reads as a state, not an error, and it
-       sits directly above the status pill so "LIVE" and "paused" are seen
-       together rather than in different corners. Hidden via [hidden] until
-       the poller actually backs off. */
-    .constellation .feed-paused {
-      position: absolute; bottom: 26px; right: 14px;
+    /* Quiet by design: amber so it reads as a state, not an error. Lives in
+       the live-stream bar immediately after the relay pill, so a reader sees
+       "connected — listening" and "catch-up paused" side by side rather than
+       in opposite corners of the page. Hidden via [hidden] until the poller
+       actually backs off. */
+    .live-stream-bar .lsb-paused {
       font-family: var(--mono); font-size: 0.58rem;
-      color: rgba(245,158,11,0.78); letter-spacing: 0.08em;
-      pointer-events: none; z-index: 6; white-space: nowrap;
+      color: rgba(245,158,11,0.88); letter-spacing: 0.06em;
+      border: 1px solid rgba(245,158,11,0.40);
+      background: rgba(245,158,11,0.10);
+      border-radius: 999px; padding: 2px 8px;
+      white-space: nowrap; align-self: center;
     }
-    .constellation .feed-paused[hidden] { display: none; }
+    .live-stream-bar .lsb-paused[hidden] { display: none; }
     .constellation .header-tag {
       position: absolute; top: 10px; left: 14px;
       font-family: var(--mono); font-size: 0.62rem;
@@ -583,6 +586,19 @@
       <span class="lsb-dot"></span>
       <span class="lsb-label">{{ _('connecting to') }} {{ live_stream_wss_primary_label }}{{ _('…') }}</span>
     </span>
+    {#- Sits DIRECTLY BESIDE the pill (Charlie, 2026-12-02), not in the map's
+        bottom-right corner, so the relay's state and the catch-up poll's
+        state are read in one glance instead of two.
+
+        Wording is narrow on purpose. Comets have TWO sources: the WebSocket
+        relay (:1118, worker-independent) and the recent_events poll (:1021,
+        replaying the worker-written amm_pool_events ring). The relay is the
+        primary live path and keeps firing while this poll is throttled, so
+        the pill's "connected — listening for AMM events" is TRUE at the same
+        time. "Live feed paused" contradicted a pill that was being honest;
+        this names only what actually stopped. -#}
+    <span class="lsb-paused" id="feed-paused" role="status" aria-live="polite"
+          hidden>{{ _('Event catch-up paused — retrying') }}</span>
     <span class="lsb-meta">
       {{ _('Subscribed to') }} {{ top10|length }} {{ _('AMM accounts on our own-node WebSocket relay') }}
     </span>
@@ -607,11 +623,6 @@
       <button type="button" class="mt-btn" data-mode="sim"  aria-pressed="false">{{ _('SIM') }}</button>
     </div>
     <span class="compass" id="constellation-status">10 {{ _('POOLS · STANDBY') }}</span>
-    {#- Data-labelling microcopy: states that the feed is NOT updating, so the
-        page stops implying "LIVE" while it is actually being throttled.
-        Hidden until the poller backs off; cleared on the first success. -#}
-    <span class="feed-paused" id="feed-paused" role="status" aria-live="polite"
-          hidden>{{ _('Live feed paused — retrying') }}</span>
     <span class="legend">
       <span class="lg"><span class="dot in"></span>{{ _('DEPOSIT') }}</span>
       <span class="lg"><span class="dot out"></span>{{ _('WITHDRAW') }}</span>

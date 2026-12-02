@@ -37,7 +37,14 @@ APP_PY = ROOT / "app.py"
 
 #: Exact visitor-facing microcopy. Duplicated here on purpose: if someone
 #: edits the module string, this test is what notices.
-PAUSED_LABEL = "Live feed paused \u2014 retrying"
+#:
+#: NOT "Live feed paused" (Charlie, 2026-12-02). Comets have TWO sources --
+#: the WebSocket relay (pools.html:1118, worker-independent) and the
+#: recent_events poll (:1021). The relay keeps firing while the poll is
+#: throttled, so the green pill's "connected - listening for AMM events" is
+#: TRUE at the same moment, and the old wording contradicted a pill that was
+#: being honest.
+PAUSED_LABEL = "Event catch-up paused \u2014 retrying"
 
 
 # ── the JS ladder, under node with a fake clock and fake fetch ──────────
@@ -70,7 +77,19 @@ def test_module_pins_the_exact_microcopy():
     src = JS_MODULE.read_text(encoding="utf-8")
     assert "PAUSED_LABEL" in src
     # \u2014 is an em dash; a hyphen here would be a different string.
-    assert "Live feed paused \\u2014 retrying" in src or PAUSED_LABEL in src
+    assert "Event catch-up paused \\u2014 retrying" in src or PAUSED_LABEL in src
+
+
+def test_the_note_does_not_overstate_what_is_paused():
+    """The relay is a SECOND comet source and stays live while the poll is
+    throttled, so the note must not claim the whole live feed stopped."""
+    src = JS_MODULE.read_text(encoding="utf-8")
+    m = re.search(r"PAUSED_LABEL:\s*'([^']+)'", src)
+    assert m, "PAUSED_LABEL not found"
+    label = m.group(1)
+    assert "live feed" not in label.lower(), (
+        "overstates: the WebSocket relay is still firing comets")
+    assert "catch-up" in label.lower(), "name what actually stopped"
 
 
 def test_module_ladder_is_3_6_12_24_60():
@@ -96,8 +115,22 @@ def test_template_loads_the_module_and_renders_the_note():
     assert "js/pools_feed_backoff.js" in html, "module not loaded"
     assert "PoolsFeedBackoff.create" in html, "module not used"
     assert 'id="feed-paused"' in html, "paused note element missing"
-    assert "Live feed paused" in html, "microcopy missing from the template"
+    assert "Event catch-up paused" in html, "microcopy missing from the template"
     assert 'aria-live="polite"' in html, "note should announce once, quietly"
+
+
+def test_paused_note_sits_beside_the_relay_pill_not_in_the_map_corner():
+    """Charlie, 2026-12-02: the note belonged next to the status pill at both
+    widths, so the relay's state and the catch-up poll's state are read in one
+    glance. It used to be absolutely positioned in the constellation's
+    bottom-right corner, a page away from the pill it contradicted."""
+    html = POOLS_HTML.read_text(encoding="utf-8")
+    bar = html[html.index('<div class="live-stream-bar"'):]
+    bar = bar[:bar.index("</div>")]
+    assert 'id="feed-paused"' in bar, "note must live inside .live-stream-bar"
+    assert "lsb-pill" in bar, "...alongside the relay pill"
+    # And it must no longer be pinned to the map.
+    assert ".constellation .feed-paused" not in html, "old corner CSS remains"
 
 
 def test_template_no_longer_uses_setinterval_for_polling():
