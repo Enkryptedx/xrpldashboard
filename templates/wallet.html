@@ -3506,9 +3506,6 @@
         ctx.fillText(pair, cx, cy - 12);
         ctx.font = '600 ' + titleSub + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
         ctx.fillStyle = 'rgba(255,255,255,0.95)';
-        // Exposed so a test can sweep EVERY drawn string for stray 'XRP' on
-        // the token/token path -- canvas text is invisible to DOM greps.
-        try { widget.__centreText = centreText; } catch (e) {}
         ctx.fillText(centreText,
                      cx, cy + 14);
 
@@ -3645,17 +3642,6 @@
                      ? 'rgba(245,158,11,1.0)'
                      : 'rgba(34,211,238,1.0)';
         ctx.fillText(netText, W - pad, netY);
-
-        // Exposed in CSS px (sizeCanvas sets W/H to the CSS box and applies
-        // setTransform(dpr), so measureText is CSS px too) purely so a test
-        // can assert the two boxes never intersect at any width.
-        try {
-          widget.__bottomBoxes = {
-            stacked: stacked,
-            res: {x: barX, y: rowY, w: resW, h: lineH, text: resText},
-            net: {x: (W - pad - netW), y: netY, w: netW, h: lineH, text: netText}
-          };
-        } catch (e) { /* measurement hook only */ }
 
         ctx.restore();
 
