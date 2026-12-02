@@ -1343,6 +1343,16 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_issuer_facts_pacing.py -q
 
+      # CHANGE-VOLUME BRAKE. The write is one ON CONFLICT DO UPDATE across
+      # the whole table, so a wrong rule or a half-empty fetch would
+      # overwrite 14k curated rows. Limits were calibrated against the real
+      # 2026-11-29 rebuild (3,709 added / 8,322 changed) versus normal
+      # nights (17/3, then 0) -- two orders of magnitude apart.
+      - name: issuer_facts change-volume brake (no DB, no network, no clock)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_issuer_facts_brake.py -q
+
       # issuer_kind x blackholed matrix, and the one-call signer lookup.
       #
       # AMM pools are protocol-created pseudo-accounts: master key disabled,
