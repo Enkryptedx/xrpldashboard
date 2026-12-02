@@ -714,6 +714,12 @@ def run(dry_run: bool = True, limit: int | None = None,
             existing = read_existing(cur)
 
     total_in_set = len(issuers)
+    # FULL issuer set, captured BEFORE the --resume/--limit slicing below.
+    # The brake's removed limb compares existing rows against the whole
+    # token_facts issuer set; computing it from the sliced list would read a
+    # `--limit 500` trial as ~13,900 removals and trip the brake on every
+    # bounded run.
+    removed_issuers = [i for i in existing if i not in set(issuers)]
     skipped_resume = 0
     if resume:
         last = (load_cursor() or {}).get("last_issuer")
@@ -749,6 +755,28 @@ def run(dry_run: bool = True, limit: int | None = None,
                      n, len(issuers), RPC_CALLS, OVERLOAD_EVENTS, rpc_errors)
 
     plan = plan_changes(issuers, existing, fetched)
+
+    # ── safety brake ─────────────────────────────────────────────────
+    # Consulted BEFORE any write. existing_rows is the live row count, so the
+    # percentage limbs scale with the table rather than a hardcoded guess.
+    field_changes = field_change_counts(existing, fetched, plan["changed"])
+    brake = brake_check(
+        added=len(plan["added"]),
+        changed=len(plan["changed"]),
+        removed=len(removed_issuers),
+        existing_rows=len(existing),
+        today=dt.date.today(),
+        override_value=os.environ.get(OVERRIDE_ENV),
+    )
+    if brake["override_used"]:
+        log.warning(
+            "BRAKE OVERRIDDEN via %s=%s — writing anyway: %s",
+            OVERRIDE_ENV, dt.date.today().isoformat(),
+            "; ".join(brake["reasons"]))
+    elif brake["tripped"]:
+        log.error("BRAKE TRIPPED — writing NOTHING: %s | per-field %s",
+                  "; ".join(brake["reasons"]), field_changes)
+
     elapsed = time.perf_counter() - t0
     busy = max(elapsed - SLEEP_SECONDS, 0.001)
     result = {
@@ -795,8 +823,28 @@ def run(dry_run: bool = True, limit: int | None = None,
         "node_states_seen": sorted(states_seen),
         "max_completeness": PHASE1_MAX_COMPLETENESS,
         "dry_run": dry_run,
+        "removed": len(removed_issuers),
+        "removed_sample": removed_issuers[:20],
+        "field_changes": field_changes,
+        "brake_tripped": brake["tripped"],
+        "brake_reasons": brake["reasons"],
+        "brake_limits": brake["limits"],
+        "brake_override_used": brake["override_used"],
     }
-    if not dry_run:
+    if not dry_run and brake["tripped"]:
+        # KEEP THE EXISTING DATA. No backup roll either: rolling the backup
+        # here would overwrite the one good copy with... the same good copy,
+        # which is harmless, but it also burns the slot that would hold the
+        # pre-incident state if a second bad run followed. Nothing is touched.
+        #
+        # The start stamp is still written so the row does not read as
+        # "never ran", and main() turns this into an ok=False row carrying
+        # findings_count > 0 -- which l1_pager escalates on the FIRST
+        # occurrence, independently of the 3-consecutive-failure rule.
+        db.write_walker_health_start(
+            WALKER_NAME, cadence_seconds=WALKER_CADENCE_SECONDS)
+        result["applied"] = 0
+    elif not dry_run:
         # start/end pair, not a single write: the start stamp is what lets a
         # reader tell "crashed silently" from "still running" on a job whose
         # run takes tens of minutes. token_facts_writer's first production
@@ -837,17 +885,49 @@ def main() -> int:
         return 2
     log.info("%s %s", "DRY-RUN" if res["dry_run"] else "APPLIED",
              json.dumps(res, sort_keys=True))
+    # The brake counts are in `res`, so a --dry-run prints them via the
+    # json.dumps above AND this one-line summary -- the json is complete but
+    # not readable at a glance in a launchd log.
+    log.info("brake: tripped=%s override=%s added=%d changed=%d removed=%d "
+             "limits=%s per-field=%s",
+             res["brake_tripped"], res["brake_override_used"],
+             res["added"], res["changed"], res["removed"],
+             res["brake_limits"], res["field_changes"])
+
     if not res["dry_run"]:
         try:
             import db
-            db.write_walker_health_end(
-                WALKER_NAME, ok=True,
-                message=("ok added=%(added)d changed=%(changed)d "
-                         "unchanged=%(unchanged)d unresolved=%(unresolved)d "
-                         "rpc=%(rpc_calls)d runtime_s=%(runtime_s)s" % res))
+            if res["brake_tripped"]:
+                # findings_count > 0 is the FIRST-OCCURRENCE page path:
+                # l1_pager escalates on findings independently of the
+                # 3-consecutive-failure rule, so a single bad night is seen
+                # the same night. No bypass was added to that rule.
+                db.write_walker_health_end(
+                    WALKER_NAME, ok=False,
+                    findings_count=len(res["brake_reasons"]),
+                    message=("BRAKE TRIPPED, nothing written: %s | "
+                             "added=%d changed=%d removed=%d rows=%d "
+                             "limits=%s per-field=%s" % (
+                                 "; ".join(res["brake_reasons"]),
+                                 res["added"], res["changed"], res["removed"],
+                                 res["existing_rows"], res["brake_limits"],
+                                 res["field_changes"])))
+            else:
+                # " OVERRIDE" in the message so a waved-through night is
+                # visible in walker_health, not only in the log.
+                db.write_walker_health_end(
+                    WALKER_NAME, ok=True,
+                    findings_count=0,
+                    message=(
+                        "ok%s added=%d changed=%d removed=%d unchanged=%d "
+                        "unresolved=%d rpc=%d runtime_s=%s" % (
+                            " OVERRIDE" if res["brake_override_used"] else "",
+                            res["added"], res["changed"], res["removed"],
+                            res["unchanged"], res["unresolved"],
+                            res["rpc_calls"], res["runtime_s"])))
         except Exception as e:  # noqa: BLE001
             log.warning("walker_health write failed: %s", type(e).__name__)
-    return 0
+    return 2 if res["brake_tripped"] and not res["dry_run"] else 0
 
 
 if __name__ == "__main__":
