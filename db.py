@@ -7029,66 +7029,92 @@ def read_token_volume_aggregates(hours_back=None, limit=50):
     figure by up to 5x -- the path_type domain is
     AMM / AMM_LP / CLOB / DIRECT / MIXED (plus NULL).
 
-    Measured on production when this was fixed: 302,592 (currency, issuer,
-    hour) groups had more than one path_type row, and RLUSD reported
-    hours_active=14,420 against 4,840 real distinct hours. The template
-    renders this as "{{ t.hours_active }}h active", so the /tokens list was
+    Measured on production when this was first fixed: 302,592
+    (currency, issuer, hour) groups had more than one path_type row, and RLUSD
+    reported hours_active=14,420 against 4,840 real distinct hours. The
+    template renders this as "{{ t.hours_active }}h active", so /tokens was
     publishing hour counts that exceeded the hours in the window -- a number
     no visitor could reconcile, and one that got worse the more venues a
     token traded on. The busiest tokens were the most wrong.
+
+    PLAN: rank first, then count distinct hours for the ranked rows only.
+
+    #215 put COUNT(DISTINCT hour_bucket) in the GROUP BY over every one of
+    the ~28.5k (currency, issuer) groups and was reverted in #218: it cost
+    7.66s on the walker's pooled connection against a 25s statement_timeout
+    (set per-connection in pg_connect, not by any role), and died outright
+    during the 22:00 pg_backup window, freezing the precomputed
+    tokens_summary row that /tokens renders from.
+
+    The ranking is driven by SUM(trade_count), which the path_type duplication
+    does NOT affect, so the top-N selection is identical to the old query. We
+    therefore rank with that cheap aggregate and then run the exact
+    COUNT(DISTINCT hour_bucket) as a correlated subquery for AT MOST `limit`
+    groups, each a (currency, issuer) prefix lookup on
+    token_volume_path_uniq_idx (currency, issuer, hour_bucket, path_type).
+
+    Measured 2026-12-02 on the pooled path, walker's 25s cap, range=all:
+
+        COUNT(DISTINCT) over all groups (#215)   7.66s
+        two-level pre-aggregate                  3.58s   (14.46s at 4x concurrency)
+        rank-then-count (this query)             1.22s   ( 4.02s at 4x concurrency)
+        COUNT(*) (the wrong one this replaces)   1.15s
+
+    So correctness now costs ~0.07s over the wrong answer. Every caller's
+    limit was timed; the worst real case (enrich_token_names, hours_back=None,
+    limit=500) is 2.00s, and a degenerate limit covering all 28,569 groups is
+    6.23s -- still inside the cap.
+
+    EQUIVALENCE, proven before shipping (2026-12-02): inside ONE
+    REPEATABLE READ snapshot, this query and the #215 query returned
+    byte-identical (trades, hours_active) for all 28,569 (currency, issuer)
+    groups -- 0 hours mismatches, 0 trades mismatches, 0 groups present on
+    one side only -- and identical top-N output for ranges 24h/50, 7d/50,
+    all/50 and all/500. Comparing ACROSS transactions does not prove
+    anything here: the walker writes token_volume continuously, so `trades`
+    legitimately drifts between two queries run seconds apart.
+
+    The ORDER BY carries (currency, issuer) after trades DESC because ties on
+    trades are common in the tail and an unordered tie makes "identical rows"
+    untestable.
+
+    read_token_warning_aggregates below uses the plain
+    COUNT(DISTINCT hour_bucket) GROUP BY: it is a fixed 24h window (~10k
+    rows), nowhere near the timeout, so it needs no such plan.
     """
     where = ""
+    sub_where = ""
     params = []
+    tail_params = []
     if hours_back is not None:
         cutoff = int(time.time() // 3600) - hours_back
-        where = "WHERE hour_bucket >= %s"
+        where = "WHERE hour_bucket >= %s "
         params.append(cutoff)
-    # REVERTED 2026-11-29: COUNT(*), not COUNT(DISTINCT hour_bucket).
-    #
-    # KNOWN WRONG, DELIBERATELY. token_volume is keyed
-    # (hour_bucket, currency, issuer, path_type), so a token trading through
-    # several path types in one hour has one row per path type and COUNT(*)
-    # counts each as another "active hour". hours_active is therefore
-    # OVER-COUNTED by up to 5x (AMM / AMM_LP / CLOB / DIRECT / MIXED), worst
-    # on the busiest tokens: RLUSD reports ~14,420 against 4,840 real hours.
-    #
-    # #215 fixed that and had to be reverted, because correctness here cost
-    # more than it bought:
-    #   COUNT(DISTINCT hour_bucket)  9.55s  (5.70s warm)
-    #   COUNT(*)                     0.73s
-    # 1.17M buffer READS over 2.1M rows / 28,055 groups, so it is I/O-bound.
-    # statement_timeout is 25s and tokens_summary_walker's whole tick ran
-    # 11.6s before #215 and 17.9s after, leaving ~7s of headroom. It began
-    # timing out intermittently at 21:37 ET and continuously through the
-    # 22:00-22:34 pg_backup window, which froze the precomputed
-    # tokens_summary row /tokens renders from. Stale trade data for every
-    # visitor beats a cosmetically wrong hour count for a few.
-    #
-    # Re-landing needs a cheaper equivalent, NOT this query. A two-level
-    # pre-aggregate measured 3.14s but did not return identical rows on a
-    # first pass (unproven: likely ORDER BY ties with no tiebreaker plus a
-    # live table, but unproven is unproven). Prove equivalence across all
-    # 28,055 groups in ONE snapshot, or add an index that supports the
-    # distinct count, before changing this line again.
-    #
-    # read_token_warning_aggregates below KEEPS COUNT(DISTINCT): it is a
-    # fixed 24h window (~10k rows), nowhere near the timeout. The two
-    # functions therefore disagree on hours_active, and that asymmetry is
-    # intentional rather than an oversight.
+        # The correlated count MUST carry the same cutoff as the ranking, or
+        # a windowed call would report hours from all of history.
+        sub_where = "AND tv.hour_bucket >= %s "
+        tail_params.append(cutoff)
     sql = (
-        "SELECT currency, issuer, "
-        "       SUM(trade_count) AS trades, "
-        "       COUNT(*) AS hours_active "
-        f"FROM token_volume {where} "
+        "WITH ranked AS ("
+        "SELECT currency, issuer, SUM(trade_count) AS trades "
+        f"FROM token_volume {where}"
         "GROUP BY currency, issuer "
-        "ORDER BY trades DESC LIMIT %s"
+        "ORDER BY trades DESC, currency, issuer "
+        "LIMIT %s) "
+        "SELECT r.currency, r.issuer, r.trades, "
+        "(SELECT COUNT(DISTINCT tv.hour_bucket) FROM token_volume tv "
+        "WHERE tv.currency = r.currency "
+        "AND tv.issuer IS NOT DISTINCT FROM r.issuer "
+        f"{sub_where}) AS hours_active "
+        "FROM ranked r "
+        "ORDER BY r.trades DESC, r.currency, r.issuer"
     )
     params.append(limit)
+    params.extend(tail_params)
     with pg_connect() as conn:
         with conn.cursor() as cur:
             cur.execute(sql, params)
             return cur.fetchall()
-
 
 def read_token_warning_aggregates(hours_back=24, limit=50):
     """Aggregate token_volume rows for the /tokens?range=warnings filter
