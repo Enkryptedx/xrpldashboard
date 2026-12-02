@@ -263,6 +263,88 @@ SOURCE_LABELS = {
 }
 
 
+# ── LP tokens are not issuer-verifiable ───────────────────────────────
+#
+# THE BUG (Charlie, 2026-12-02). An AMM LP token is minted BY THE POOL
+# ACCOUNT, which has no domain and cannot publish an xrp-ledger.toml. Every
+# LP token carries verified_via='lp_derived' -- a non-URL string -- so
+# wallet_data._token_verification_tier fell through to its "return 2"
+# default and rendered a yellow FLAGGED badge titled "identity attestation
+# pending", for an attestation that can never arrive.
+#
+# Measured: 240 of 240 lp_token entries were tier 2. Not one verified, not
+# one unverified -- the whole category flagged for failing a test it cannot
+# sit. Reproduced on production at
+# /wallet/rhWTXC2m2gGGA9WozUaoMm6kLAVPb1tcS3 ->
+# "LP: XRP/RLUSD · pool data [flagged] lp_token".
+#
+# ONE RULE, used everywhere LP tokens render. It lives here because this is
+# the module both wallet_data and token_data already consult for display
+# decisions -- a second copy of the predicate is how the surfaces drifted
+# apart to begin with.
+LP_CATEGORY = "lp_token"
+
+#: Neutral label: states what the thing IS, not what it failed to prove.
+LP_NEUTRAL_LABEL = "LP token · pool share"
+
+
+def is_lp_token(entry_or_category) -> bool:
+    """True for an AMM LP token, from an entry dict OR a category string.
+
+    Both shapes are accepted because the callers differ -- wallet_data holds
+    the category string, token_data holds the whole entry -- and a helper
+    taking only one of them would grow a hand-rolled check beside it on the
+    other surface.
+    """
+    if entry_or_category is None:
+        return False
+    if isinstance(entry_or_category, str):
+        return entry_or_category == LP_CATEGORY
+    try:
+        return entry_or_category.get("category") == LP_CATEGORY
+    except AttributeError:
+        return False
+
+
+def lp_pair_label(entry) -> str | None:
+    """Underlying pair for an LP token, e.g. "XRP/RLUSD", else None.
+
+    Prefers the curated "LP: " display so naming matches the page title,
+    then falls back to asset_pair -- present on all 240 LP entries, whereas
+    the display prefix is not guaranteed. That gap is exactly why /token's
+    "represents a share of the ... pool" clarifier silently never rendered:
+    it was gated on a label that was frequently absent.
+
+    Returns None rather than a half-built string, so a caller hides the
+    clause instead of printing "a share of the  pool".
+    """
+    if not is_lp_token(entry):
+        return None
+    disp = entry.get("currency_display") or entry.get("name") or ""
+    if isinstance(disp, str) and disp.startswith("LP: ") and len(disp) > 4:
+        return disp[4:].strip() or None
+
+    pair = entry.get("asset_pair")
+    if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+        return None
+    names = []
+    for leg in pair:
+        if not isinstance(leg, dict):
+            return None
+        cur = (leg.get("currency") or "").strip()
+        if not cur:
+            return None
+        if len(cur) == 40:          # hex currency code -> ASCII ticker
+            try:
+                cur = bytes.fromhex(cur).rstrip(b"\x00").decode("ascii").strip()
+            except (ValueError, UnicodeDecodeError):
+                return None
+            if not cur or not all(32 <= ord(c) < 127 for c in cur):
+                return None
+        names.append(cur)
+    return "/".join(names) if len(names) == 2 else None
+
+
 IMPERSONATION_REASON = "impersonation_risk_pending_review"
 WITHHELD_LABEL = "name withheld \u00b7 under review"
 LABEL_UNVERIFIED = "unverified"

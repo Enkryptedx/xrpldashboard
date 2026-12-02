@@ -1691,11 +1691,31 @@ def _fetch_whale_flag(address):
         return False
 
 
-def _token_verification_tier(verified_via):
+#: LP tokens are exempt from issuer verification entirely -- see
+#: token_label.is_lp_token. Tier 0 so they sort above the verified ones
+#: rather than being buried under a judgement that does not apply.
+TIER_LP = 0
+
+
+def _token_verification_tier(verified_via, category=None):
     """Sort tier for token issuance list. Lower = surfaces first.
+    Tier 0: LP token -- not issuer-verifiable, never judged.
     Tier 1: TOML-attested (verified_via is an http URL we can follow).
     Tier 2: flagged for verification (TODO placeholder or non-URL note).
-    Tier 3: unverified (no verified_via at all)."""
+    Tier 3: unverified (no verified_via at all).
+
+    CATEGORY IS CHECKED FIRST (Charlie, 2026-12-02). An AMM LP token is
+    minted by the pool account, which has no domain and cannot publish an
+    xrp-ledger.toml. Every LP token carries verified_via='lp_derived', a
+    non-URL string, so it fell through to `return 2` and rendered a yellow
+    FLAGGED badge reading "identity attestation pending" -- pending an
+    attestation that can never arrive. 240 of 240 LP tokens were tier 2.
+
+    category defaults to None so existing callers keep their behaviour; only
+    an explicit lp_token short-circuits.
+    """
+    if token_label.is_lp_token(category):
+        return TIER_LP
     if not verified_via:
         return 3
     s = str(verified_via).strip()
@@ -1734,7 +1754,11 @@ def _fetch_token_issuance(address):
                       or currency_hex[:6])),
             "category": entry.get("category") or "other",
             "verified_via": verified_via,
-            "verification_tier": _token_verification_tier(verified_via),
+            "verification_tier": _token_verification_tier(
+                verified_via, entry.get("category")),
+            # Pair label for the neutral LP line, e.g. "XRP/RLUSD". None for
+            # everything else, so the template renders the bare label.
+            "lp_pair_label": token_label.lp_pair_label(entry),
             "detail_url": "/token/{0}/{1}".format(currency_hex, address),
         })
     issued.sort(key=lambda e: (
