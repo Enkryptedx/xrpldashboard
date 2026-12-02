@@ -491,6 +491,93 @@ def plan_to_rows(plan: dict) -> list[tuple]:
     return rows
 
 
+# ── safety brake ─────────────────────────────────────────────────────
+#
+# WHY. On 2026-11-29 a blackholed-rule fix legitimately rewrote 8,322 of
+# 10,663 rows in one night. That was intended -- but nothing in this writer
+# could tell that run apart from a bug that flips every verdict, and the
+# write is a single ON CONFLICT DO UPDATE across the whole table. A wrong
+# rule, a bad ledger, or a half-empty fetch would overwrite 14k rows of
+# curated facts with no way back except the dated backup.
+#
+# Thresholds checked against that real history (Charlie, 2026-12-01):
+#   Nov-29 rebuild : 3,709 added / 8,322 changed / 0 removed -> TRIPS
+#   normal nights  :    17 added /     3 changed             -> passes
+#                        0 added /     0 changed             -> passes
+# Two orders of magnitude of daylight between the two, which is what makes
+# these numbers safe rather than arbitrary.
+BRAKE_CHANGED_FLOOR = 50
+BRAKE_CHANGED_PCT = 1
+BRAKE_REMOVED_MAX = 50
+# ADDED has its own limb because the Nov-29 shape (+3,709 / 0 removed) would
+# otherwise sail through: a 35% row increase is exactly what a pagination
+# bug or a wrong issuer query looks like.
+BRAKE_ADDED_FLOOR = 500
+BRAKE_ADDED_PCT = 5
+
+OVERRIDE_ENV = "ISSUER_FACTS_ALLOW_LARGE_CHANGE"
+
+# Fields whose churn is counted individually. A bare "changed=8322" does not
+# say WHAT moved; "blackholed=8322, domain=11" names the rule that fired.
+BRAKE_FIELDS = ("blackholed", "issuer_kind", "domain",
+                "default_ripple", "trustline_count")
+
+
+def field_change_counts(existing: dict, fetched: dict,
+                        changed_issuers) -> dict:
+    """Per-field change tally over the issuers the plan marked changed.
+
+    Uses _norm on both sides so None/""/whitespace do not read as a change --
+    the same normalisation plan_changes uses to decide "changed" at all.
+    """
+    out = {f: 0 for f in BRAKE_FIELDS}
+    for iss in changed_issuers:
+        old = existing.get(iss) or {}
+        new = fetched.get(iss) or {}
+        for f in BRAKE_FIELDS:
+            if _norm(new.get(f)) != _norm(old.get(f)):
+                out[f] += 1
+    return out
+
+
+def brake_check(added: int, changed: int, removed: int, existing_rows: int,
+                today=None, override_value: str | None = None) -> dict:
+    """Decide whether this run may write. PURE -- no DB, no env, no clock.
+
+    today and override_value are injected rather than read here so the
+    decision is testable without freezing time or mutating os.environ.
+
+    The override is date-scoped on purpose: a bare on/off flag left set in
+    an env file disables the brake forever, and nobody notices until the
+    night it was needed. A date has to be re-typed to be reused.
+    """
+    changed_limit = max(BRAKE_CHANGED_FLOOR,
+                        existing_rows * BRAKE_CHANGED_PCT // 100)
+    added_limit = max(BRAKE_ADDED_FLOOR,
+                      existing_rows * BRAKE_ADDED_PCT // 100)
+    reasons = []
+    if changed > changed_limit:
+        reasons.append(f"changed={changed}>{changed_limit}")
+    if removed > BRAKE_REMOVED_MAX:
+        reasons.append(f"removed={removed}>{BRAKE_REMOVED_MAX}")
+    if added > added_limit:
+        reasons.append(f"added={added}>{added_limit}")
+
+    tripped = bool(reasons)
+    override_used = False
+    if tripped and override_value and today is not None:
+        if str(override_value).strip() == today.isoformat():
+            override_used = True
+            tripped = False
+    return {
+        "tripped": tripped,
+        "reasons": reasons,
+        "override_used": override_used,
+        "limits": {"changed": changed_limit, "added": added_limit,
+                   "removed": BRAKE_REMOVED_MAX},
+    }
+
+
 def apply_plan(cur, plan: dict) -> int:
     """COPY into a temp table, then ONE INSERT ... ON CONFLICT DO UPDATE.
 
