@@ -35,11 +35,12 @@ import json
 import os
 import threading
 import time
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 from datetime import datetime, timezone
 from typing import Optional
 
 import db
+from token_label import LP_CATEGORY, LP_NEUTRAL_LABEL, is_lp_token
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -56,6 +57,20 @@ TIER_LABELED = "labeled"
 TIER_BARE = "bare"
 TIER_UNKNOWN = "unknown"
 KNOWN_TIERS = (TIER_VERIFIED, TIER_SELF_DESCRIBED, TIER_LABELED, TIER_BARE, TIER_UNKNOWN)
+
+# LP tokens are EXEMPT from the identity tier ladder (Charlie, 2026-12-02).
+# An AMM pool account cannot publish an XRPL TOML or attest to anything, so
+# "self-described" -- which asserts the issuer described ITSELF -- was false
+# for all 43 lp_token rows in token_category_current.
+#
+# This sentinel is deliberately NOT in KNOWN_TIERS: it is not a sixth rung on
+# the ladder, it is the ABSENCE of a rung. Keeping it out of KNOWN_TIERS is
+# what stops it being counted as an identity tier by live_tier_counts() or
+# ranked by signed_verified_tokens._SITE_TIER_STRENGTH (which .get()s with a
+# 0 default, so an exempt row can never become a ticker's "strongest").
+# Consumers render it through title_case_tier(), which maps it to the label
+# PR #229 already established, so no caller needs its own LP branch.
+TIER_LP_EXEMPT = "lp-exempt"
 
 # DB→canonical tier mapping. Legacy `curator-inferred` rows map to
 # `labeled` (curator-inferred = third-party curator labeled it, distinct
@@ -81,6 +96,7 @@ _TITLE_CASE = {
     TIER_LABELED: "Labeled",
     TIER_BARE: "Bare",
     TIER_UNKNOWN: "Unknown",
+    TIER_LP_EXEMPT: LP_NEUTRAL_LABEL,
 }
 
 
@@ -385,6 +401,9 @@ def resolve_tier(currency_hex: str, issuer: str, elevate: bool = False) -> TierR
             source="unknown", citation_url=None, observed_at=None,
             db_tier_raw=None,
         )
+    if is_lp_token(rec.category):
+        # Before elevate: an exempt row must never reach _try_elevate.
+        return replace(rec, tier=TIER_LP_EXEMPT)
     if elevate:
         rec = _try_elevate(rec)
     return rec
@@ -404,7 +423,9 @@ def live_tier_counts() -> tuple[dict[str, int], str]:
                 with conn.cursor() as cur:
                     cur.execute(
                         "SELECT tier, COUNT(*) FROM token_category_current "
-                        "GROUP BY tier"
+                        "WHERE category IS DISTINCT FROM %s "
+                        "GROUP BY tier",
+                        (LP_CATEGORY,),
                     )
                     raw = cur.fetchall()
             counts = {t: 0 for t in KNOWN_TIERS}
@@ -442,7 +463,10 @@ def resolve_all_map() -> tuple[dict[str, str], str]:
     for k, entry in lookup.items():
         if not isinstance(entry, dict):
             continue
-        tier = _normalize_snapshot_tier(entry.get("tier"))
+        tier = (
+            TIER_LP_EXEMPT if is_lp_token(entry.get("category"))
+            else _normalize_snapshot_tier(entry.get("tier"))
+        )
         out[k.upper()] = tier
 
     src = "hero-snapshot-only"
@@ -451,11 +475,14 @@ def resolve_all_map() -> tuple[dict[str, str], str]:
             with db.pg_connect() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
-                        "SELECT currency_hex, issuer, tier "
+                        "SELECT currency_hex, issuer, tier, category "
                         "FROM token_category_current"
                     )
-                    for cx, iss, raw_tier in cur.fetchall():
-                        canonical_tier = normalize_tier(raw_tier)
+                    for cx, iss, raw_tier, category in cur.fetchall():
+                        canonical_tier = (
+                            TIER_LP_EXEMPT if is_lp_token(category)
+                            else normalize_tier(raw_tier)
+                        )
                         cx_up = cx.upper()
                         out[f"{cx_up}|{iss}"] = canonical_tier
                         # 2026-09-10 Part C item 1: expose 3-char ASCII alias
