@@ -152,10 +152,21 @@
                            border-color: rgba(34,211,238,0.32); }
     .issuance-symbol { font-family: var(--mono); font-weight: 700;
                        font-size: var(--fs-sm); letter-spacing: -0.01em;
-                       color: var(--text); }
+                       color: var(--text);
+                       /* min-width:0 so this YIELDS space instead of pinning
+                          its intrinsic width. A flex item defaults to
+                          min-width:auto, so "LP: USD.Bitstamp/RLUSD · pool
+                          data" refused to shrink and squeezed .issuance-meta
+                          until the badge wrapped word-by-word. */
+                       min-width: 0; overflow-wrap: anywhere; }
     .issuance-meta { display: inline-flex; align-items: center;
                      gap: 0.35em; flex-wrap: wrap;
-                     justify-content: flex-end; }
+                     justify-content: flex-end;
+                     /* Never compressed below the badge's own width. This is
+                        the other half of the desktop wrap fix: without it,
+                        white-space:nowrap on the badge would overflow the
+                        card rather than keep it on one line. */
+                     flex-shrink: 0; }
     .issuance-badge { font-size: var(--fs-2xs); font-weight: 600;
                       padding: 1px 6px; border-radius: 3px;
                       letter-spacing: 0.05em; text-transform: uppercase;
@@ -176,7 +187,12 @@
     .issuance-badge-lp { color: #67e8f9;
                          border: 1px solid rgba(34,211,238,0.40);
                          background: rgba(34,211,238,0.08);
-                         text-transform: none; letter-spacing: 0.02em; }
+                         text-transform: none; letter-spacing: 0.02em;
+                         /* "LP token · pool share" is four words, so it broke
+                            into four lines on desktop when the flex row
+                            squeezed it (observed on USD.Bitstamp/RLUSD). The
+                            other badges are single words and never hit this. */
+                         white-space: nowrap; }
     .issuance-category { font-size: var(--fs-2xs); color: var(--text-3);
                          text-transform: lowercase; }
     .issuance-more { margin-top: 0.7em; font-size: var(--fs-xs);
