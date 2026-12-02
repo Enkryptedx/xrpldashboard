@@ -11718,7 +11718,20 @@ def api_xrp_usd():
 
 
 @app.route("/api/pools/recent_events")
-@limiter.limit("60 per minute")
+# 120/min, raised from 60 (Charlie, 2026-12-02). /pools polls this every 3s,
+# so ONE open tab is 20 req/min. At 60 a visitor with three tabs -- or two
+# people behind one office NAT or mobile CGNAT -- could collectively trip a
+# limit none of them individually deserved, and the page then went silently
+# dead because a 429 was swallowed. 120 leaves room for six concurrent tabs
+# on a shared address.
+#
+# The key stays per client IP (_client_ip_key -> CF-Connecting-IP, which
+# Cloudflare sets and a client cannot forge). NOTE the limiter is configured
+# storage_uri="memory://", so the counter is PER GUNICORN WORKER, not shared:
+# with 3 workers the real-world allowance is up to 3x this number if requests
+# distribute evenly, but any single worker still refuses at 120. Moving to a
+# shared store (Redis / Neon) is what would make this an exact global budget.
+@limiter.limit("120 per minute")
 def api_pools_recent_events():
     """Recent per-pool AMM activity (deposit/withdraw/swap), polled by the
     constellation on /pools to fire real comets at the matching star.
