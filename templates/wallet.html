@@ -1718,7 +1718,13 @@
             <div class="cp-stat"><span class="k">{{ _('Reserve') }} 1</span><span class="v">{{ "{:,.4f}".format(data.pool_flow.reserve_a) }} {{ data.pool_flow.label_a }}</span></div>
             <div class="cp-stat"><span class="k">{{ _('Reserve') }} 2</span><span class="v">{{ "{:,.4f}".format(data.pool_flow.reserve_b) }} {{ data.pool_flow.label_b }}</span></div>
             {% endif %}
+            {% if data.pool_flow.has_xrp_side %}
+            {# Suppressed on token/token (Charlie, 2026-12-02): it duplicates
+               "Reserve 2" above and, formatted {:,.0f}, truncated 9.4569 to
+               a bare "9" -- two stats for one side, one of them rounded to
+               something that looks like a different number. #}
             <div class="cp-stat"><span class="k">{{ data.pool_flow.token_label }} {{ _('reserve') }}</span><span class="v">{{ "{:,.0f}".format(data.pool_flow.token_reserve) }}</span></div>
+            {% endif %}
             <div class="cp-stat"><span class="k">{{ _('Recent swaps') }}</span><span class="v">{{ data.pool_flow.swap_count }}</span></div>
           </div>
         {% endif %}
@@ -3500,6 +3506,9 @@
         ctx.fillText(pair, cx, cy - 12);
         ctx.font = '600 ' + titleSub + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
         ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        // Exposed so a test can sweep EVERY drawn string for stray 'XRP' on
+        // the token/token path -- canvas text is invisible to DOM greps.
+        try { widget.__centreText = centreText; } catch (e) {}
         ctx.fillText(centreText,
                      cx, cy + 14);
 
@@ -3584,32 +3593,69 @@
         ctx.fillRect(barX + barW * xrpFrac, barY, barW * (1 - xrpFrac), barH);
         if (isFs) ctx.shadowBlur = 10;
 
-        ctx.textBaseline = 'top';
-        ctx.font = subWeight + ' ' + subS + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
-        ctx.fillStyle = 'rgba(255,255,255,0.95)';
-        ctx.fillText(hasXrpSide
-                       ? (fmtCompact(xrpReserve) + ' XRP  ·  '
-                          + fmtCompact(tokenReserve) + ' ' + tokenLabel)
-                       : (fmtCompact(reserveA) + ' ' + shortLabel(labelA)
-                          + '  ·  ' + fmtCompact(reserveB) + ' ' + shortLabel(labelB)),
-                     barX, barY + barH + 4);
+        // ── bottom row: RESERVES value (left) and NET value (right) ─────
+        //
+        // THEY USED TO SHARE ONE BASELINE and were drawn blind of each
+        // other -- left-aligned at barX, right-aligned at W - pad, both at
+        // barY + barH + 4. At 390px the two strings are wider than the
+        // canvas together, so they overlapped and rendered as "9 0RMBSD".
+        // Both are now MEASURED first and the NET value drops to its own
+        // line whenever they would collide, at any width.
+        var resText = hasXrpSide
+              ? (fmtCompact(xrpReserve) + ' XRP  ·  '
+                 + fmtCompact(tokenReserve) + ' ' + tokenLabel)
+              : (fmtCompact(reserveA) + ' ' + shortLabel(labelA)
+                 + '  ·  ' + fmtCompact(reserveB) + ' ' + shortLabel(labelB));
 
-        // BR: net + swaps
+        // NO XRP ON THE TOKEN/TOKEN PATH. netStr always appended ' XRP', so
+        // a token/token pool read "+0 XRP · 0 swaps" -- a net of an asset
+        // the pool does not hold. There it is the swap count alone.
+        var swapsText = swapCount + ' swap' + (swapCount === 1 ? '' : 's');
+        var netText = hasXrpSide
+              ? ((net >= 0 ? '+' : '') + fmtCompact(net) + ' XRP  ·  ' + swapsText)
+              : swapsText;
+
+        var resFont = subWeight + ' ' + subS + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+        var netFont = subWeight + ' ' + sub + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+        ctx.font = resFont;
+        var resW = ctx.measureText(resText).width;
+        ctx.font = netFont;
+        var netW = ctx.measureText(netText).width;
+        var rowY = barY + barH + 4;
+        var lineH = Math.max(subS, sub) + 3;
+        var stacked = (resW + netW + 14) > (W - pad * 2);
+        var netY = stacked ? rowY + lineH : rowY;
+
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'left';
+        ctx.font = resFont;
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        ctx.fillText(resText, barX, rowY);
+
+        // BR label
         ctx.textAlign = 'right';
         ctx.textBaseline = 'bottom';
         ctx.font = lblWeight + ' ' + lbl + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
         ctx.fillStyle = 'rgba(34,211,238,1.0)';
         ctx.fillText('NET ◂', W - pad, H - pad - bottomOff);
 
-        var netStr = (net >= 0 ? '+' : '') + fmtCompact(net) + ' XRP';
         ctx.textBaseline = 'top';
-        ctx.font = subWeight + ' ' + sub + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
-        ctx.fillStyle = net >= 0
-                     ? 'rgba(34,211,238,1.0)'
-                     : 'rgba(245,158,11,1.0)';
-        ctx.fillText(netStr + '  ·  ' + swapCount + ' swap'
-                     + (swapCount === 1 ? '' : 's'),
-                     W - pad, barY + barH + 4);
+        ctx.font = netFont;
+        ctx.fillStyle = (hasXrpSide && net < 0)
+                     ? 'rgba(245,158,11,1.0)'
+                     : 'rgba(34,211,238,1.0)';
+        ctx.fillText(netText, W - pad, netY);
+
+        // Exposed in CSS px (sizeCanvas sets W/H to the CSS box and applies
+        // setTransform(dpr), so measureText is CSS px too) purely so a test
+        // can assert the two boxes never intersect at any width.
+        try {
+          widget.__bottomBoxes = {
+            stacked: stacked,
+            res: {x: barX, y: rowY, w: resW, h: lineH, text: resText},
+            net: {x: (W - pad - netW), y: netY, w: netW, h: lineH, text: netText}
+          };
+        } catch (e) { /* measurement hook only */ }
 
         ctx.restore();
 
