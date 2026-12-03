@@ -2007,3 +2007,14 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_mac_tunnel_canary_ready.py -q
+
+      # walker_health.last_progress_at (2026-12-03): liveness during a DESIGNED
+      # long pass (rank_amms' ~157min full re-rank). Pins that the writer touches
+      # only last_progress_at/last_run_message, carries NO runtime DDL (ACCESS
+      # EXCLUSIVE on the table every walker writes), latches+logs once when the
+      # column is absent, matches the run_in_progress sentinel by PREFIX, and that
+      # a wedged run with a stopped heartbeat still surfaces as STALE.
+      - name: walker_health progress heartbeat never fakes freshness (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_walker_health_progress.py -q
