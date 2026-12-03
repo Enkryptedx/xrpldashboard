@@ -1999,3 +1999,11 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_destroyed_issuance_class.py -q
+
+      # Tunnel canary redesign (2026-12-03): the Cloudflare-API check is gone;
+      # a 503 from that API used to read as a dead tunnel. Pins ready_unreachable
+      # vs ready_zero_connections, the two-strike gate, and ISO-UTC failure lines.
+      - name: mac tunnel canary probes are local and two-strike gated (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_mac_tunnel_canary_ready.py -q
