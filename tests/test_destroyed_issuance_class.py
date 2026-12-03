@@ -69,7 +69,11 @@ EXPECTED = {
 # Measured suppressed-key count on origin/main before and after this change.
 # Unchanged by construction: this PR re-classes, it does not suppress or
 # un-suppress anything.
-CENSUS = 275
+# 275 -> 278 on 2026-12-03: FBTC/FGOLD/FUST suppressed as impersonation
+# risk. NOTE: this whole-file census is also pinned in
+# tests/test_curation_walker_9.py::test_suppressed_total, so every
+# curation pass must bump BOTH. Worth consolidating to one home.
+CENSUS = 278
 
 
 @pytest.fixture(scope="module")
