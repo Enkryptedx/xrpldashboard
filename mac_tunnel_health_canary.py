@@ -46,10 +46,16 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import ssl
 import subprocess
 import sys
 import urllib.error
 import urllib.request
+
+try:  # house convention: geoip_health_canary.py, rlusd_live.py, token_issuer_flags_walker.py
+    import certifi
+except ImportError:  # pragma: no cover - certifi is in the venv; degrade loudly, don't crash
+    certifi = None
 
 
 WALKER_NAME = "mac_tunnel_health_canary"
@@ -92,16 +98,47 @@ def _uid() -> str:
     return str(os.getuid())
 
 
+def sig_ssl_context() -> ssl.SSLContext | None:
+    """TLS context for the HTTPS probe, trusting certifi's CA bundle.
+
+    This interpreter is the python.org framework build
+    (`sys.base_prefix` = /Library/Frameworks/Python.framework/Versions/3.14)
+    whose "Install Certificates.command" has never been run, so
+    `ssl.get_default_verify_paths().openssl_cafile` points at
+    `.../etc/openssl/cert.pem` which DOES NOT EXIST. The consequence is
+    that a bare `ssl.create_default_context()` loads **0** CA
+    certificates and every HTTPS call raises
+    `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate`.
+
+    Verified 2026-12-03: the first live tick of the redesigned canary
+    failed on exactly that, reporting `sig_unreachable` while `curl`
+    (which uses the system trust store, not Python's) got 403 from the
+    same URL. The tunnel was healthy; the probe was not.
+
+    Passing `cafile=certifi.where()` loads 118 CAs and is independent of
+    the interpreter's broken default, so this cannot regress if the
+    framework's cert.pem stays missing.
+    """
+    if certifi is None:
+        return None
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 # --------------------------------------------------------------- fetchers ---
 # Split out so the classifiers below are pure and testable without a
 # network, a launchd, or a running connector.
 
 
-def _fetch_url(url: str, timeout: int = PROBE_TIMEOUT) -> tuple[int | None, str, str]:
-    """Return (status, body, error). status None means no HTTP reply at all."""
+def _fetch_url(url: str, timeout: int = PROBE_TIMEOUT,
+               context: ssl.SSLContext | None = None) -> tuple[int | None, str, str]:
+    """Return (status, body, error). status None means no HTTP reply at all.
+
+    `context` is passed through to urlopen for HTTPS probes; urllib
+    ignores it for plain http, so the loopback /ready probe is unaffected.
+    """
     req = urllib.request.Request(url, headers={"User-Agent": f"{WALKER_NAME}/1"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=context) as resp:
             body = resp.read(4096).decode("utf-8", "replace")
             return resp.status, body, ""
     except urllib.error.HTTPError as e:  # a real HTTP status, just not 2xx
@@ -262,8 +299,9 @@ def main() -> int:
     r_status, r_body, r_err = _fetch_url(READY_URL)
     ready_ok, ready_reason, ready_count = classify_ready(r_status, r_body, r_err)
 
-    # edge -> origin
-    s_status, s_body, s_err = _fetch_url(SIG_URL)
+    # edge -> origin. Explicit certifi trust: this interpreter's default
+    # context carries 0 CAs (see sig_ssl_context).
+    s_status, s_body, s_err = _fetch_url(SIG_URL, context=sig_ssl_context())
     sig_ok, sig_reason = classify_sig(s_status, s_body, s_err)
 
     findings: list[dict] = []
