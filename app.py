@@ -431,6 +431,35 @@ _NODE_TZ = ZoneInfo("America/Indiana/Indianapolis")
 _CHIP_TZ = ZoneInfo("America/New_York")
 
 
+def chip_time_strings(fetched_at):
+    """("3:50 PM", "measured 3:50:14 PM ET (20:50:14 UTC)") from fetched_at.
+
+    PURE, and called by the context processor rather than duplicated there,
+    so a test locks the real call site instead of a copy of the f-string.
+
+    fetched_at is the moment the price was SAMPLED. Deliberately not now():
+    the chip must not claim a freshness it does not have.
+
+    Returns (None, None) for a missing/unusable stamp, so the template's
+    existing `{% if %}` keeps the freshness marker off rather than printing
+    a half-formed time.
+    """
+    if not fetched_at:
+        return None, None
+    try:
+        utc = datetime.fromtimestamp(int(fetched_at), timezone.utc)
+    except (TypeError, ValueError, OSError, OverflowError):
+        return None, None
+    et = utc.astimezone(_CHIP_TZ)
+    # %-I is glibc-only, so the 12-hour hour is arithmetic. midnight -> 12.
+    h12 = et.hour % 12 or 12
+    ampm = "AM" if et.hour < 12 else "PM"
+    return (
+        f"{h12}:{et:%M} {ampm}",
+        f"measured {h12}:{et:%M:%S} {ampm} ET ({utc:%H:%M:%S} UTC)",
+    )
+
+
 def datetime_to_et_first(value):
     """Jinja filter: render an instant Eastern-first with UTC in parentheses,
     converted ON THE SERVER so crawlers and no-JS readers see the real local
@@ -1847,16 +1876,9 @@ def inject_xrp_usd():
         # sits between the XRPCHIP markers that app.py regex-replaces in a
         # cached body, and that region must carry no template logic. A
         # server-side string keeps the template to plain substitution.
-        fetched_et_hhmm = None
+        fetched_et_hhmm, _measured = chip_time_strings(fetched_at)
         chip_title = xrp_usd_source_line()
-        if fetched_at:
-            _utc = datetime.fromtimestamp(int(fetched_at), timezone.utc)
-            _et = _utc.astimezone(_CHIP_TZ)
-            _h12 = _et.hour % 12 or 12
-            _ampm = "AM" if _et.hour < 12 else "PM"
-            fetched_et_hhmm = f"{_h12}:{_et:%M} {_ampm}"
-            _measured = (f"measured {_h12}:{_et:%M:%S} {_ampm} ET "
-                         f"({_utc:%H:%M:%S} UTC)")
+        if _measured:
             chip_title = f"{_measured}\n{chip_title}" if chip_title else _measured
         return {
             "live_xrp_usd": rate,
