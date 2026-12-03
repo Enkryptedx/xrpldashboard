@@ -1125,46 +1125,40 @@ def check_one(label: str, ceiling_seconds: int) -> dict:
     }
 
 
+# Declared to walker_health by write_walker_health_start. The old
+# hand-rolled UPSERT hardcoded 3600 in four places; it lives here now.
+WALKER_NAME = "dockvault_mirror_freshness_canary"
+CADENCE_SECONDS = 3600
+
+
 def _write_walker_health(ok_count: int, fail_count: int,
                          failures: list[dict], all_results: list[dict]) -> None:
-    """Write one walker_health row. See public_route_200_canary for
-    the same schema pattern.
+    """Write this canary's walker_health row via the shared writers.
 
     LIVENESS vs FINDINGS (fixed 2026-11-28 after a self-sustaining loop).
 
     This canary's own row is judged by the generic staleness rule, which reads
-    last_success_at. The failure branch used to leave last_success_at
-    untouched, so ANY finding froze this canary's own liveness clock. Once the
-    frozen clock passed its own 2h ceiling, the canary's own staleness became
-    a finding -- which kept fail_count >= 1, which kept last_success_at
-    frozen. A closed loop that could never clear itself, no matter how
-    healthy the fleet became.
+    last_success_at. Its JOB is to report findings, so if a run WITH findings
+    withheld that stamp, the canary would page for itself the moment it found
+    anything -- a loop that sustains itself. So last_success_at advances on
+    every run that COMPLETES, via write_walker_health_end(alive=True).
 
-    Observed on 2026-11-28 (UTC ticks, hourly and on time throughout):
-
-        21:56:58  105 fresh, 0 stale  rc=0  -> last_success_at advanced
-        22:56:59  105 fresh, 1 stale  rc=1  -> frozen (declare:token_facts_writer)
-        23:57:01  105 fresh, 1 stale  rc=1  -> frozen (ITSELF, 2.0h vs 2.0h)
-        00:57:02  105 fresh, 1 stale  rc=1  -> frozen (ITSELF, 3.0h vs 2.0h)
-
-    One unrelated finding at 22:56 seeded it; by 23:57 the only finding left
-    WAS the canary's own staleness. Nothing was wrong with the schedule.
-
-    The error was treating "this canary reported findings" as "this canary
-    failed". A canary that reports findings has done its job. Findings are
-    facts about OTHER jobs and belong on the findings_count axis, which still
-    pages exactly as before. Liveness means "did I complete a run".
-
-    So last_success_at now advances on EVERY COMPLETED RUN, with findings or
-    without. last_run_ok, last_failure_at, consecutive_failures and
-    findings_count are all left exactly as they were, so L1 paging is
-    untouched. A run that CRASHES never reaches this function at all, so a
-    genuinely dead canary still goes stale -- which is the property that makes
-    the signal worth having.
+    consecutive_failures and findings_count are left exactly as the shared
+    writer sets them, so L1 paging on the findings axis is untouched. A run
+    that CRASHES never reaches this function at all, so a genuinely dead
+    canary still goes stale -- the property that makes the signal worth
+    having.
 
     This is the same mistake as disk_alert_canary's wrapper withholding its
     stamp on a finding, one layer up: there the canary could not prove it was
     alive, here it could not prove it after the first finding.
+
+    Routed through db.write_walker_health_start/_end 2026-12-02 (Charlie)
+    instead of its own hand-rolled UPSERT, so the canary also gets
+    walker_runs history like every other walker. The columns written are the
+    same ones the old SQL wrote, including cadence_seconds=CADENCE_SECONDS
+    (start COALESCEs it, so the declared cadence survives) -- the generic
+    rule above would flag UNDECLARED-CADENCE on its own row otherwise.
     """
     try:
         sys.path.insert(0, "/Users/charliebruce/xrpl_test")
@@ -1173,69 +1167,40 @@ def _write_walker_health(ok_count: int, fail_count: int,
             print("[dockvault_mirror_canary] pg not available; skipping walker_health write",
                   file=sys.stderr, flush=True)
             return
-        with db.pg_connect() as conn:
-            with conn.cursor() as cur:
-                msg = json.dumps({
-                    "ok": ok_count, "fail": fail_count,
-                    "failures": [(f["label"], f["reason"], f["age_seconds"])
-                                 for f in failures],
-                    "all": [(r["label"], r["age_seconds"]) for r in all_results],
-                })
-                now = dt.datetime.now(dt.timezone.utc)
-                if fail_count == 0:
-                    cur.execute(
-                        """
-                        INSERT INTO walker_health
-                            (walker_name, last_run_started, last_run_completed,
-                             last_run_ok, last_run_message, last_success_at,
-                             consecutive_failures, cadence_seconds, findings_count)
-                        VALUES (%s, %s, %s, TRUE, %s, %s, 0, 3600, 0)
-                        ON CONFLICT (walker_name) DO UPDATE
-                        SET last_run_started = EXCLUDED.last_run_started,
-                            last_run_completed = EXCLUDED.last_run_completed,
-                            last_run_ok = TRUE,
-                            last_run_message = EXCLUDED.last_run_message,
-                            last_success_at = EXCLUDED.last_success_at,
-                            consecutive_failures = 0,
-                            cadence_seconds = 3600,
-                            findings_count = 0
-                        """,
-                        ("dockvault_mirror_freshness_canary", now, now, msg, now),
-                    )
-                else:
-                    cur.execute(
-                        """
-                        INSERT INTO walker_health
-                            (walker_name, last_run_started, last_run_completed,
-                             last_run_ok, last_run_message, last_failure_at,
-                             last_success_at, cadence_seconds, findings_count)
-                        VALUES (%s, %s, %s, FALSE, %s, %s, %s, 3600, %s)
-                        ON CONFLICT (walker_name) DO UPDATE
-                        SET last_run_started = EXCLUDED.last_run_started,
-                            last_run_completed = EXCLUDED.last_run_completed,
-                            last_run_ok = FALSE,
-                            last_run_message = EXCLUDED.last_run_message,
-                            last_failure_at = EXCLUDED.last_failure_at,
-                            -- LIVENESS, not success: see the docstring. Advancing
-                            -- this on a run WITH findings is what breaks the
-                            -- self-sustaining loop. consecutive_failures and
-                            -- findings_count below are untouched, so paging is
-                            -- unchanged; a crashed run never reaches this SQL.
-                            last_success_at = EXCLUDED.last_success_at,
-                            consecutive_failures = walker_health.consecutive_failures + 1,
-                            cadence_seconds = 3600,
-                            findings_count = EXCLUDED.findings_count
-                        """,
-                        ("dockvault_mirror_freshness_canary", now, now, msg, now,
-                         now, fail_count),
-                    )
-                conn.commit()
+        msg = json.dumps({
+            "ok": ok_count, "fail": fail_count,
+            "failures": [(f["label"], f["reason"], f["age_seconds"])
+                         for f in failures],
+            "all": [(r["label"], r["age_seconds"]) for r in all_results],
+        })
+        # alive=True: a completed run proves liveness even when it reports
+        # findings. ok=False still increments consecutive_failures and still
+        # sets findings_count, so nothing about paging changes.
+        db.write_walker_health_end(
+            WALKER_NAME,
+            ok=(fail_count == 0),
+            message=msg,
+            findings_count=fail_count,
+            alive=True,
+        )
     except Exception as e:
         print(f"[dockvault_mirror_canary] walker_health write failed: {type(e).__name__}: {e}",
               file=sys.stderr, flush=True)
 
-
 def main() -> int:
+    # Start-of-run write: stamps last_run_started + the 'run_in_progress'
+    # sentinel and opens the walker_runs row. Never fatal -- a canary that
+    # cannot reach PG must still perform its checks and print them.
+    try:
+        sys.path.insert(0, "/Users/charliebruce/xrpl_test")
+        import db
+        if db.pg_available():
+            db.write_walker_health_start(WALKER_NAME,
+                                         cadence_seconds=CADENCE_SECONDS)
+    except Exception as e:
+        print(f"[dockvault_mirror_canary] walker_health start failed: "
+              f"{type(e).__name__}: {e}", file=sys.stderr, flush=True)
+
     results = []
     failures = []
     ok_count = 0

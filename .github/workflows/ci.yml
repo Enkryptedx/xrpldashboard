@@ -1153,6 +1153,21 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_hours_active_distinct.py -q
 
+      - name: LP tokens are exempt from the identity tier ladder (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_lp_token_tier_exempt.py -q
+
+      - name: no #231 canvas debug hooks in production code (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_no_canvas_debug_hooks.py -q
+
+      - name: walker_health alive=True is liveness, not success (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_walker_health_alive.py -q
+
       # /tokens hero lifted into _compute_hero_30d (pure) + _cached_hero_30d
       # (ttl 300s). Live sub-stage enrich.hero was the largest cost
       # (531-1734 ms/probe): ~530 ms compute over the 1,500-row 30-day

@@ -31,6 +31,16 @@ The two axes these tests pin apart:
 And the property that keeps the liveness signal honest: a run that CRASHES
 never reaches the write at all, so a genuinely dead canary still goes stale.
 Without that, this fix would just be a lie that always says "alive".
+
+RETIRED EXPECTATIONS, 2026-12-02: the canary no longer hand-rolls its own
+UPSERT -- it calls db.write_walker_health_start/_end(alive=True), so it also
+gains walker_runs history. Every PROPERTY below is unchanged and still
+asserted; only the SQL TEXT moved, because the statement now comes from the
+shared writer ("last_success_at = now()" rather than
+"last_success_at = EXCLUDED.last_success_at", and lowercase true/false).
+These tests therefore drive the REAL db.write_walker_health_end with only its
+retry/runs helpers stubbed, so they stay end-to-end over the actual SQL
+instead of trusting that the writer was merely called.
 """
 
 import datetime as dt
@@ -77,14 +87,29 @@ class Conn:
         return False
 
 
-def _run_write(monkeypatch, fail_count, failures=None):
+def _run_write(monkeypatch, fail_count, failures=None, writer_raises=False):
+    """Drive C._write_walker_health over the REAL shared writer.
+
+    Only _writer_execute_with_retry (so no DB is touched) and the walker_runs
+    helpers are stubbed -- the SQL under assertion is the statement
+    db.write_walker_health_end really builds.
+    """
+    import db as real_db
+
     cur = Cur()
-    conn = Conn(cur)
-    fake_db = type("db", (), {
-        "pg_available": staticmethod(lambda: True),
-        "pg_connect": staticmethod(lambda *a, **k: conn),
-    })
-    monkeypatch.setitem(__import__("sys").modules, "db", fake_db)
+
+    def _capture(category, do_write):
+        if writer_raises:
+            raise RuntimeError("canary died mid-write")
+        do_write(Conn(cur))
+
+    monkeypatch.setattr(real_db, "pg_available", lambda: True, raising=True)
+    monkeypatch.setattr(real_db, "_writer_execute_with_retry", _capture,
+                        raising=True)
+    monkeypatch.setattr(real_db, "_walker_runs_finish",
+                        lambda *a, **k: None, raising=True)
+    monkeypatch.setattr(real_db, "_walker_runs_sweep_if_due",
+                        lambda *a, **k: None, raising=True)
     failures = failures if failures is not None else (
         [{"label": "some_other_job", "reason": "stale", "age_seconds": 99}]
         if fail_count else []
@@ -92,50 +117,53 @@ def _run_write(monkeypatch, fail_count, failures=None):
     C._write_walker_health(ok_count=105, fail_count=fail_count,
                            failures=failures,
                            all_results=[{"label": "x", "age_seconds": 1}])
-    return cur, conn
+    return cur
 
 
 # ── the fix: findings still refresh liveness ─────────────────────────
 
 def test_a_run_with_findings_still_refreshes_its_own_liveness(monkeypatch):
     """THE regression. A finding must not freeze the canary's own clock."""
-    cur, conn = _run_write(monkeypatch, fail_count=1)
+    cur = _run_write(monkeypatch, fail_count=1)
     assert cur.calls, "no SQL executed"
     sql, params = cur.calls[-1]
+    assert "INSERT INTO walker_health" in sql, sql
     assert "last_success_at" in sql, (
         "the failure branch must write last_success_at as a LIVENESS signal; "
         "withholding it is what created the self-sustaining loop"
     )
-    assert "last_success_at = EXCLUDED.last_success_at" in sql, sql
-    assert conn.commits == 1
+    assert "last_success_at = now()" in sql, sql
+    assert "last_run_ok = false" in sql, sql
 
 
 def test_a_clean_run_still_refreshes_liveness(monkeypatch):
     """The zero-finding path must keep working unchanged."""
-    cur, _ = _run_write(monkeypatch, fail_count=0)
+    cur = _run_write(monkeypatch, fail_count=0)
     sql, _ = cur.calls[-1]
-    assert "last_success_at = EXCLUDED.last_success_at" in sql
+    assert "last_success_at = now()" in sql, sql
 
 
 def test_findings_still_travel_on_the_findings_axis(monkeypatch):
     """Paging must be untouched: findings_count carries the count, failures
     still increment, last_run_ok is still FALSE. If this fix had quietly
     turned a finding into a success, the L1 pager would go blind."""
-    cur, _ = _run_write(monkeypatch, fail_count=3)
+    cur = _run_write(monkeypatch, fail_count=3)
     sql, params = cur.calls[-1]
-    assert "last_run_ok = FALSE" in sql, sql
+    assert "last_run_ok = false" in sql, sql
     assert "consecutive_failures = walker_health.consecutive_failures + 1" in sql, sql
     assert "findings_count = EXCLUDED.findings_count" in sql, sql
-    assert "last_failure_at = EXCLUDED.last_failure_at" in sql, sql
-    assert 3 in params, f"fail_count must reach the params: {params}"
+    assert "last_failure_at = now()" in sql, sql
+    assert 3 in list(params), f"fail_count must reach the params: {params}"
 
 
 def test_clean_run_resets_failures_and_findings(monkeypatch):
-    cur, _ = _run_write(monkeypatch, fail_count=0)
-    sql, _ = cur.calls[-1]
-    assert "consecutive_failures = 0" in sql
-    assert "findings_count = 0" in sql
-    assert "last_run_ok = TRUE" in sql
+    cur = _run_write(monkeypatch, fail_count=0)
+    sql, params = cur.calls[-1]
+    assert "consecutive_failures = 0" in sql, sql
+    assert "last_run_ok = true" in sql, sql
+    # findings_count now travels as a bound param rather than a SQL literal
+    assert "findings_count = EXCLUDED.findings_count" in sql, sql
+    assert 0 in list(params), f"a clean run must bind 0 findings: {params}"
 
 
 # ── the honesty guard: a crash must NOT refresh liveness ─────────────
@@ -148,37 +176,25 @@ def test_a_run_that_crashes_does_not_refresh_liveness(monkeypatch):
     END of a completed run, so a crash on the way there leaves the clock
     frozen, which is exactly what we want to page on.
     """
-    cur = Cur()
-    conn = Conn(cur)
-
-    def boom(*a, **k):
-        raise RuntimeError("canary died mid-check")
-
-    fake_db = type("db", (), {
-        "pg_available": staticmethod(lambda: True),
-        "pg_connect": staticmethod(boom),
-    })
-    monkeypatch.setitem(__import__("sys").modules, "db", fake_db)
+    # Simulated by the shared writer raising mid-write. Before the 2026-12-02
+    # reroute this patched pg_connect; that would now pass for the WRONG
+    # reason (the stub simply lacking the new method), which is no proof.
+    cur = _run_write(monkeypatch, fail_count=1, writer_raises=True)
     # _write_walker_health swallows its own exceptions by design (a DB blip
     # must not kill the check), so the proof is that NO SQL ran.
-    C._write_walker_health(105, 1, [{"label": "x", "reason": "y",
-                                     "age_seconds": 1}], [])
     assert cur.calls == [], "a crashed run must not write a liveness stamp"
-    assert conn.commits == 0
 
 
 def test_no_write_at_all_when_pg_unavailable(monkeypatch):
     """Same property via the other early exit."""
+    import db as real_db
+
     cur = Cur()
-    conn = Conn(cur)
-    fake_db = type("db", (), {
-        "pg_available": staticmethod(lambda: False),
-        "pg_connect": staticmethod(lambda *a, **k: conn),
-    })
-    monkeypatch.setitem(__import__("sys").modules, "db", fake_db)
+    monkeypatch.setattr(real_db, "pg_available", lambda: False, raising=True)
+    monkeypatch.setattr(real_db, "_writer_execute_with_retry",
+                        lambda c, do: do(Conn(cur)), raising=True)
     C._write_walker_health(105, 1, [], [])
     assert cur.calls == []
-    assert conn.commits == 0
 
 
 def test_main_still_returns_nonzero_on_findings():

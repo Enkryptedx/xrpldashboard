@@ -5535,7 +5535,8 @@ def pause_walker(walker_name, reason=None, today=None):
         return False
 
 
-def write_walker_health_end(walker_name, ok, message=None, findings_count=None):
+def write_walker_health_end(walker_name, ok, message=None, findings_count=None,
+                            alive=False):
     """Update walker_health with the run outcome. On ok=True: stamps
     last_success_at=now() and zeroes consecutive_failures. On ok=False:
     stamps last_failure_at=now() and increments consecutive_failures.
@@ -5549,6 +5550,19 @@ def write_walker_health_end(walker_name, ok, message=None, findings_count=None):
     Only true run failures (crash/timeout/subprocess broke) set ok=False
     and increment consecutive_failures. Pass None (default) to leave the
     column untouched; pass 0 to explicitly clear it after fixes land.
+
+    alive=True means "this run COMPLETED and reported, so the walker proved
+    it is alive" — it advances last_success_at even on ok=False. That column
+    is what l1_pager's walker_stale reads (row age > max(cadence*3, 24h)), so
+    for a canary whose JOB is to report findings, ok=False on every run would
+    otherwise freeze last_success_at and page for a walker that is running
+    perfectly. consecutive_failures and findings_count are untouched by this
+    flag, so paging on the findings axis is unchanged, and a run that CRASHES
+    never reaches this function at all — a genuinely dead walker still goes
+    stale, which is the property that makes the signal worth having.
+
+    Default False: a plain failure must NOT advance last_success_at, or
+    last_success_at would lie to walker_stale.
 
     Charlie ruling 2026-09-21: a blank last_run_message on ok=False is
     a bug in the walker, not just the run. Fail LOUD here — the walker
@@ -5585,17 +5599,22 @@ def write_walker_health_end(walker_name, ok, message=None, findings_count=None):
                     (walker_name, message, findings_count),
                 )
             else:
+                # Fixed literals only — no caller data is interpolated here.
+                _alive_col = "last_success_at, " if alive else ""
+                _alive_val = "now(), " if alive else ""
+                _alive_set = "  last_success_at = now(), " if alive else ""
                 cur.execute(
                     "INSERT INTO walker_health "
                     "  (walker_name, last_run_started, last_run_completed, "
                     "   last_run_ok, last_run_message, last_failure_at, "
-                    "   consecutive_failures, findings_count) "
-                    "VALUES (%s, now(), now(), false, %s, now(), 1, %s) "
+                    f"   {_alive_col}consecutive_failures, findings_count) "
+                    f"VALUES (%s, now(), now(), false, %s, now(), {_alive_val}1, %s) "
                     "ON CONFLICT (walker_name) DO UPDATE SET "
                     "  last_run_completed = now(), "
                     "  last_run_ok = false, "
                     "  last_run_message = EXCLUDED.last_run_message, "
                     "  last_failure_at = now(), "
+                    f"{_alive_set}"
                     "  consecutive_failures = walker_health.consecutive_failures + 1, "
                     "  findings_count = EXCLUDED.findings_count",
                     (walker_name, message, findings_count),
