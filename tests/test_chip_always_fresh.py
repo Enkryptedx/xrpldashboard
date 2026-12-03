@@ -24,7 +24,11 @@ import pytest
 import app as A
 import price_oracle as PO
 
-STAMP_RE = re.compile(r"as of (\d{2}):(\d{2}) UTC")
+# The chip's stamp is Eastern 12-hour since 2026-12-03 ("as of 3:50 PM ET").
+# Used ONLY for structural checks -- how many chips a body carries, and
+# whether two surfaces agree. Freshness is asserted on fetched_at; see
+# _price_age_seconds.
+STAMP_RE = re.compile(r"as of (\d{1,2}:\d{2} (?:AM|PM)) ET")
 MAX_CHIP_AGE_S = 60          # == price_oracle.PRICE_TTL
 
 
@@ -50,18 +54,27 @@ def _bake(variant="desktop"):
                                **A.inject_xrp_usd())
 
 
-def _stamp_age_seconds(html, now=None):
-    """Age of the chip's 'as of HH:MM UTC' relative to `now`, in seconds."""
+def _price_age_seconds(fetched_at, now=None):
+    """Age of the price the chip is showing, from fetched_at itself.
+
+    Charlie ruling 2026-12-03: assert on fetched_at -- the moment the price
+    was SAMPLED -- not on the minutes rendered in the chip.
+
+    The old version parsed 'as of HH:MM UTC' back out of the HTML and did
+    minute arithmetic against now. That measured the FORMATTER, not the
+    freshness: it had to special-case midnight wrap, it silently assumed the
+    stamp was UTC, and it carried a 0-59s error from minute granularity. It
+    also broke outright the moment the chip switched to a 12-hour Eastern
+    clock, which is the wrong reason for a freshness test to go red.
+    """
+    return (now or time.time()) - int(fetched_at)
+
+
+def _chip_stamp(html):
+    """The rendered stamp, for tying the HTML back to a known fetched_at."""
     m = STAMP_RE.search(html)
     assert m, f"no as-of stamp in rendered chip: {html[:200]!r}"
-    now = time.gmtime(now or time.time())
-    stamp_min = int(m.group(1)) * 60 + int(m.group(2))
-    now_min = now.tm_hour * 60 + now.tm_min
-    delta = now_min - stamp_min
-    if delta < 0:            # wrapped midnight
-        delta += 24 * 60
-    # The stamp has minute granularity, so a fresh chip reads 0-59s behind.
-    return delta * 60 + now.tm_sec
+    return m.group(1)
 
 
 # ── the defect itself ──────────────────────────────────────────────────
@@ -69,22 +82,29 @@ def _stamp_age_seconds(html, now=None):
 def test_a_thirty_minute_old_body_still_yields_a_chip_under_60s_old():
     """THE regression test Charlie specified."""
     # A body baked half an hour ago, carrying a half-hour-old stamp.
-    _serving(fetched_at=time.time() - 30 * 60)
+    stale_at = time.time() - 30 * 60
+    _serving(fetched_at=stale_at)
     baked = "<html><body>" + _bake() + "</body></html>"
-    baked_age = _stamp_age_seconds(baked)
+    baked_age = _price_age_seconds(stale_at)
     assert baked_age > 25 * 60, f"fixture is not actually stale: {baked_age}s"
+    assert _chip_stamp(baked) == A.chip_time_strings(stale_at)[0], (
+        "the baked chip must show the STALE fetched_at it was rendered from")
 
     # The price itself refreshes on its own 60s cycle.
-    _serving(fetched_at=time.time())
+    fresh_at = time.time()
+    _serving(fetched_at=fresh_at)
 
     with A.app.test_request_context("/"):
         out = A._refresh_xrp_chip(baked)
 
     assert out is not None, "refresh abandoned a body it should have fixed"
-    age = _stamp_age_seconds(out)
+    age = _price_age_seconds(fresh_at)
     assert age < MAX_CHIP_AGE_S, (
         f"chip inside a 30-minute-old body is {age}s old; "
         f"must be under {MAX_CHIP_AGE_S}s")
+    # And the rendered stamp is the FRESH one, not the baked-in stale one.
+    assert _chip_stamp(out) == A.chip_time_strings(fresh_at)[0]
+    assert _chip_stamp(out) != _chip_stamp(baked), "chip was not refreshed"
     # The surrounding (expensive) markup is untouched.
     assert out.startswith("<html><body>") and out.endswith("</body></html>")
 
@@ -97,14 +117,15 @@ def test_both_variants_are_refreshed_in_one_body():
     baked = "<html>" + _bake("desktop") + "<hr>" + _bake("mobile") + "</html>"
     assert len(STAMP_RE.findall(baked)) == 2
 
-    _serving(fetched_at=time.time())
+    fresh_at = time.time()
+    _serving(fetched_at=fresh_at)
     with A.app.test_request_context("/"):
         out = A._refresh_xrp_chip(baked)
 
     stamps = STAMP_RE.findall(out)
     assert len(stamps) == 2, f"expected two chips, got {stamps}"
     assert len(set(stamps)) == 1, f"the two surfaces disagree: {stamps}"
-    assert _stamp_age_seconds(out) < MAX_CHIP_AGE_S
+    assert _price_age_seconds(fresh_at) < MAX_CHIP_AGE_S
 
 
 def test_markers_survive_the_round_trip_so_refresh_can_repeat():

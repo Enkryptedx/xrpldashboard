@@ -423,6 +423,42 @@ app.jinja_env.filters["unix_utc"] = _unix_utc
 # is handled by the tz data, never by us.
 _NODE_TZ = ZoneInfo("America/Indiana/Indianapolis")
 
+# The price chip's clock (Charlie ruling 2026-12-03). DELIBERATELY NOT
+# _NODE_TZ: that one is Indianapolis, the rippled node's own zone, and it
+# does not always share Eastern's offset. The chip is read by visitors, so
+# it uses Eastern; ZoneInfo handles the DST transition, which a fixed
+# -0500/-0400 offset would get wrong twice a year.
+_CHIP_TZ = ZoneInfo("America/New_York")
+
+
+def chip_time_strings(fetched_at):
+    """("3:50 PM", "measured 3:50:14 PM ET (20:50:14 UTC)") from fetched_at.
+
+    PURE, and called by the context processor rather than duplicated there,
+    so a test locks the real call site instead of a copy of the f-string.
+
+    fetched_at is the moment the price was SAMPLED. Deliberately not now():
+    the chip must not claim a freshness it does not have.
+
+    Returns (None, None) for a missing/unusable stamp, so the template's
+    existing `{% if %}` keeps the freshness marker off rather than printing
+    a half-formed time.
+    """
+    if not fetched_at:
+        return None, None
+    try:
+        utc = datetime.fromtimestamp(int(fetched_at), timezone.utc)
+    except (TypeError, ValueError, OSError, OverflowError):
+        return None, None
+    et = utc.astimezone(_CHIP_TZ)
+    # %-I is glibc-only, so the 12-hour hour is arithmetic. midnight -> 12.
+    h12 = et.hour % 12 or 12
+    ampm = "AM" if et.hour < 12 else "PM"
+    return (
+        f"{h12}:{et:%M} {ampm}",
+        f"measured {h12}:{et:%M:%S} {ampm} ET ({utc:%H:%M:%S} UTC)",
+    )
+
 
 def datetime_to_et_first(value):
     """Jinja filter: render an instant Eastern-first with UTC in parentheses,
@@ -1829,11 +1865,28 @@ def inject_xrp_usd():
         fetched_hhmm = None
         if fetched_at:
             fetched_hhmm = time.strftime("%H:%M", time.gmtime(int(fetched_at)))
+        # Eastern, 12-hour, no leading zero (Charlie ruling 2026-12-03).
+        #
+        # Both strings are derived from fetched_at -- the moment the price was
+        # SAMPLED -- not from now(), so the chip cannot claim a freshness it
+        # does not have. %-I is not portable (glibc-only), so the 12-hour hour
+        # is computed arithmetically.
+        #
+        # The title is composed HERE, not in the template: the chip markup
+        # sits between the XRPCHIP markers that app.py regex-replaces in a
+        # cached body, and that region must carry no template logic. A
+        # server-side string keeps the template to plain substitution.
+        fetched_et_hhmm, _measured = chip_time_strings(fetched_at)
+        chip_title = xrp_usd_source_line()
+        if _measured:
+            chip_title = f"{_measured}\n{chip_title}" if chip_title else _measured
         return {
             "live_xrp_usd": rate,
             "live_xrp_usd_sources": xrp_usd_sources(),
             "live_xrp_usd_fetched_at": fetched_at,
             "live_xrp_usd_fetched_hhmm": fetched_hhmm,
+            "live_xrp_usd_fetched_et_hhmm": fetched_et_hhmm,
+            "live_xrp_usd_chip_title": chip_title,
             "live_xrp_usd_check_failed": check_failed,
             # Visitor copy. The strings live in price_health so the page and
             # the decision cannot drift apart.
@@ -1852,6 +1905,8 @@ def inject_xrp_usd():
             "live_xrp_usd_sources": [],
             "live_xrp_usd_fetched_at": None,
             "live_xrp_usd_fetched_hhmm": None,
+            "live_xrp_usd_fetched_et_hhmm": None,
+            "live_xrp_usd_chip_title": "",
             "live_xrp_usd_check_failed": True,
             "live_xrp_usd_source_line": "",
             "live_xrp_usd_failure_header": "XRP price unavailable",

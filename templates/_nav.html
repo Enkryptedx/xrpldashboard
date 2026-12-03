@@ -23,16 +23,23 @@
     color: var(--cyan);
     text-shadow: 0 0 10px rgba(34,211,238,0.35);
   }
+  /* PLACEMENT ONLY (Charlie ruling 2026-12-03). The chip's appearance --
+     border, background, colour, radius, font-family, the .src treatment --
+     moved to static/xrp-chip.css under .xrp-price-chip, loaded once via
+     _vibes_head.html. It was declared here AND in wallet.html, which is how
+     the two surfaces could drift apart.
+
+     What stays is how the chip FITS the nav bar: its tighter padding and the
+     11px bar type size. Both legitimately differ from the wallet pill, which
+     sits in a narrow identity column and uses var(--fs-2xs).
+
+     Selector stays .nav .xrp-chip, not .xrp-price-chip: the element carries
+     both classes, and .nav .xrp-chip (0,2,0) outranks the shared base
+     (0,1,0), so these overrides win without !important. */
   .nav .xrp-chip {
-    display: inline-flex; align-items: center; gap: 0.35em;
-    padding: 0.15em 0.6em; border-radius: 999px;
-    border: 1px solid rgba(34,211,238,0.32);
-    background: rgba(34,211,238,0.06);
-    color: rgba(220,235,255,0.92);
-    font-family: var(--mono, monospace); font-size: 11px;
-    letter-spacing: 0.04em;
+    padding: 0.15em 0.6em;
+    font-size: 11px;
   }
-  .nav .xrp-chip .src { color: rgba(160,180,210,0.6); font-size: 0.85em; }
   .nav .lang-switch {
     position: relative; display: inline-block;
     margin-left: 0.4em;

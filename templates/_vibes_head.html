@@ -9,6 +9,13 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/geist@1.3.1/dist/fonts/geist-mono/style.min.css"
       integrity="sha384-HYhuLi8gbUIFB7qI7h6aaSkOCl4lKe5iE8iCH1sil2VkcHpWxdcf8d8FO2v+x4ZX"
       crossorigin="anonymous">
+{# XRP/USD price chip base styles, in ONE place (Charlie ruling 2026-12-03).
+   Previously redeclared in _nav.html and wallet.html. Loaded here because
+   every surface that renders the chip already includes this partial, and it
+   is included AFTER the page's own <style>, so these rules win on source
+   order. Keyed on .xrp-price-chip, never .xrp-chip -- index.html's unscoped
+   .xrp-chip is a different component (the constellation chips). #}
+<link rel="stylesheet" href="{{ url_for('static', filename='xrp-chip.css') }}">
 <style>
   /* Geist swap — overrides whatever the page declared earlier. */
   :root {

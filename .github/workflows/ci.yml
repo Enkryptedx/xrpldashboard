@@ -2018,3 +2018,13 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_walker_health_progress.py -q
+
+      # Price chip Eastern clock + CSS consolidation (2026-12-03). Pins the
+      # 12-hour no-leading-zero stamp, that it derives from fetched_at and not
+      # now(), DST via America/New_York (not _NODE_TZ), both classes still
+      # emitted (xrp-chip is keyed on by _static_unavailable_chip and _hovers),
+      # the XRPCHIP markers surviving, and index's constellation rules untouched.
+      - name: price chip reads Eastern 12-hour and its CSS has one home (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_chip_et_time.py -q
