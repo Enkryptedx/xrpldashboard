@@ -911,7 +911,17 @@ CREATE TABLE IF NOT EXISTS walker_health (
     -- via l1_pager.check_walker_findings). Conflating findings with
     -- consecutive_failures pages after 2 clean runs of a walker doing its
     -- job correctly. Introduced 2026-08-29 alongside pip_audit_walker.
-    findings_count        INTEGER
+    findings_count        INTEGER,
+    -- last_progress_at: liveness DURING a long run, stamped at each
+    -- checkpoint by write_walker_health_progress(). NOT a freshness
+    -- signal -- it says the PROCESS is alive, not that the DATASET is
+    -- current, so readers must prefer it over last_success_at ONLY while
+    -- the run is in progress. Created by
+    -- migrations/2026_12_03_walker_health_last_progress_at.sql and by
+    -- nothing else: a runtime ALTER ... ADD COLUMN IF NOT EXISTS would
+    -- take a brief ACCESS EXCLUSIVE lock on this table, which every
+    -- walker writes on every tick (Charlie ruling 2026-12-03).
+    last_progress_at      TIMESTAMPTZ
 );
 
 -- bridge_signer_history — append-only ledger of Axelar XRPL Gateway
@@ -5627,6 +5637,99 @@ def write_walker_health_end(walker_name, ok, message=None, findings_count=None,
     _walker_runs_sweep_if_due()
 
 
+# Latched once per process: None = unknown, True = present, False = absent.
+# False means a DB rollback removed the column while this code is deployed;
+# the writer then no-ops silently after ONE log line instead of shouting on
+# every checkpoint of every long walk.
+_PROGRESS_COLUMN_PRESENT = None
+
+
+def _is_undefined_column(exc) -> bool:
+    """True for PostgreSQL 42703 undefined_column, however it is wrapped."""
+    sqlstate = getattr(getattr(exc, "diag", None), "sqlstate", None)
+    if sqlstate == "42703":
+        return True
+    return exc.__class__.__name__ == "UndefinedColumn"
+
+
+def write_walker_health_progress(walker_name, message=None):
+    """Stamp liveness DURING a long run. NEVER a success signal.
+
+    Touches last_progress_at and (optionally) last_run_message ONLY.
+    Deliberately does NOT touch last_success_at, last_run_ok,
+    last_failure_at, consecutive_failures or findings_count: advancing
+    freshness mid-pass would claim a half-rebuilt dataset is current,
+    which is the defect already on record against
+    dockvault_mirror_freshness_canary advancing last_success_at on a
+    FAILED run. A reader wanting freshness must still use
+    last_success_at; this column only answers "is the process alive".
+
+    Why it exists: rank_amms' daily full re-rank is a DESIGNED ~157-minute
+    pass (run_rank_amms.sh auto-resets past 20h), and between
+    write_walker_health_start and write_walker_health_end the row carried
+    no liveness at all -- so a correct long pass was indistinguishable
+    from a wedged one.
+
+    NO RUNTIME DDL (Charlie ruling 2026-12-03). The column comes only from
+    migrations/2026_12_03_walker_health_last_progress_at.sql. An
+    `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` here would take a brief
+    ACCESS EXCLUSIVE lock on walker_health -- the table every walker in
+    the fleet writes on every tick -- even when the column already
+    exists. Instead this tolerates the column being absent: it latches a
+    module flag, logs ONCE, and no-ops thereafter, which also makes a
+    rollback order-independent (the column can be dropped while this code
+    is still deployed without breaking any walker).
+
+    Keep the 'run_in_progress' prefix on any message passed here: that is
+    the sentinel write_walker_health_start sets and _walker_run_state
+    matches on, so a progress message that drops it would flip run_state
+    from 'running' to 'failed'.
+
+    Silent no-op when PG isn't configured, like its two siblings.
+    """
+    global _PROGRESS_COLUMN_PRESENT
+    if not pg_available():
+        return
+    if _PROGRESS_COLUMN_PRESENT is False:
+        return
+
+    def _do(conn):
+        global _PROGRESS_COLUMN_PRESENT
+        if _PROGRESS_COLUMN_PRESENT is False:
+            return
+        with conn.cursor() as cur:
+            try:
+                cur.execute(
+                    "UPDATE walker_health "
+                    "   SET last_progress_at = now(), "
+                    "       last_run_message = COALESCE(%s, last_run_message) "
+                    " WHERE walker_name = %s",
+                    (message, walker_name),
+                )
+            except Exception as exc:  # noqa: BLE001
+                if not _is_undefined_column(exc):
+                    raise
+                # Column absent (rolled back migration). Clear the aborted
+                # transaction, latch, log once, never shout again.
+                _PROGRESS_COLUMN_PRESENT = False
+                try:
+                    conn.rollback()
+                except Exception:  # noqa: BLE001
+                    pass
+                _log_err(
+                    f"write_walker_health_progress[{walker_name}]",
+                    "walker_health.last_progress_at is absent; progress "
+                    "heartbeats disabled for this process. Apply "
+                    "migrations/2026_12_03_walker_health_last_progress_at.sql "
+                    "to re-enable.",
+                )
+                return
+        _PROGRESS_COLUMN_PRESENT = True
+
+    _writer_execute_with_retry(
+        f"write_walker_health_progress[{walker_name}]", _do)
+
+
 def _walker_run_state(last_run_ok, last_run_completed, last_run_message):
     """Tri-state run status (Charlie ruling 2026-09-25, item: run_in_progress
     != ok=false). walker_health uses last_run_ok=False as BOTH the in-flight
@@ -5647,7 +5750,11 @@ def _walker_run_state(last_run_ok, last_run_completed, last_run_message):
     increments), so this is purely to stop humans mis-reading the row."""
     if last_run_ok:
         return "ok"
-    if last_run_completed is None and (last_run_message or "") == "run_in_progress":
+    # startswith, not ==: write_walker_health_progress() appends detail to the
+    # sentinel during a long run ('run_in_progress cursor=900/31496 pct=2.9'),
+    # and an exact-equality test would read a correctly-progressing walker as
+    # 'failed' the moment it stamped its first checkpoint (2026-12-03).
+    if last_run_completed is None and (last_run_message or "").startswith("run_in_progress"):
         return "running"
     return "failed"
 
@@ -5669,7 +5776,7 @@ def read_walker_health_all():
                     "       last_run_ok, last_run_message, "
                     "       last_success_at, last_failure_at, "
                     "       consecutive_failures, cadence_seconds, "
-                    "       findings_count "
+                    "       findings_count, last_progress_at "
                     "  FROM walker_health "
                     "  ORDER BY walker_name"
                 )
@@ -5693,6 +5800,7 @@ def read_walker_health_all():
                         "consecutive_failures": row[7],
                         "cadence_seconds": row[8],
                         "findings_count": row[9],
+                        "last_progress_at": row[10],
                         "last_success_age_seconds": (
                             round(age_secs, 1) if age_secs is not None else None
                         ),

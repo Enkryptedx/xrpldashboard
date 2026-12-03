@@ -1044,9 +1044,39 @@ def evaluate_walker_declarations(rows: list[dict]) -> list[dict]:
             results.append(_declaration_result(
                 f"declare:{name}", False, reason, None, limit))
         elif age > limit:
-            results.append(_declaration_result(
-                f"declare:{name}", False,
-                f"STALE {age / 3600:.1f}h vs {limit / 3600:.1f}h", age, limit))
+            # A DESIGNED long pass is not staleness (2026-12-03).
+            #
+            # rank_amms' daily full re-rank runs ~157 min: run_rank_amms.sh
+            # passes --reset once amm_ranked.json is older than 20h, and the
+            # walker then re-ranks ~31,496 pools. last_success_at therefore
+            # ages past the limit WHILE the walker is correctly working, and
+            # this arm reported it STALE -- the same class of mistake as the
+            # first_run_in_flight case above, one branch over.
+            #
+            # So prefer last_progress_at, but ONLY while the run is in
+            # progress AND that heartbeat is itself fresh. A run whose
+            # heartbeat has stopped for more than one cadence is genuinely
+            # wedged and must still surface -- that is the 17.5h
+            # supply_escrow_walker incident, and it stays a finding.
+            #
+            # last_progress_at is NOT a freshness signal, so the honest
+            # last-success age is still carried into the result and reported.
+            message = row.get("last_run_message") or ""
+            in_progress = (row.get("last_run_completed") is None
+                           and message.startswith("run_in_progress"))
+            progress_age = _age_seconds(row.get("last_progress_at"))
+            if (in_progress and progress_age is not None
+                    and progress_age <= cadence):
+                results.append(_declaration_result(
+                    f"declare:{name}", True,
+                    f"in_flight_progressing {progress_age / 60:.0f}m since "
+                    f"last checkpoint (last success {age / 3600:.1f}h)",
+                    age, limit))
+            else:
+                results.append(_declaration_result(
+                    f"declare:{name}", False,
+                    f"STALE {age / 3600:.1f}h vs {limit / 3600:.1f}h",
+                    age, limit))
         else:
             results.append(_declaration_result(
                 f"declare:{name}", True, "fresh", age, limit))

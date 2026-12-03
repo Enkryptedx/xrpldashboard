@@ -457,6 +457,28 @@ def _mirror_to_postgres(ranked, state, indexed_count):
                 "sourcing": _run_sourcing(),
             },
         )
+        # Liveness heartbeat for the DESIGNED long pass (2026-12-03).
+        #
+        # The daily full re-rank runs ~157 min (run_rank_amms.sh passes
+        # --reset once amm_ranked.json is older than 20h), while a normal
+        # run is a ~0.2 min no-op. Between write_walker_health_start and
+        # write_walker_health_end the health row carried NO liveness, so a
+        # correct long pass looked identical to a wedged one and read as
+        # stale. This rides the existing SAVE_EVERY checkpoint, so it adds
+        # one small UPDATE per checkpoint and no new round trip.
+        #
+        # Keeps the 'run_in_progress' PREFIX: that is the sentinel
+        # write_walker_health_start sets and _walker_run_state matches on.
+        # Never touches last_success_at / last_run_ok -- the dataset is
+        # half-rebuilt mid-pass and must not read as fresh.
+        cursor_now = state.get("cursor") or 0
+        pct = (100.0 * cursor_now / indexed_count) if indexed_count else 0.0
+        db.write_walker_health_progress(
+            WALKER_NAME,
+            message=(f"run_in_progress cursor={cursor_now}/{indexed_count} "
+                     f"pct={pct:.1f} errors={state.get('errors')} "
+                     f"skipped={state.get('skipped')}"),
+        )
         if _mirror_consec_failures:
             log(f"  postgres mirror recovered after {_mirror_consec_failures} consecutive failure(s)")
         _mirror_consec_failures = 0
