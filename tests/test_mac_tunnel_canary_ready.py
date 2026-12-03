@@ -261,3 +261,87 @@ def test_probes_are_local_or_the_public_hostname_only():
     assert mtc.SIG_URL.startswith("https://sig.xrpldashboard.com")
     assert mtc.SIG_EXPECT_STATUS == 403
     assert mtc.FAIL_AFTER_CONSECUTIVE == 2
+
+
+# ------------------------------------------- sig probe TLS trust (2026-12-03) ---
+# Regression: the first live tick of the redesigned canary reported
+# sig_unreachable with CERTIFICATE_VERIFY_FAILED while curl got 403 from the
+# same URL. This interpreter is the python.org framework build whose
+# "Install Certificates.command" was never run, so
+# ssl.get_default_verify_paths().openssl_cafile names a cert.pem that does not
+# exist and a bare ssl.create_default_context() loads ZERO CAs. The probe must
+# therefore carry certifi's bundle explicitly and must not depend on the
+# interpreter's default trust.
+
+import ssl as _ssl  # noqa: E402
+
+
+def _ca_less_context() -> _ssl.SSLContext:
+    """A context with no CA certificates - what this box's default really is."""
+    return _ssl.SSLContext(_ssl.PROTOCOL_TLS_CLIENT)
+
+
+def test_sig_ssl_context_loads_cas():
+    ctx = mtc.sig_ssl_context()
+    assert ctx is not None, "certifi missing from the venv"
+    assert ctx.cert_store_stats()["x509_ca"] > 0
+
+
+def test_sig_context_works_when_the_DEFAULT_context_has_no_cas(monkeypatch):
+    """THE PIN: simulate this box, where create_default_context() has 0 CAs.
+
+    A bare default must stay broken (proving the simulation is faithful)
+    while sig_ssl_context() still comes back with CAs, because it passes
+    cafile=certifi.where() instead of relying on the interpreter.
+    """
+    real = _ssl.create_default_context
+
+    def fake(*a, **kw):
+        if not kw.get("cafile") and not a:
+            return _ca_less_context()          # the broken default
+        return real(*a, **kw)                  # an explicit cafile still works
+
+    monkeypatch.setattr(mtc.ssl, "create_default_context", fake)
+    assert fake().cert_store_stats()["x509_ca"] == 0, "simulation not faithful"
+    ctx = mtc.sig_ssl_context()
+    assert ctx is not None
+    assert ctx.cert_store_stats()["x509_ca"] > 0, (
+        "sig probe must not depend on the interpreter's default CA trust")
+
+
+def test_sig_probe_passes_the_context_to_urlopen(monkeypatch):
+    seen = {}
+
+    class _Resp:
+        status = 403
+
+        def read(self, n=None):
+            return b""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=None, context=None):
+        seen["context"] = context
+        seen["url"] = req.full_url
+        return _Resp()
+
+    monkeypatch.setattr(mtc.urllib.request, "urlopen", fake_urlopen)
+    status, _, err = mtc._fetch_url(mtc.SIG_URL, context=mtc.sig_ssl_context())
+    assert status == 403 and err == ""
+    assert seen["url"] == mtc.SIG_URL
+    assert seen["context"] is not None, "HTTPS probe sent with no TLS context"
+    assert seen["context"].cert_store_stats()["x509_ca"] > 0
+
+
+def test_certifi_absent_degrades_without_crashing(monkeypatch):
+    monkeypatch.setattr(mtc, "certifi", None)
+    assert mtc.sig_ssl_context() is None, "must return None, not raise"
+
+
+def test_ready_probe_is_plain_http_so_trust_is_irrelevant():
+    assert mtc.READY_URL.startswith("http://"), (
+        "the loopback readiness probe must not need TLS trust at all")
