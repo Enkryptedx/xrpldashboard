@@ -11606,5 +11606,109 @@
     "name": "FIDC 1 - SERIE#1",
     "issuer_name": "Bora Antecipar",
     "suppressed": "owner_suppressed_unreviewed: a distinctly named instrument from this issuer that no pass has assessed. The issuer carries no on-ledger Domain, so no xrp-ledger.toml is discoverable, no citation is reachable and no tier can be earned; it is held unreviewed rather than rejected, and nothing in its own metadata declares it a test. owner decision 2026-11-27"
+  },
+  "067839299EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
+    "currency_hex": "067839299EA7F149C078EE7FF23316D97E28ECFB4710E295",
+    "currency_display": "M57135",
+    "issuer": "rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "ANTECIPE 1",
+    "issuer_name": "Bora Antecipar",
+    "suppressed": false
+  },
+  "067A658D4450C201D2DEA45102045FAFFC37247879EC9CA9:rfND6UTg3YyVmMU7Eg87ECLus97v2abFJS": {
+    "currency_hex": "067A658D4450C201D2DEA45102045FAFFC37247879EC9CA9",
+    "currency_display": "FBTC",
+    "issuer": "rfND6UTg3YyVmMU7Eg87ECLus97v2abFJS",
+    "source": "mpt_metadata",
+    "category": "other",
+    "name": "Fake Wrapped Bitcoin",
+    "desc": "Fake wrapped Bitcoin for XRPL MPT integration testing. NOT backed by any real asset. Do not use in production.",
+    "issuer_name": "RX (Test Issuer)",
+    "suppressed": "impersonation_risk_pending_review: self-declared \"Fake Wrapped Bitcoin\" on an MPT, a class anyone can mint and self-name; the display FBTC also collides with a US-listed spot Bitcoin ETF ticker. Issuer holds three sequential 'Fake ...' issuances (...658D/...658E/...658F) walked in one pass. Hidden until verified (2026-11-22 imitator rule)."
+  },
+  "05FAD644561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FAD644561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "FRG07",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "FRG07",
+    "issuer_name": "BFO Securitiza",
+    "suppressed": false
+  },
+  "067A658F4450C201D2DEA45102045FAFFC37247879EC9CA9:rfND6UTg3YyVmMU7Eg87ECLus97v2abFJS": {
+    "currency_hex": "067A658F4450C201D2DEA45102045FAFFC37247879EC9CA9",
+    "currency_display": "FUST",
+    "issuer": "rfND6UTg3YyVmMU7Eg87ECLus97v2abFJS",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "Fake United States Treasuries",
+    "desc": "Fake tokenized U.S. Treasuries for XRPL MPT integration testing. One unit notionally represents one share of a short-term U.S. dollar money-market / treasury vehicle. NOT backed by any real asset or fund. Do not use in production.",
+    "issuer_name": "RX (Test Issuer)",
+    "suppressed": "impersonation_risk_pending_review: self-declared \"Fake United States Treasuries\" on an MPT, a class anyone can mint and self-name; the display implies a sovereign debt instrument. Issuer holds three sequential 'Fake ...' issuances (...658D/...658E/...658F) walked in one pass. Hidden until verified (2026-11-22 imitator rule)."
+  },
+  "067A658E4450C201D2DEA45102045FAFFC37247879EC9CA9:rfND6UTg3YyVmMU7Eg87ECLus97v2abFJS": {
+    "currency_hex": "067A658E4450C201D2DEA45102045FAFFC37247879EC9CA9",
+    "currency_display": "FGOLD",
+    "issuer": "rfND6UTg3YyVmMU7Eg87ECLus97v2abFJS",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "Fake Gold",
+    "desc": "Fake gold for XRPL MPT integration testing. One unit notionally represents one fine troy ounce of London Good Delivery gold. NOT backed by any real asset. Do not use in production.",
+    "issuer_name": "RX (Test Issuer)",
+    "suppressed": "impersonation_risk_pending_review: self-declared \"Fake Gold\" on an MPT, a class anyone can mint and self-name; the display implies a precious-metal claim. Issuer holds three sequential 'Fake ...' issuances (...658D/...658E/...658F) walked in one pass. Hidden until verified (2026-11-22 imitator rule)."
+  },
+  "06740251EBCC79C30A893B4C657A80EC2570CC6381A7CCFE:r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7": {
+    "currency_hex": "06740251EBCC79C30A893B4C657A80EC2570CC6381A7CCFE",
+    "currency_display": "ESWR01",
+    "issuer": "r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "Recebível do lease BRM-01",
+    "desc": "208 parcelas semanais de US$ 699.",
+    "issuer_name": "Strada Way LLC",
+    "suppressed": false
+  },
+  "06740250EBCC79C30A893B4C657A80EC2570CC6381A7CCFE:r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7": {
+    "currency_hex": "06740250EBCC79C30A893B4C657A80EC2570CC6381A7CCFE",
+    "currency_display": "ESWT01",
+    "issuer": "r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "Caminhão do lease BRM-01",
+    "desc": "Caminhão em lease to own da Strada Way, rastreado pela Brummel.",
+    "issuer_name": "Strada Way LLC",
+    "suppressed": false
+  },
+  "0678392C9EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
+    "currency_hex": "0678392C9EA7F149C078EE7FF23316D97E28ECFB4710E295",
+    "currency_display": "M0AEE4",
+    "issuer": "rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "ANTECIEPE-1 2",
+    "issuer_name": "Bora Antecipar",
+    "suppressed": false
+  },
+  "0678392D9EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
+    "currency_hex": "0678392D9EA7F149C078EE7FF23316D97E28ECFB4710E295",
+    "currency_display": "SF65A9",
+    "issuer": "rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "FIDC 2 - 1ª SERIE",
+    "issuer_name": "Bora Antecipar",
+    "suppressed": false
+  },
+  "574C424E00000000000000000000000000000000:rDJz8WJhsKgydqJzSZXMpsJot3eRmSkR5": {
+    "currency_hex": "574C424E00000000000000000000000000000000",
+    "currency_display": "WLBN",
+    "issuer": "rDJz8WJhsKgydqJzSZXMpsJot3eRmSkR5",
+    "source": "toml",
+    "verified_via": "https://wellbian.io/.well-known/xrp-ledger.toml",
+    "desc": "WLBN is the reward and utility currency of the Weather XRPL DePIN air-quality network, hosted by Wellbian Labs with its data partner KWeather. A fixed daily budget is distributed to sensor nodes by quality-weighted share; license-NFT holders claim rewards on the XRPL. Planned policy: revenue-linked buyback burns (10% of device sales, 10% of access pass sales, 50% of data revenue). No buyback burn has been executed yet; executed burns are listed at wellbian.io/token/transparency.",
+    "suppressed": false
   }
 }

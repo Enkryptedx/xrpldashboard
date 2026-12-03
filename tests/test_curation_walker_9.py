@@ -479,7 +479,23 @@ class TestFileInvariants:
         # not raise it -- the same blind spot that hid the Korean-script
         # sibling earlier the same day. It was rendering with supply
         # 154,785 the whole time.
-        assert n == 275
+        #
+        # 275 -> 278 on 2026-12-03, +3, measured as the suppressed-key delta
+        # against origin/main (added: FBTC, FGOLD, FUST; removed: nothing).
+        # impersonation_risk_pending_review at rfND6UTg3YyVmMU7Eg87ECLus97v2abFJS,
+        # which held no prior decision: three sequential 'Fake ...' issuances
+        # (...658D/...658E/...658F) walked in one pass, each self-naming a real
+        # asset it is not.
+        #
+        # Recorded because of HOW it was found: FUST was NOT in the owner's
+        # decision list. The new-entry scan surfaced all three, but the report
+        # truncated at 8 of 10 rows, so the sibling was reviewed only after the
+        # issuer-cluster read -- the same blind spot as ZUVMP above, in the
+        # reporting layer rather than the query.
+        #
+        # The 7 entries decided VISIBLE carry `suppressed: False`, which is
+        # falsy and so deliberately absent from this count.
+        assert n == 278
 
     def test_review_markers_still_three(self, raw):
         """This PR must not disturb the XRP NFT / XRP+ / XRP3D hold."""
