@@ -30,11 +30,33 @@
     book_ids included ("XRP/USDC.CIRCLE"), as if every one fed the price.
     Four of them can only ever fail the check, never qualify it. -#}
 {%- set _tag = "span" -%}
-{%- set _cls = "xrp-chip xrp-chip-wallet" -%}
+{%- set _cls = "xrp-price-chip xrp-chip xrp-chip-wallet" -%}
 {%- else -%}
 {%- set _tag = "span" -%}
-{%- set _cls = "xrp-chip" -%}
+{%- set _cls = "xrp-price-chip xrp-chip" -%}
 {%- endif -%}
+{#- WHY BOTH CLASSES (Charlie ruling 2026-12-03).
+
+    xrp-price-chip carries the base styles, now in static/xrp-chip.css and
+    loaded once via _vibes_head.html instead of being redeclared in
+    _nav.html and wallet.html.
+
+    xrp-chip STAYS because two things still key on it and would break:
+      * app.py::_static_unavailable_chip() builds the failure chip as a
+        Python string with class="xrp-chip xrp-chip-unavailable". It
+        deliberately does not call the template engine, because it is only
+        reached when the template engine has just failed -- the worst place
+        to render an unstyled chip.
+      * tests/test_price_chip_render.py::_hovers() extracts every tooltip
+        with a regex keyed on class="(?:xrp-chip|mobile-utility-chip)".
+
+    Consequence, pre-existing and deliberately left alone: index.html's
+    unscoped .xrp-chip rules are the CONSTELLATION chips, a different
+    component sharing the name, so they still reach the nav chip on the
+    homepage. Queued separately: scope those under .xrp-constellation.
+
+    The mobile variant keeps mobile-utility-chip only -- it is styled by
+    _nav_groups.html and was not part of this consolidation. -#}
 {#- Caller-supplied prefix. The nav chip says "XRP $x"; the wallet pill says
     "LIVE XRP/USD $x" because it sits among other identity labels and needs
     to name itself. Default keeps every existing include unchanged. -#}
@@ -46,10 +68,15 @@
       of the hover, because the source line is a full sentence and a nav
       chip is not the place to read one. The freshness marker stays on the
       chip — a frozen pool set is otherwise invisible without hovering. -#}
-  <{{ _tag }} class="{{ _cls }}" title="{{ live_xrp_usd_source_line }}">
+  {#- title is composed SERVER-SIDE (app.py live_xrp_usd_chip_title): the
+      measured line first, then the source line. Doing it here would need
+      an {% if %} inside the attribute, and this element sits between the
+      XRPCHIP markers that app.py regex-replaces in a cached body -- that
+      region must stay plain substitution. -#}
+  <{{ _tag }} class="{{ _cls }}" title="{{ live_xrp_usd_chip_title }}">
     {{ _label }} ${{ '%.4f' | format(live_xrp_usd) }}
-    {%- if live_xrp_usd_fetched_hhmm %}
-    <span class="src">· as of {{ live_xrp_usd_fetched_hhmm }} UTC</span>
+    {%- if live_xrp_usd_fetched_et_hhmm %}
+    <span class="src">· as of {{ live_xrp_usd_fetched_et_hhmm }} ET</span>
     {%- endif %}
   </{{ _tag }}>
 {%- else %}

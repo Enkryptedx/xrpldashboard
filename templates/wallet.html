@@ -319,36 +319,18 @@
                       padding: 2px 8px; border-radius: 4px; font-weight: 600;
                       letter-spacing: 0.06em; text-transform: uppercase;
                       margin-top: 0.55em; }
-    /* Wallet identity pill. Shares _xrp_chip.html with the nav chip so the
-       price, the verdict and the hover copy cannot diverge -- but the nav's
-       own rule is `.nav .xrp-chip`, scoped to .nav, and wallet.html includes
-       neither _nav.html's nor index.html's style block. So the appearance is
-       declared here or the pill renders unstyled.
+    /* Wallet identity pill: styles MOVED OUT (Charlie ruling 2026-12-03).
 
-       SMALL RADIUS, not a 999px pill (Charlie, 2026-12-01). At 390px the
-       old fully-rounded shape could not contain wrapped text: the second
-       line sat visibly outside the curve, because a 999px radius on a
-       two-line box curves the ends past the text box. 6px tolerates
-       wrapping. flex-wrap + max-width:100% keep it inside its column, and
-       the single short line it now renders makes wrapping rare rather than
-       merely survivable. */
-    .xrp-chip-wallet {
-      display: inline-flex; align-items: center;
-      gap: 0.4em; flex-wrap: wrap; max-width: 100%;
-      margin-top: 0.4em; padding: 0.25em 0.6em;
-      border: 1px solid rgba(34,211,238,0.32);
-      border-radius: 6px;
-      background: rgba(34,211,238,0.06);
-      color: rgba(220,235,255,0.92);
-      font-family: var(--mono); font-size: var(--fs-2xs);
-      letter-spacing: 0.04em; line-height: 1.45;
-    }
-    .xrp-chip-wallet .src { color: rgba(160,180,210,0.7); font-size: 0.85em; }
-    .xrp-chip-wallet.xrp-chip-unavailable {
-      border-color: rgba(245,158,11,0.55);
-      background: rgba(245,158,11,0.06);
-      color: #f59e0b;
-    }
+       They now live in static/xrp-chip.css as
+       .xrp-price-chip.xrp-chip-wallet, loaded once via _vibes_head.html
+       (which this template already includes). They were declared here AND
+       in _nav.html, which is how the two surfaces could drift apart on the
+       appearance of what is deliberately one shared partial.
+
+       The 6px-radius reasoning that used to be explained here is carried
+       over verbatim into that file -- it is a decision, not a default:
+       at 390px a 999px radius curves past a two-line text box, so wrapped
+       text sat visibly outside the border. */
     .identity-verify { display: inline-flex; align-items: center; gap: 0.3em;
                        font-size: var(--fs-2xs); font-weight: 600;
                        color: var(--cyan); text-decoration: none;
