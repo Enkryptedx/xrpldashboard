@@ -139,6 +139,51 @@ def unl_key_maps(blob: dict, source: str) -> UnlKeyMaps:
                       master_keys=masters, signing_to_master=s2m, skipped=skipped)
 
 
+def unl_key_maps_from_validators_rpc(result: dict, source: str,
+                                     sequence: int | None = None) -> UnlKeyMaps:
+    """Build the same maps from our OWN node's `validators` RPC result.
+
+    Sovereignty (Charlie ruling 2026-12-05): the recorder's numerator was
+    already first-hand -- amendment votes off our own node's `validations`
+    stream -- but its DENOMINATOR was an HTTP fetch of
+    `https://vl.ripple.com/`. Our node already publishes the trusted set it
+    actually uses, so the fetch is unnecessary and the whole tally becomes
+    own-node with no HTTP at all.
+
+    Shapes, read off the live node 2026-12-05 (NOT guessed -- the two key
+    collections point opposite ways and a silent mismatch here would tally
+    zero yes-votes while looking healthy):
+
+      * `trusted_validator_keys`: list[str] of base58 `nH...` MASTER keys.
+        Already base58, so unlike the signed-blob path there is no hex
+        decode and no `node_key_b58` call.
+      * `signing_keys`: dict mapping MASTER `nH...` -> SIGNING `n9...`.
+        `UnlKeyMaps.signing_to_master` is the OTHER DIRECTION, so this is
+        inverted here. Validations arrive carrying the signing key, so an
+        un-inverted map matches nothing.
+
+    The node has already verified publisher signatures and resolved
+    manifests, so `skipped` can only mean "trusted member that publishes no
+    signing key we can match on the wire" -- the same consequence the blob
+    path records when a manifest fails to decode.
+
+    `sequence` is passed in rather than derived: the RPC carries one `seq`
+    per publisher list (the node held two, 2026-10-27 xrplf and 86 ripple)
+    and no single list sequence, so the caller names which it is recording.
+    """
+    masters = {k.strip() for k in (result.get("trusted_validator_keys") or [])
+               if isinstance(k, str) and k.strip()}
+    s2m: dict[str, str] = {}
+    for master, signing in (result.get("signing_keys") or {}).items():
+        if isinstance(master, str) and isinstance(signing, str) and signing.strip():
+            s2m[signing.strip()] = master.strip()   # INVERTED on purpose
+    # Members we cannot match by wire key. Mirrors the blob path's `skipped`.
+    skipped = len(masters - set(s2m.values()))
+    return UnlKeyMaps(source=source, sequence=sequence,
+                      master_keys=masters, signing_to_master=s2m,
+                      skipped=skipped)
+
+
 # --------------------------------------------------------------------------
 # Wire → vote
 # --------------------------------------------------------------------------
