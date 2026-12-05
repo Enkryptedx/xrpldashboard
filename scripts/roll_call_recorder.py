@@ -45,6 +45,8 @@ import signal
 import sys
 import time
 
+import httpx
+
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
@@ -70,27 +72,84 @@ def _now_iso() -> str:
 # --------------------------------------------------------------------------
 
 class UnlCache:
-    def __init__(self, url: str, ttl: int) -> None:
-        self.url = url
+    """The trusted set, read from our OWN node -- no HTTP to a publisher.
+
+    Charlie ruling 2026-12-05. The numerator was already first-hand (votes
+    off our own node's `validations` stream) but the denominator was an
+    httpx GET of `https://vl.ripple.com/`. Our node publishes the trusted
+    set it actually uses, so the fetch is dropped and the roll call becomes
+    own-node end to end.
+
+    Deliberately NO public fallback, matching this file's existing stance:
+    a roll call of validations is something our node hears first-hand, and
+    a substituted public list would silently change what the numbers mean.
+    If the RPC fails we keep the previous maps; if there has never been
+    one, `main()` exits non-zero and systemd restarts us.
+    """
+
+    def __init__(self, rpc_url: str, ttl: int, publisher: str = "") -> None:
+        self.rpc_url = rpc_url
         self.ttl = ttl
+        # Which publisher's `seq` to record as `unl_sequence`. The RPC
+        # carries one seq PER LIST and no single list sequence, and the node
+        # held two lists on 2026-12-05 (xrplf 2026102701, ripple 86). Naming
+        # one keeps `unl_sequence` continuous with rows written before this
+        # change instead of silently switching which number it means.
+        self.publisher = publisher or "https://vl.ripple.com"
         self.maps: roll_call.UnlKeyMaps | None = None
         self.fetched_at = 0.0
 
     def source_label(self) -> str:
-        return self.url.replace("https://", "").replace("http://", "").strip("/")
+        host = self.rpc_url.replace("https://", "").replace("http://", "").strip("/")
+        return f"own-node validators RPC ({host})"
+
+    def _rpc_validators(self) -> tuple[dict | None, str | None]:
+        try:
+            resp = httpx.post(self.rpc_url, timeout=10.0,
+                              json={"method": "validators", "params": [{}]})
+            if resp.status_code != 200:
+                return None, f"HTTP {resp.status_code}"
+            result = (resp.json() or {}).get("result") or {}
+        except Exception as exc:  # noqa: BLE001 - connection, timeout, bad JSON
+            return None, f"{type(exc).__name__}: {exc}"
+        if result.get("status") != "success":
+            return None, f"rpc status={result.get('status')} error={result.get('error')}"
+        if not result.get("trusted_validator_keys"):
+            # An empty trusted set is never a legitimate answer; treat it as
+            # a failed read rather than a UNL of size zero, which would make
+            # every threshold trivially passable.
+            return None, "trusted_validator_keys empty"
+        return result, None
+
+    def _sequence_for(self, result: dict) -> int | None:
+        want = self.publisher.rstrip("/")
+        seqs = []
+        for p in result.get("publisher_lists") or []:
+            if not p.get("available"):
+                continue
+            seq = p.get("seq")
+            if (p.get("uri") or "").rstrip("/") == want:
+                return seq
+            if isinstance(seq, int):
+                seqs.append(seq)
+        return max(seqs) if seqs else None
 
     def refresh_if_stale(self) -> roll_call.UnlKeyMaps | None:
         if self.maps is not None and (time.monotonic() - self.fetched_at) < self.ttl:
             return self.maps
-        blob, err = network_state._fetch_unl(self.url)
-        if blob is None:
-            log.warning("UNL fetch failed (%s); keeping previous list (seq=%s)",
+        result, err = self._rpc_validators()
+        if result is None:
+            log.warning("validators RPC failed (%s); keeping previous list (seq=%s)",
                         err, self.maps.sequence if self.maps else None)
             return self.maps
-        maps = roll_call.unl_key_maps(blob, source=self.source_label())
-        if self.maps is None or maps.sequence != self.maps.sequence:
-            log.info("UNL %s seq=%s size=%d signing-map=%d skipped=%d",
-                     maps.source, maps.sequence, maps.size, len(maps.signing_to_master), maps.skipped)
+        maps = roll_call.unl_key_maps_from_validators_rpc(
+            result, source=self.source_label(), sequence=self._sequence_for(result))
+        if self.maps is None or maps.master_keys != self.maps.master_keys \
+                or maps.sequence != self.maps.sequence:
+            log.info("UNL %s seq=%s size=%d signing-map=%d skipped=%d quorum=%s",
+                     maps.source, maps.sequence, maps.size,
+                     len(maps.signing_to_master), maps.skipped,
+                     result.get("validation_quorum"))
         self.maps = maps
         self.fetched_at = time.monotonic()
         return maps
@@ -316,11 +375,16 @@ def main() -> int:
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     ws_url = args.ws or os.environ.get("ROLL_CALL_WS") or os.environ.get("XRPL_LOCAL_WS_NODE") \
         or "ws://127.0.0.1:6007"
-    unl = UnlCache(os.environ.get("ROLL_CALL_UNL_URL", "https://vl.ripple.com/"),
-                   int(os.environ.get("ROLL_CALL_UNL_TTL", str(UNL_FALLBACK_TTL))))
+    unl = UnlCache(
+        os.environ.get("ROLL_CALL_VALIDATORS_RPC")
+        or os.environ.get("XRPL_LOCAL_NODE")
+        or "http://127.0.0.1:5005/",
+        int(os.environ.get("ROLL_CALL_UNL_TTL", str(UNL_FALLBACK_TTL))),
+        publisher=os.environ.get("ROLL_CALL_UNL_PUBLISHER", "https://vl.ripple.com"))
     maps = unl.refresh_if_stale()
     if maps is None:
-        log.error("no UNL available at start; exiting non-zero so systemd restarts us")
+        log.error("no trusted set available from our own node at start; "
+                  "exiting non-zero so systemd restarts us")
         return 2
 
     rec = Recorder(ws_url, unl, dry_run=args.dry_run, max_rounds=args.rounds)
