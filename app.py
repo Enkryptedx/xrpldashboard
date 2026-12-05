@@ -12144,6 +12144,24 @@ def security_txt():
     return Response(body, mimetype="text/plain")
 
 
+# Domain attestation for the site's own XRPL issuer account: the on-ledger
+# Domain field of rE2WJYnYCbBf75ZA2U8QtnGug6tWrfKLcV points at this host,
+# and this file claims the account back, forming the two-way chain the
+# TOML attestation tier requires.
+_XRP_LEDGER_TOML = """\
+[[ACCOUNTS]]
+address = "rE2WJYnYCbBf75ZA2U8QtnGug6tWrfKLcV"
+desc = "XRPL MPT issuer — X40AM, BOTC, DATEC"
+network = "main"
+"""
+
+
+@app.route("/.well-known/xrp-ledger.toml")
+@limiter.limit(agent_tier_limit_rate)
+def xrp_ledger_toml():
+    return Response(_XRP_LEDGER_TOML, mimetype="text/plain")
+
+
 # Machine-readable site directory for AI crawlers and agents, following
 # the llmstxt.org convention (markdown, root-served). Title-is-contract
 # with extra teeth: every URL listed here is a promise the file is
