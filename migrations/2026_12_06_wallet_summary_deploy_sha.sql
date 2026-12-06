@@ -1,0 +1,16 @@
+-- wallet_summary.deploy_sha — build-keyed cache invalidation.
+--
+-- /wallet/<addr> serves the stored wallet_summary.body_html whenever it is
+-- under 30 minutes old, and wallet_summary_walker rewrites every row on a
+-- 5-minute cadence. So the freshness window was ALWAYS satisfied and a new
+-- deploy's template changes never reached the cached pages: HTML first
+-- rendered 2026-09-23 was still being served on 2026-12-06, 74 days later.
+--
+-- Age cannot detect a code change. deploy_sha records the build that produced
+-- each row so read_wallet_summary can treat a row from a different build as
+-- absent, invalidating every row the moment a new build serves traffic.
+--
+-- Applied out-of-band, before the code that writes it (migrate-before-deploy).
+-- db.read_wallet_summary and wallet_summary_walker._persist both tolerate the
+-- column being absent, so deploying the code first is safe but inert.
+ALTER TABLE wallet_summary ADD COLUMN IF NOT EXISTS deploy_sha TEXT;

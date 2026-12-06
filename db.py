@@ -10516,6 +10516,9 @@ def read_homepage_summary_freshness() -> tuple[int, float | None]:
         return 0, None
 
 
+_WALLET_SUMMARY_HAS_DEPLOY_SHA = None  # None=unprobed, False=column absent
+
+
 def read_wallet_summary(address: str) -> tuple[str | None, float | None, int | None]:
     """Return (body_html, age_seconds, gen_ms) for the given address's
     pre-rendered /wallet body from `wallet_summary`, or (None, None, None)
@@ -10530,17 +10533,49 @@ def read_wallet_summary(address: str) -> tuple[str | None, float | None, int | N
     try:
         with pg_connect() as conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT body_html, "
-                    "       EXTRACT(EPOCH FROM (now() - computed_at))::float, "
-                    "       gen_ms "
-                    "FROM wallet_summary WHERE address = %s",
-                    (address,),
-                )
-                row = cur.fetchone()
+                # Build-keyed invalidation (2026-12-06). AGE alone can never
+                # detect a code change: these rows refresh every 5 min, so a
+                # 30-min window is always "fresh" and a new deploy's template
+                # fixes never reach the page. A row rendered by a different
+                # build is stale by definition.
+                #
+                # NO RUNTIME ALTER (migrate-before-deploy rule): deploy_sha is
+                # added by migrations/2026_12_06_wallet_summary_deploy_sha.sql,
+                # so this must keep working BEFORE that migration is applied.
+                # First call probes; the answer is remembered process-wide.
+                global _WALLET_SUMMARY_HAS_DEPLOY_SHA
+                row, row_sha = None, None
+                if _WALLET_SUMMARY_HAS_DEPLOY_SHA is not False:
+                    try:
+                        cur.execute(
+                            "SELECT body_html, "
+                            "       EXTRACT(EPOCH FROM (now() - computed_at))::float, "
+                            "       gen_ms, deploy_sha "
+                            "FROM wallet_summary WHERE address = %s",
+                            (address,),
+                        )
+                        row = cur.fetchone()
+                        _WALLET_SUMMARY_HAS_DEPLOY_SHA = True
+                        if row:
+                            row_sha = row[3]
+                    except Exception:
+                        conn.rollback()
+                        _WALLET_SUMMARY_HAS_DEPLOY_SHA = False
+                if _WALLET_SUMMARY_HAS_DEPLOY_SHA is False:
+                    cur.execute(
+                        "SELECT body_html, "
+                        "       EXTRACT(EPOCH FROM (now() - computed_at))::float, "
+                        "       gen_ms "
+                        "FROM wallet_summary WHERE address = %s",
+                        (address,),
+                    )
+                    row = cur.fetchone()
                 if not row:
                     return None, None, None
-                body, age, gen_ms = row
+                body, age, gen_ms = row[0], row[1], row[2]
+                _cur_sha = (os.environ.get("RENDER_GIT_COMMIT") or "").strip()[:12]
+                if _cur_sha and row_sha and row_sha != _cur_sha:
+                    return None, None, None
                 if body is None:
                     return None, None, None
                 return body, float(age), int(gen_ms or 0)
@@ -12516,3 +12551,5 @@ def write_geoip_db_blob(edition, gz_bytes, sha256, source, fetched_at=None):
     except Exception as e:
         _log_err("write_geoip_db_blob_failed", e)
         return False
+
+
