@@ -4013,19 +4013,128 @@ def write_xrp_usd_history_sample(sample):
         _log_err_and_raise("write_xrp_usd_history_sample_failed", e)
 
 
+# ---------------------------------------------------------------------
+# token_prices identical-write skip (2026-12-06, Charlie "(a3)")
+#
+# The writer stamps snapshot_ts = int(time.time()) at WRITE time, and the
+# insert is ON CONFLICT DO NOTHING keyed on that timestamp -- so a fresh
+# timestamp always wins and an unchanged payload is appended anyway. For
+# RLUSD that produced 20 consecutive hourly rows byte-identical in price AND
+# reserves while the pool had actually moved on-ledger: a manufactured
+# freshness signal. Skipping the write turns that into a visible GAP in the
+# series instead of a fake hourly heartbeat.
+#
+# Safe because every reader is latest-row-only -- read_token_prices_map
+# (DISTINCT ON ... snapshot_ts DESC), read_token_price (LIMIT 1) and
+# xrpl_stream's cache reload. None reads a window, so a gap cannot blank a
+# chart or break a delta. Pinned by tests/test_token_prices_gap_tolerance.py.
+# ---------------------------------------------------------------------
+
+# Reserves are floats derived from ledger drops/IOU strings; compare at a
+# tolerance rather than on raw equality so float re-derivation of the SAME
+# ledger state does not read as a change and defeat the skip.
+_PRICE_IDENTITY_PLACES = 10
+_RESERVE_IDENTITY_PLACES = 6
+
+
+def token_price_identity(row):
+    """The fields that decide whether a price row says anything NEW.
+
+    Mapping-shaped access so both a dict (incoming row) and a dict built
+    from a DB tuple compare identically.
+    """
+    def _num(v, places):
+        if v is None:
+            return None
+        try:
+            return round(float(v), places)
+        except (TypeError, ValueError):
+            return None
+
+    return (
+        _num(row.get("xrp_price"), _PRICE_IDENTITY_PLACES),
+        _num(row.get("pool_xrp_reserve"), _RESERVE_IDENTITY_PLACES),
+        _num(row.get("pool_token_reserve"), _RESERVE_IDENTITY_PLACES),
+        row.get("pool_amm_account"),
+        row.get("derivation_method"),
+    )
+
+
+def rows_needing_write(new_rows, latest_by_key):
+    """Split incoming price rows into (to_write, skipped_unchanged).
+
+    `latest_by_key` maps (currency, issuer) -> the latest stored row. A token
+    with no stored row is always written (first observation). Pure function:
+    no DB, so the skip rule is testable on its own.
+    """
+    to_write = []
+    skipped = 0
+    for r in new_rows:
+        prev = latest_by_key.get((r.get("currency"), r.get("issuer")))
+        if prev is not None and token_price_identity(r) == token_price_identity(prev):
+            skipped += 1
+            continue
+        to_write.append(r)
+    return to_write, skipped
+
+
+_TOKEN_PRICE_LATEST_COLS = (
+    "currency", "issuer", "xrp_price", "pool_amm_account",
+    "pool_xrp_reserve", "pool_token_reserve", "derivation_method",
+)
+
+
+def _read_token_prices_latest_rows(cur):
+    """Latest stored row per token, as {(currency, issuer): row-dict}.
+
+    Index-only scan on token_prices_latest_idx, same shape
+    read_token_prices_map uses.
+    """
+    cur.execute(
+        "SELECT DISTINCT ON (currency, issuer) "
+        "  currency, issuer, xrp_price, pool_amm_account, "
+        "  pool_xrp_reserve, pool_token_reserve, derivation_method "
+        "FROM token_prices "
+        "ORDER BY currency, issuer, snapshot_ts DESC"
+    )
+    out = {}
+    for tup in cur.fetchall():
+        row = dict(zip(_TOKEN_PRICE_LATEST_COLS, tup))
+        out[(row["currency"], row["issuer"])] = row
+    return out
+
+
 def write_token_prices(rows):
-    """Append a new snapshot of token prices. PK is
-    (currency, issuer, snapshot_ts) — every walker cycle adds one row per
-    token, preserving prior days as historical record. Readers must select
-    the latest row per token via DISTINCT ON / ORDER BY snapshot_ts DESC
-    (see read_token_prices_map and read_token_price). ON CONFLICT DO
-    NOTHING handles same-second collisions if the walker is re-run
-    manually within one second. Empty input is a no-op."""
+    """Append a snapshot of token prices, SKIPPING rows identical to the
+    token's latest stored row.
+
+    PK is (currency, issuer, snapshot_ts). Readers must select the latest row
+    per token via DISTINCT ON / ORDER BY snapshot_ts DESC (see
+    read_token_prices_map and read_token_price). ON CONFLICT DO NOTHING
+    handles same-second collisions if the walker is re-run manually within
+    one second. Empty input is a no-op.
+
+    Returns (written, skipped_unchanged). A skip means the pool genuinely has
+    not moved since the last stored row -- the resulting gap in the series is
+    the honest signal, and is what makes an upstream stall visible instead of
+    hidden behind a fresh timestamp.
+    """
     if not rows:
-        return 0
+        return 0, 0
     conn = _get_writer_conn()
     if conn is None:
         raise WriterConnUnavailable("write_token_prices: _get_writer_conn returned None")
+    try:
+        with conn.cursor() as cur:
+            latest = _read_token_prices_latest_rows(cur)
+    except Exception as e:
+        # A failed freshness read must never lose data: fall back to writing
+        # everything (prior behaviour) rather than skipping blind.
+        _log_err("token_prices_latest_read_failed", e)
+        latest = {}
+    rows, skipped_unchanged = rows_needing_write(rows, latest)
+    if not rows:
+        return 0, skipped_unchanged
     payload = [
         (
             r["currency"],
@@ -4051,7 +4160,7 @@ def write_token_prices(rows):
                     "ON CONFLICT DO NOTHING",
                     payload,
                 )
-        return len(rows)
+        return len(rows), skipped_unchanged
     except Exception as e:
         _drop_writer_conn()
         _log_err_and_raise("write_token_prices_failed", e)

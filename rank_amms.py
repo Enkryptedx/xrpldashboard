@@ -579,21 +579,32 @@ def main():
     ranked = load_json(RANKED_PATH, [])
 
     # 2026-09-21 Charlie fix (item 2): rank_amms writes token_prices at
-    # the top of EVERY invocation using whatever ranked pools are on
-    # disk right now. Prior state: token_prices.run_once() was called
-    # only after a FULL ranker pass completed (line ~513 below), which
-    # takes ~24h given ~31K pools at pacing≤1/s — so hourly launchd
-    # invocations produced only one token_prices row per day. Snapshot
-    # timestamp is int(time.time()) so ON CONFLICT DO NOTHING doesn't
-    # drop the row; each hour writes a fresh (currency, issuer,
-    # snapshot_ts) tuple. This is redundant with the end-of-pass call
-    # below (which stays for the "just-finished-full-sweep" freshness
-    # guarantee) but the ON CONFLICT dedup makes the double-write
-    # cheap and harmless.
+    # the top of EVERY invocation. Prior state: token_prices.run_once() was
+    # called only after a FULL ranker pass completed (line ~513 below), which
+    # takes ~24h given ~31K pools at pacing<=1/s — so hourly launchd
+    # invocations produced only one token_prices row per day.
+    #
+    # 2026-12-06 Charlie fix "(b)": that hourly write used whatever ranked
+    # pools were ON DISK, i.e. the last COMPLETED pass's reserves — up to a
+    # day old — stamped with int(time.time()). It fixed the row CADENCE and
+    # hid the staleness: RLUSD sat at one price across 20 consecutive hourly
+    # rows (19h) while the pool moved on-ledger. So this call now RE-READS
+    # amm_info from our own node for the pools that will actually be priced
+    # (~231, about 0.064 req/s against a node already sustaining <=1/s) and
+    # derives from those. The 24h full pass still owns ranking/TVL
+    # completeness for all ~31K — a different job.
+    #
+    # Paired with db.write_token_prices skipping rows identical to the
+    # token's latest stored row, so an unchanged pool leaves a visible GAP
+    # rather than a fake hourly heartbeat.
     try:
         import token_prices as _tp
-        w, dust, other = _tp.run_once(pools=ranked, snapshot_ts=int(time.time()))
-        log(f"token_prices (invocation-start): written={w} dust_skipped={dust} other_skipped={other}")
+        w, dust, other, unchanged = _tp.run_once(
+            pools=ranked, snapshot_ts=int(time.time()), live_reserves=True,
+        )
+        log(f"token_prices (invocation-start): written={w} "
+            f"unchanged_skipped={unchanged} dust_skipped={dust} "
+            f"other_skipped={other}")
     except Exception as e:
         log(f"token_prices (invocation-start): derivation failed (non-fatal): {e}")
 
@@ -693,12 +704,15 @@ def main():
     # ranker exit code.
     try:
         import token_prices
-        written, dust, other = token_prices.run_once(
+        # No live re-read here: `ranked` is the just-read in-memory pool list
+        # from the pass that only now finished, so its reserves are already
+        # as fresh as a node call would make them.
+        written, dust, other, unchanged = token_prices.run_once(
             pools=ranked,
             snapshot_ts=int(time.time()),
         )
-        log(f"token_prices: written={written} dust_skipped={dust} "
-            f"other_skipped={other}")
+        log(f"token_prices: written={written} unchanged_skipped={unchanged} "
+            f"dust_skipped={dust} other_skipped={other}")
     except Exception as e:
         log(f"token_prices: derivation failed (non-fatal): {e}")
 
