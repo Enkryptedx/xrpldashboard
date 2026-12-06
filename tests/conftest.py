@@ -18,6 +18,7 @@ import os
 import pytest
 
 import app as app_module
+import db as db_module
 
 
 @pytest.fixture
@@ -42,6 +43,45 @@ def known_wallet():
 def known_token():
     # USD issued by Bitstamp — historically the largest stablecoin on XRPL.
     return ("USD", "rvYAfWj5gh67oV6fW32ZzP3Aw4Eubs59B")
+
+
+# ── production-write guard (Charlie, 2026-12-05) ─────────────────────
+# db.py applies the guard at its own five connect sites. This fixture covers
+# the OTHER eleven modules that call psycopg.connect directly (l1_pager,
+# live_stream_relay, nft_summary_telemetry, seed_walker_scope_declarations,
+# daily_twitter_post, several scripts/...), which a test can import and drive
+# without ever touching db.pg_connect.
+#
+# session-scoped + autouse: it must be in place before any test imports a
+# module that connects at import time.
+@pytest.fixture(scope="session", autouse=True)
+def _guard_production_writes():
+    """Patch psycopg.connect so EVERY connection opened during the test
+    session is read-only when it points at production.
+
+    Reads stay allowed. Writes raise psycopg.errors.ReadOnlySqlTransaction.
+    """
+    try:
+        import psycopg
+    except Exception:  # noqa: BLE001 — no psycopg installed, nothing to guard
+        yield
+        return
+
+    real_connect = psycopg.connect
+
+    def _guarded_connect(conninfo="", **kwargs):
+        conn = real_connect(conninfo, **kwargs)
+        try:
+            db_module.apply_pytest_write_guard(conn, conninfo or "")
+        except Exception:  # noqa: BLE001 — never break connection setup
+            pass
+        return conn
+
+    psycopg.connect = _guarded_connect
+    try:
+        yield
+    finally:
+        psycopg.connect = real_connect
 
 
 # ── no-bare-collect guard (Charlie, 2026-12-05) ────────────────────────
