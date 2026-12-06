@@ -9930,8 +9930,33 @@ _WALLET_RENDER_SEM = threading.BoundedSemaphore(2)
 WALLET_BUSY_RETRY_AFTER_SECONDS = 5
 
 
+def _wallet_warm_exempt():
+    """Skip the 4/min per-IP limit for wallet_summary_walker's OWN renders.
+
+    WHY THIS EXISTS (2026-12-06). #249 made the walker set
+    WALLET_FORCE_RENDER so its render can never be a cache hit. That sent
+    every warm request down the LIVE path, which sits below the limiter --
+    so the walker burned its 4/min budget after four wallets and the
+    remaining 18 of 22 rows stayed stale. It failed safely (the walker
+    refuses to persist a 429 body rather than caching an error page), but
+    nothing regenerated.
+
+    KEYED ON THE FLAG, NOT ON THE IP. An exemption keyed on 127.0.0.1 is
+    the obvious-looking version and it is wrong: relay/tunnel traffic can
+    arrive at this app AS localhost, so an IP-based exemption would
+    unthrottle real visitors and hand the 2026-11-23 scraper its tail back.
+    WALLET_FORCE_RENDER can only be set in-process by the walker (module
+    global, never a header or query param), so no request can reach this
+    exemption from outside the process.
+
+    Read the module global at call time -- flask-limiter calls this per
+    request, so a captured value would freeze the answer at import.
+    """
+    return WALLET_FORCE_RENDER
+
+
 @app.route("/wallet/<address>")
-@limiter.limit("4 per minute")
+@limiter.limit("4 per minute", exempt_when=_wallet_warm_exempt)
 def wallet(address):
     """Live wallet detail view: balance, reserve, network graph of
     counterparties, 30d activity pulse. Reads directly from XRPL.
