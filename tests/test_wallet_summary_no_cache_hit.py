@@ -194,6 +194,89 @@ def test_the_gate_runs_before_any_render():
     assert i_gate < i_select, "the build gate must precede address selection"
 
 
+# ── the healthz fetch must trust certifi, and must never swallow why ─────
+
+def test_healthz_fetch_uses_certifis_ca_bundle():
+    """THE LIVE FAILURE (2026-12-06). The walker reported
+    `build_unverifiable render=None` on every 5-minute tick. Cause:
+
+        URLError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed:
+        unable to get local issuer certificate (_ssl.c:1081)
+
+    This interpreter is the python.org framework build whose "Install
+    Certificates.command" was never run, so ssl.create_default_context()
+    loads ZERO CAs and every in-process HTTPS call fails -- while curl, using
+    the system trust store, succeeds against the same URL. Same defect and
+    same fix as #235 (tunnel canary sig probe).
+    """
+    import ssl as _ssl
+    ctx = W._tls_context()
+    assert isinstance(ctx, _ssl.SSLContext), (
+        "the probe must build an explicit context; the interpreter default "
+        "loads no CAs on this host")
+    # A context from certifi's bundle has real CAs loaded; the broken default
+    # has none. That count is the difference between working and not.
+    assert len(ctx.get_ca_certs()) > 0, "context loaded zero CA certificates"
+
+
+def test_the_fetch_passes_the_context_to_urlopen():
+    src = open(os.path.join(_REPO, "wallet_summary_walker.py"),
+               encoding="utf-8").read()
+    assert "context=_tls_context()" in src, (
+        "building a context is useless unless urlopen is given it")
+    assert "import certifi" in src
+
+
+def test_a_transport_failure_is_reported_not_swallowed(monkeypatch):
+    """SILENCE NOTHING. The first version had a bare `except Exception:
+    return None`, so the alert said `render=None` and named no cause -- which
+    is why this took a live investigation rather than reading the message."""
+    def _boom(*_a, **_k):
+        raise OSError("[SSL: CERTIFICATE_VERIFY_FAILED] unable to get local issuer")
+    monkeypatch.setattr(W, "urlopen", _boom)
+    W._LAST_SHA_ERROR["served"] = None
+    assert W._served_sha() is None
+    err = W._LAST_SHA_ERROR["served"]
+    assert err and "OSError" in err and "CERTIFICATE_VERIFY_FAILED" in err
+
+
+def test_the_refusal_message_carries_the_cause(monkeypatch):
+    monkeypatch.setattr(W, "_local_sha", lambda: "abc123abc123")
+    def _no_sha():
+        W._LAST_SHA_ERROR["served"] = "OSError: CERTIFICATE_VERIFY_FAILED"
+        return None
+    monkeypatch.setattr(W, "_served_sha", _no_sha)
+    msg, sha = W._verify_build_match()
+    assert sha is None
+    assert "build_unverifiable" in msg
+    assert "CERTIFICATE_VERIFY_FAILED" in msg, (
+        "the operator must be able to act on the alert without reproducing it")
+
+
+def test_a_200_without_a_commit_key_is_distinguished_from_a_transport_error(monkeypatch):
+    """'healthz answered but had no commit' and 'could not reach healthz' are
+    different faults and must not read the same."""
+    class _R:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b'{"status":"ok"}'
+    monkeypatch.setattr(W, "urlopen", lambda *_a, **_k: _R())
+    W._LAST_SHA_ERROR["served"] = None
+    assert W._served_sha() is None
+    err = W._LAST_SHA_ERROR["served"]
+    assert "no usable 'commit' key" in err
+    assert "CERTIFICATE" not in err
+
+
+def test_the_gate_still_refuses_so_the_alert_persists(monkeypatch):
+    """The fix must not quieten the gate: an unverifiable build is still a
+    refusal, so the walker keeps alarming until the fetch genuinely works."""
+    monkeypatch.setattr(W, "_local_sha", lambda: "abc123abc123")
+    monkeypatch.setattr(W, "_served_sha", lambda: None)
+    msg, sha = W._verify_build_match()
+    assert sha is None and "refusing to render" in msg
+
+
 # ── no runtime ALTER (migrate-before-deploy) ─────────────────────────
 
 def test_no_runtime_alter_anywhere():
