@@ -2051,6 +2051,116 @@ def pg_available():
     return bool(pg_url()) and psycopg is not None
 
 
+# ── pytest production-write guard (Charlie, 2026-12-05) ─────────────────
+# Under pytest, a connection to a PRODUCTION database is put into
+# `default_transaction_read_only = on`. Reads keep working; any INSERT,
+# UPDATE, DELETE or DDL raises psycopg.errors.ReadOnlySqlTransaction.
+#
+# Enforced at the CONNECTION layer, by the server, because auditing test
+# files does not work: on 2026-12-05 a bare `pytest -q` wrote 79 production
+# rows, and one of the two culprits
+# (tests/test_crawler_identity_secret_probe.py, 66 rows into
+# crawler_forgery_shadow) contained no write SQL of its own -- it reached the
+# table through an app code path. A grep-based allowlist would have missed
+# it. Postgres refusing the write cannot be missed.
+#
+# DEFAULT-DENY: a URL is treated as production unless it is demonstrably not.
+# Getting that backwards is the whole bug class -- an unrecognised host must
+# fail closed, not open.
+PYTEST_PROD_WRITE_OVERRIDE_ENV = "PYTEST_ALLOW_PROD_WRITES"
+
+
+def running_under_pytest() -> bool:
+    """True when this process is a pytest run.
+
+    `PYTEST_CURRENT_TEST` only exists while a test is executing, so it is
+    absent during collection and module import -- which is exactly when some
+    modules open their connection. The sys.modules check covers that.
+    """
+    return "pytest" in sys.modules or bool(os.environ.get("PYTEST_CURRENT_TEST"))
+
+
+def db_url_is_demonstrably_not_production(url: str) -> bool:
+    """True only when `url` is provably a local or test database.
+
+    Anything unrecognised returns False, i.e. 'treat as production'.
+    """
+    if not url:
+        # No URL at all cannot be written to; nothing to guard.
+        return True
+    u = url.strip().lower()
+    if u.startswith("sqlite"):
+        return True
+    host_is_local = (
+        "@localhost" in u or "@127.0.0.1" in u or "@[::1]" in u
+        or "host=localhost" in u or "host=127.0.0.1" in u
+        or u.startswith("postgresql:///") or u.startswith("postgres:///")
+    )
+    m = re.search(r"/([^/?#]+)(?:[?#]|$)", u)
+    dbname = (m.group(1) if m else "")
+    name_is_test = (
+        dbname.endswith("_test") or dbname.endswith("-test")
+        or dbname.startswith("test_") or dbname == "test"
+    )
+    return bool(host_is_local or name_is_test)
+
+
+class ProductionWriteGuardFailed(RuntimeError):
+    """Raised when the read-only guard could not be made EFFECTIVE.
+
+    Failing the connection is correct here. A guard that silently did not
+    apply is worse than no guard, because the run looks protected.
+    """
+
+
+def apply_pytest_write_guard(conn, url: str = "") -> bool:
+    """Make `conn` read-only when a pytest run points at production.
+
+    Returns True if the guard is applied AND verified effective.
+
+    SUBTLETY THAT BROKE THE FIRST VERSION (2026-12-05): `SET
+    default_transaction_read_only = on` only governs transactions that START
+    after it. psycopg3 opens an implicit transaction on the first execute, so
+    on a non-autocommit connection the SET landed *inside* an already-open
+    read-write transaction and the very next CREATE TABLE succeeded. The
+    session looked guarded -- `SHOW default_transaction_read_only` returned
+    `on` -- while writes still went through. Hence the commit() below, and
+    hence the verification: this function now asserts `transaction_read_only`
+    is actually `on` for the current transaction rather than trusting the SET.
+    """
+    if not running_under_pytest():
+        return False
+    if os.environ.get(PYTEST_PROD_WRITE_OVERRIDE_ENV) == "1":
+        return False
+    if db_url_is_demonstrably_not_production(url or pg_url() or ""):
+        return False
+    try:
+        with conn.cursor() as _cur:
+            _cur.execute("SET default_transaction_read_only = on")
+        # End the implicit transaction so the next one inherits the setting.
+        # No-op under autocommit, where each statement is its own transaction.
+        if not getattr(conn, "autocommit", False):
+            conn.commit()
+        # Verify EFFECTIVENESS, not just that the SET ran. `transaction_read_only`
+        # reports the current transaction's actual state.
+        with conn.cursor() as _cur:
+            _cur.execute("SHOW transaction_read_only")
+            effective = (_cur.fetchone() or ["off"])[0]
+    except Exception as e:  # noqa: BLE001
+        raise ProductionWriteGuardFailed(
+            f"could not apply the production write guard "
+            f"({type(e).__name__}: {e}); refusing to hand back a connection "
+            f"that may write production during a test run"
+        ) from e
+    if str(effective).lower() != "on":
+        raise ProductionWriteGuardFailed(
+            f"production write guard did not take effect "
+            f"(transaction_read_only={effective!r}); refusing to hand back a "
+            f"connection that can write production during a test run"
+        )
+    return True
+
+
 def _resolve_ipv4_hostaddr(url):
     """Return the URL host resolved to an IPv4 address, or None on any
     failure. Callers pass this as psycopg.connect(hostaddr=...) so libpq
@@ -2113,6 +2223,7 @@ def pg_connect():
         keepalives_count=3,
         **_extra,
     )
+    apply_pytest_write_guard(conn, _url)
     try:
         # Post-connect SET (not startup `options=`) — Neon's PgBouncer pooler
         # rejects statement_timeout in the startup packet ("unsupported
@@ -2159,6 +2270,7 @@ def _open_healthz_conn():
     )
     with conn.cursor() as cur:
         cur.execute("SET statement_timeout = '3s'")
+    apply_pytest_write_guard(conn, url)
     return conn
 
 
@@ -2258,6 +2370,7 @@ def rpc_loop_safe_pg_connect():
         keepalives_interval=10,
         keepalives_count=3,
     )
+    apply_pytest_write_guard(conn, _url)
     try:
         # Post-connect SET (not startup `options=`) — Neon's PgBouncer pooler
         # rejects statement_timeout in the startup packet. Same lesson as
@@ -2608,6 +2721,7 @@ def _get_writer_conn():
             keepalives_count=3,
             **_extra,
         )
+        apply_pytest_write_guard(_writer_conn, writer_url)
         # Post-connect SET (not startup `options=`) — Neon's PgBouncer pooler
         # rejects statement_timeout in the startup packet. Applied here so the
         # cached writer conn is capped from first use; when DATABASE_URL_DIRECT
@@ -8645,6 +8759,7 @@ def ensure_is_bot_schema():
             keepalives_interval=10,
             keepalives_count=3,
         )
+        apply_pytest_write_guard(idx_conn, dsn)
         try:
             with idx_conn.cursor() as cur:
                 cur.execute(
