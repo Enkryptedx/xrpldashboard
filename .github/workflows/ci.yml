@@ -2094,3 +2094,22 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_ci_registers_every_test_file.py -q
+
+      # token_prices freshness (2026-12-06, Charlie "(b)" + "(a3)"). A full
+      # rank_amms pass takes ~24h over ~31K pools at pacing <=1/s, but the
+      # walker runs hourly and re-derived prices from the last COMPLETED
+      # pass's on-disk reserves -- stamping day-old reserves with
+      # int(time.time()). RLUSD held one price across 20 consecutive hourly
+      # rows (19h) while its pool moved on-ledger, and the page read 6.4%
+      # off the node. Two halves, shipped together so no series goes blank:
+      # (b) re-read amm_info from OUR node for the ~231 pools actually priced
+      # (a failed read EXCLUDES the pool rather than publishing stale
+      # numbers), and (a3) skip writing a row identical to the token's
+      # latest, so an unchanged pool leaves a visible GAP instead of a fake
+      # hourly heartbeat. The gap-tolerance file is a tripwire: every reader
+      # of token_prices is latest-row-only today, and it fails if a windowed
+      # reader appears. Hermetic: injected node client, no DB, no network.
+      - name: token_prices live reserves, identical-write skip, gap tolerance (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_token_prices_live_reserve_refresh.py tests/test_token_prices_skip_identical_write.py tests/test_token_prices_gap_tolerance.py -q
