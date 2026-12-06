@@ -12,7 +12,7 @@
  * for every connected tab on the Render free tier. This is cheaper and
  * lower-latency for the panels that just need "did a ledger just close."
  *
- * Own-node primary (owner ruling 2026-09-22): when the template
+ * Own-node primary: when the template
  * injects window.LIVE_STREAM_WSS_PRIMARY (differs from fallback), that
  * URL is prepended to the connect list. A ~10s watchdog kicks in when
  * we connect to the primary; if no ledgerClosed arrives in that window,
@@ -46,7 +46,7 @@
 
   // Watchdog for primary: if the socket opens on the primary but no
   // ledgerClosed arrives by this deadline, treat as failed and step to
-  // the next URL. Bumped 2026-09-23 (owner ruling) from 10s
+  // the next URL. Bumped 2026-09-23 from 10s
   // to 15s — the 10s window was too tight for cold Cloudflare-tunnel
   // handshakes, tripping ~24 false-positive fallback events / 24h.
   var PRIMARY_LEDGER_WATCHDOG_MS = 15000;
@@ -57,7 +57,7 @@
   var PRIMARY_RETRY_MS = 30000;
 
   // Consecutive primary failures tolerated before stepping to public
-  // (Charlie ruling 2026-12-05). Before this, ws.onclose did urlIdx++ on
+  //. Before this, ws.onclose did urlIdx++ on
   // ANY close, so one blip on a long-open tab stepped straight to public
   // data: 750 walker_node_fallback `browser_wss` rows in 7 days, ~107/day,
   // every one of them a cascade away from our own relay. A tunnel
@@ -90,8 +90,7 @@
   // Consecutive primary failures since the last successful primary ledger.
   var primaryFailures = 0;
 
-  // Three-state source sequence (owner ruling 2026-09-23; the floating
-  // banner this used to paint was removed 2026-10-05 — see setSourceState):
+  // Three-state source sequence:
   //   'connecting'  → "Connecting to our own node…"
   //   'fallback'    → "Our node is still connecting — showing the public feed until it does"
   //   'hidden'      → primary is live, nothing to report
@@ -135,7 +134,7 @@
     }
   }
 
-  // 2026-10-05 (Charlie): the floating amber banner is GONE. It was a
+  // 2026-10-05: the floating amber banner is GONE. It was a
   // position:fixed div pinned bottom-left on EVERY page that loads this
   // script, painted over whatever happened to be underneath it (it landed
   // on top of an /amendments countdown card during screenshot capture).

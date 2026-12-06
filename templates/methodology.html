@@ -82,8 +82,8 @@
       70%  { box-shadow: 0 0 0 6px rgba(74,222,128,0); }
       100% { box-shadow: 0 0 0 0 rgba(74,222,128,0); }
     }
-      /* Charlie 2026-10-08 (phone audit): wide tables scroll inside their own
-       box instead of widening the whole page. */
+      {# Charlie 2026-10-08 (phone audit): wide tables scroll inside their own
+       box instead of widening the whole page. #}
     .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
     /* long inline <code> identifiers (hashes, URLs) were the other
        phone-width culprit here; let them wrap. */
@@ -620,7 +620,7 @@
   <p>
     <strong>{{ _('One definition (2026-09-20).') }}</strong>
     {{ _('The allow-lists that decide "human" vs "bot" for public numbers live in a single module') }} <code>public_analytics_filters.py</code>. {{ _('Both /analytics and the weekly report (') }}<code>scripts/weekly_analytics.py</code>{{ _(') import the same constants:') }}
-    <code>SELF_PROBE_UA_FRAGMENTS</code> {{ _('(our canaries, walkers, the JJ shell — never counted as visitors),') }}
+    <code>SELF_PROBE_UA_FRAGMENTS</code> {{ _('(our canaries, walkers, the operator shell — never counted as visitors),') }}
     <code>KNOWN_BOT_UA_FRAGMENTS</code> {{ _('(googlebot, bingbot, chatgpt-user, claudebot, perplexitybot, headless clients, HTTP libraries — excluded from every public "human" count even if the is_bot_writer walker has not yet stamped the row), and a strict two-letter ISO-country allow-list that excludes T1 (the Cloudflare Tor pseudo-code) and any malformed geo values. Editing any list is a one-line diff that propagates simultaneously to the /analytics dashboard, the Sunday weekly report, and the standing-orders morning report.') }}
   </p>
   <p>
