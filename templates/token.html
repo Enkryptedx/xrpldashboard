@@ -681,7 +681,16 @@
               {%- if p.reserves.other_amount %}
                 +
                 <strong style="color: var(--fg);">{{ "{:,.0f}".format(p.reserves.other_amount|float) }}</strong>
-                <span>{{ p.other_display }}</span>
+                {# 2026-12-06: was p.other_display, which names the pool PARTNER
+                   relative to this page's token. But reserves.other_amount is
+                   the NON-XRP side -- i.e. this page's own token. The two
+                   naming schemes collide exactly when the partner IS XRP, so
+                   the RLUSD/XRP row rendered "2,151,573.25 XRP + 1,563,247
+                   XRP" while that second figure is the RLUSD reserve. This
+                   block only renders when reserves.xrp is not none (an
+                   XRP-paired pool), so the non-XRP side is always
+                   data.display. #}
+                <span>{{ data.display }}</span>
               {%- endif %}
             {% else %}
               <em>{{ _('reserves unavailable') }}</em>
