@@ -41,8 +41,14 @@ import sys
 import time
 
 import json
+import ssl
 import subprocess
 from urllib.request import Request, urlopen
+
+try:  # house convention: mac_tunnel_health_canary.py (#235), geoip_health_canary.py
+    import certifi
+except ImportError:  # pragma: no cover - certifi is in the venv
+    certifi = None
 
 SITE_HEALTHZ = "https://xrpldashboard.com/healthz"
 
@@ -54,25 +60,61 @@ SITE_HEALTHZ = "https://xrpldashboard.com/healthz"
 _DEPLOY_SHA = None
 
 
+# Why the first live tick reported `build_unverifiable render=None`:
+# _served_sha swallowed its exception, so the alert named no cause. The
+# actual error was
+#   URLError: [SSL: CERTIFICATE_VERIFY_FAILED] unable to get local issuer
+#   certificate (_ssl.c:1081)
+# This interpreter is the python.org framework build whose "Install
+# Certificates.command" was never run, so ssl.create_default_context() loads
+# ZERO CAs and every in-process HTTPS call fails -- while curl, using the
+# system trust store, succeeds against the same URL. Same defect and same fix
+# as #235 (tunnel canary sig probe).
+_LAST_SHA_ERROR = {"local": None, "served": None}
+
+
+def _tls_context():
+    """TLS context trusting certifi's CA bundle, independent of the
+    interpreter's missing default cert.pem."""
+    if certifi is None:
+        return None
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 def _local_sha():
     """SHA of the checkout that will do the rendering (this Mac)."""
     try:
         out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=HERE,
                              capture_output=True, text=True, timeout=10)
-        return (out.stdout or "").strip()[:12] or None
-    except Exception:
+        sha = (out.stdout or "").strip()[:12] or None
+        if not sha:
+            _LAST_SHA_ERROR["local"] = (
+                f"git rev-parse gave no output (rc={out.returncode})")
+        return sha
+    except Exception as e:
+        _LAST_SHA_ERROR["local"] = f"{type(e).__name__}: {str(e)[:120]}"
         return None
 
 
 def _served_sha():
-    """SHA of the build Render is actually serving, from /healthz."""
+    """SHA of the build Render is actually serving, from /healthz.
+
+    Records WHY on failure. Silence here is what made the first failure
+    unactionable.
+    """
     try:
         req = Request(SITE_HEALTHZ, headers={
             "User-Agent": "xrpldashboard-wallet-summary-walker/1.0"})
-        with urlopen(req, timeout=15) as r:
-            return (json.loads(r.read().decode("utf-8")).get("commit")
-                    or "").strip()[:12] or None
-    except Exception:
+        with urlopen(req, timeout=15, context=_tls_context()) as r:
+            payload = json.loads(r.read().decode("utf-8"))
+        sha = (payload.get("commit") or "").strip()[:12] or None
+        if not sha:
+            _LAST_SHA_ERROR["served"] = (
+                f"healthz 200 but no usable 'commit' key "
+                f"(keys={sorted(payload)[:6]})")
+        return sha
+    except Exception as e:
+        _LAST_SHA_ERROR["served"] = f"{type(e).__name__}: {str(e)[:140]}"
         return None
 
 
@@ -87,9 +129,12 @@ def _verify_build_match():
     Refusing to render is strictly better: the cache goes stale and the
     walker reports why, instead of poisoning it and destroying the fast path.
     """
+    _LAST_SHA_ERROR["local"] = _LAST_SHA_ERROR["served"] = None
     local, served = _local_sha(), _served_sha()
     if not local or not served:
-        return (f"build_unverifiable mac={local} render={served}; "
+        why = "; ".join(
+            f"{k}={v}" for k, v in _LAST_SHA_ERROR.items() if v) or "no detail"
+        return (f"build_unverifiable mac={local} render={served} [{why}]; "
                 f"refusing to render"), None
     if local != served:
         return (f"build_mismatch mac={local} render={served}; "
