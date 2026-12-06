@@ -2067,3 +2067,30 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_wallet_limiter_force_render_exemption.py -q
+
+      # wallet_summary cap + cache-hit guards (2026-12-06). Both files existed
+      # since the wallet cache work but were named by NO job, so each passed
+      # once by hand and never ran again -- found by the gap check below.
+      # test_wallet_concurrency_cap pins the route's declared "4 per minute"
+      # and the walker's MAX_ADDRESSES per-cycle cap; _no_cache_hit pins that
+      # a warm render never serves a stored body back to itself. Hermetic.
+      - name: wallet concurrency cap and no-cache-hit guards (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_wallet_concurrency_cap.py tests/test_wallet_summary_no_cache_hit.py -q
+
+      # CI registration ratchet (2026-12-06). ci.yml names explicit file lists
+      # and has no directory-wide `pytest tests/`, so a new test file is
+      # invisible to CI until a step names it -- it passes once by hand and
+      # never runs again. Two files had been in that state for weeks. This
+      # check parses ci.yml's own `run:` commands, diffs them against
+      # tests/test_*.py on disk, and fails when an UNREGISTERED file appears
+      # that is not in the committed baseline, or when a baseline entry has
+      # since been registered (which must shrink the baseline). It cannot
+      # reach zero today -- 111 files are unregistered -- so it ratchets
+      # instead of blocking. Pure text + yaml: no DB, no network, no imports
+      # of app.
+      - name: every tests/*.py is named in ci.yml or in the baseline (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_ci_registers_every_test_file.py -q
