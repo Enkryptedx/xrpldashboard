@@ -196,6 +196,41 @@ def test_freshness_and_enumeration_readers_are_NOT_filtered():
         )
 
 
+# ------------------------------------------------- honest KPI labels
+
+def _token_html_no_comments():
+    with open(os.path.join(REPO, "templates", "token.html"), encoding="utf-8") as fh:
+        html = fh.read()
+    # Strip Jinja comments: the comments documenting these very changes quote
+    # the OLD wording, so a raw scan matches its own prose.
+    return re.sub(r"\{#.*?#\}", "", html, flags=re.S)
+
+
+def test_all_time_label_states_its_real_start_date():
+    """The trading filter excludes 21,332,209 pre-2026-08-02 rows (path_type
+    NULL, untaggable), so the figure is neither 'all time' nor 'since watcher
+    start'. The label must state the date it actually begins."""
+    html = _token_html_no_comments()
+    assert "Trades \u00b7 since 2026-08-02" in html
+    assert "when trade tagging began" in html
+
+
+def test_retired_all_time_wording_is_gone():
+    """Both retired strings must be absent, or two surfaces claim different
+    things about the same number."""
+    html = _token_html_no_comments()
+    assert "Trades \u00b7 all time" not in html
+    assert "since watcher start" not in html
+
+
+def test_24h_sub_names_the_venues_counted():
+    """'on-ledger token events' was true only while DIRECT transfers and
+    AMM_LP ops were counted. After the filter it overclaims."""
+    html = _token_html_no_comments()
+    assert "AMM, order book and mixed routes" in html
+    assert "on-ledger token events" not in html
+
+
 # ------------------------------------------------- pools-table label fix
 
 def test_pools_table_labels_the_non_xrp_reserve_with_this_page_token():
