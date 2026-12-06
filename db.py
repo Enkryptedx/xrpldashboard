@@ -2069,6 +2069,14 @@ def pg_available():
 # fail closed, not open.
 PYTEST_PROD_WRITE_OVERRIDE_ENV = "PYTEST_ALLOW_PROD_WRITES"
 
+# Effectiveness is verified ONCE per process, not per connection. The check is
+# a round-trip to the database, and the guard runs on every connect: paying it
+# every time cost +143 ms per connection against a 367 ms baseline (+44%).
+# shared_tier_verifier.resolve_tier opens one connection per token, so on a
+# 89-token manifest that overhead alone added ~13 s. Tests that need to
+# re-exercise the verification reset this flag explicitly.
+_PYTEST_GUARD_VERIFIED = False
+
 
 def running_under_pytest() -> bool:
     """True when this process is a pytest run.
@@ -2134,30 +2142,49 @@ def apply_pytest_write_guard(conn, url: str = "") -> bool:
         return False
     if db_url_is_demonstrably_not_production(url or pg_url() or ""):
         return False
+    global _PYTEST_GUARD_VERIFIED
+    autocommit = bool(getattr(conn, "autocommit", False))
     try:
-        with conn.cursor() as _cur:
-            _cur.execute("SET default_transaction_read_only = on")
-        # End the implicit transaction so the next one inherits the setting.
-        # No-op under autocommit, where each statement is its own transaction.
-        if not getattr(conn, "autocommit", False):
-            conn.commit()
-        # Verify EFFECTIVENESS, not just that the SET ran. `transaction_read_only`
-        # reports the current transaction's actual state.
-        with conn.cursor() as _cur:
-            _cur.execute("SHOW transaction_read_only")
-            effective = (_cur.fetchone() or ["off"])[0]
+        if autocommit:
+            # psycopg3's conn.read_only emits BEGIN READ ONLY, and an
+            # autocommit connection never issues BEGIN -- so it is silently
+            # INEFFECTIVE here. Measured 2026-12-05: autocommit +
+            # conn.read_only left transaction_read_only=off and a CREATE
+            # TABLE succeeded against production. Autocommit connections must
+            # use the server-side SET, which takes effect immediately because
+            # each statement is its own transaction (no commit needed).
+            with conn.cursor() as _cur:
+                _cur.execute("SET default_transaction_read_only = on")
+        else:
+            # Client-side, zero extra round-trips: psycopg3 starts the next
+            # transaction as BEGIN READ ONLY. Measured +10 ms vs +143 ms for
+            # SET/commit/SHOW, and blocks DDL/INSERT/UPDATE/DELETE identically.
+            conn.read_only = True
+        if not _PYTEST_GUARD_VERIFIED:
+            # Verify EFFECTIVENESS once, not just that the statement ran.
+            # `transaction_read_only` reports the current transaction's real
+            # state; the first guard version set the session flag inside an
+            # already-open read-write transaction and writes still went
+            # through while SHOW of the session setting said `on`.
+            with conn.cursor() as _cur:
+                _cur.execute("SHOW transaction_read_only")
+                effective = (_cur.fetchone() or ["off"])[0]
+            if str(effective).lower() != "on":
+                raise ProductionWriteGuardFailed(
+                    f"production write guard did not take effect "
+                    f"(transaction_read_only={effective!r}, "
+                    f"autocommit={autocommit}); refusing to hand back a "
+                    f"connection that can write production during a test run"
+                )
+            _PYTEST_GUARD_VERIFIED = True
+    except ProductionWriteGuardFailed:
+        raise
     except Exception as e:  # noqa: BLE001
         raise ProductionWriteGuardFailed(
             f"could not apply the production write guard "
             f"({type(e).__name__}: {e}); refusing to hand back a connection "
             f"that may write production during a test run"
         ) from e
-    if str(effective).lower() != "on":
-        raise ProductionWriteGuardFailed(
-            f"production write guard did not take effect "
-            f"(transaction_read_only={effective!r}); refusing to hand back a "
-            f"connection that can write production during a test run"
-        )
     return True
 
 

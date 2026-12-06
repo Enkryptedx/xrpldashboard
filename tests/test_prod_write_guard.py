@@ -54,6 +54,15 @@ if _REPO not in sys.path:
 import db  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _reset_guard_verification():
+    """Effectiveness is verified once per process, so each test starts from
+    unverified or the verification branch is skipped and untested."""
+    db._PYTEST_GUARD_VERIFIED = False
+    yield
+    db._PYTEST_GUARD_VERIFIED = False
+
+
 class _Tripwire:
     """A connection that fails the test if the guard touches it."""
 
@@ -185,10 +194,11 @@ def test_an_unrecognised_host_is_treated_as_production():
 # ── effectiveness is verified, not assumed ───────────────────────────────
 
 class _LyingConn:
-    """Accepts the SET, then reports the transaction is still writable --
+    """Accepts the guard, then reports the transaction is still writable --
     exactly how v1 failed on 2026-12-05."""
 
-    autocommit = False
+    autocommit = True           # take the SET branch
+    read_only = False
 
     class _Cur:
         def __enter__(self): return self
@@ -200,6 +210,83 @@ class _LyingConn:
 
     def cursor(self): return self._Cur()
     def commit(self): pass
+
+
+# ── the autocommit trap ───────────────────────────────────────
+
+class _FakeAutocommit:
+    autocommit = True
+    read_only = False
+
+    def __init__(self): self.statements = []
+
+    class _Cur:
+        def __init__(self, outer): self._o = outer
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute(self, sql): self._o.statements.append(sql)
+        def fetchone(self): return ["on"]
+
+    def cursor(self): return self._Cur(self)
+
+
+class _FakeTransactional:
+    autocommit = False
+    read_only = False
+
+    def __init__(self): self.statements = []
+
+    class _Cur:
+        def __init__(self, outer): self._o = outer
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute(self, sql): self._o.statements.append(sql)
+        def fetchone(self): return ["on"]
+
+    def cursor(self): return self._Cur(self)
+
+
+def test_autocommit_connections_must_use_the_server_side_set():
+    """THE TRAP, measured against production 2026-12-05.
+
+    psycopg3's conn.read_only emits BEGIN READ ONLY, and an autocommit
+    connection never issues BEGIN -- so setting read_only there is SILENTLY
+    INEFFECTIVE. Live check: autocommit + conn.read_only left
+    transaction_read_only=off and a CREATE TABLE against production
+    SUCCEEDED. Three of db.py's five connect sites are autocommit
+    (_open_healthz_conn, rpc_loop_safe_pg_connect, _writer_conn, idx_conn),
+    so getting this branch wrong would leave most of them unguarded.
+    """
+    conn = _FakeAutocommit()
+    assert db.apply_pytest_write_guard(
+        conn, "***ep-x.neon.tech/neondb") is True
+    assert any("default_transaction_read_only" in s for s in conn.statements), \
+        "an autocommit connection must get the server-side SET"
+
+
+def test_transactional_connections_use_the_cheap_client_side_flag():
+    """Non-autocommit uses conn.read_only: zero extra round-trips, measured
+    +10 ms versus +143 ms for SET/commit/SHOW."""
+    conn = _FakeTransactional()
+    assert db.apply_pytest_write_guard(
+        conn, "***ep-x.neon.tech/neondb") is True
+    assert conn.read_only is True
+    assert not any("default_transaction_read_only" in s
+                   for s in conn.statements), \
+        "transactional path must not pay for the server-side SET"
+
+
+def test_effectiveness_is_verified_once_per_process():
+    """The verification is a round-trip and the guard runs on every connect;
+    paying it per connection cost +44% per connection, which on a 89-token
+    manifest (one connection per token) added ~13 s."""
+    first = _FakeTransactional()
+    db.apply_pytest_write_guard(first, "***ep-x.neon.tech/neondb")
+    assert any("transaction_read_only" in s for s in first.statements), \
+        "the first connection must verify"
+    second = _FakeTransactional()
+    db.apply_pytest_write_guard(second, "***ep-x.neon.tech/neondb")
+    assert not second.statements, "later connections must not re-verify"
 
 
 def test_a_guard_that_did_not_take_effect_raises(monkeypatch):
