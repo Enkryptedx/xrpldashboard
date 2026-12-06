@@ -126,6 +126,105 @@ def test_route_consults_the_flag_before_reading_the_cache():
     assert "WALLET_FORCE_RENDER = False" in src
 
 
+# ── the split-brain gate: Mac renders, Render serves ───────────────────
+
+def test_walker_refuses_to_render_when_the_mac_lags_render(monkeypatch):
+    """THE SPLIT-BRAIN. The walker renders on the Mac; Render serves the
+    pages. If the Mac checkout lags, the walker persists OLD-CODE HTML
+    stamped with the Mac's SHA, Render sees a mismatch on EVERY row,
+    invalidates all of them, and renders inline on every visit -- a sub-ms
+    cache becomes an 8s cold render for every visitor. Refusing is strictly
+    better: the cache goes stale and says why."""
+    monkeypatch.setattr(W, "_local_sha", lambda: "aaaaaaaaaaaa")
+    monkeypatch.setattr(W, "_served_sha", lambda: "bbbbbbbbbbbb")
+    msg, sha = W._verify_build_match()
+    assert sha is None, "must not hand back a SHA to stamp"
+    assert "build_mismatch" in msg
+    assert "aaaaaaaaaaaa" in msg and "bbbbbbbbbbbb" in msg, \
+        "the report must name BOTH sides so the lag is actionable"
+
+
+@pytest.mark.parametrize("local,served", [
+    (None, "bbbbbbbbbbbb"),   # git unavailable
+    ("aaaaaaaaaaaa", None),   # healthz unreachable
+    (None, None),
+])
+def test_walker_refuses_when_the_build_cannot_be_verified(monkeypatch, local, served):
+    """Unverifiable is a refusal, not a pass. Rendering blind is how old-code
+    HTML gets into the cache in the first place."""
+    monkeypatch.setattr(W, "_local_sha", lambda: local)
+    monkeypatch.setattr(W, "_served_sha", lambda: served)
+    msg, sha = W._verify_build_match()
+    assert sha is None
+    assert "build_unverifiable" in msg
+
+
+def test_walker_proceeds_when_both_sides_agree(monkeypatch):
+    monkeypatch.setattr(W, "_local_sha", lambda: "abc123abc123")
+    monkeypatch.setattr(W, "_served_sha", lambda: "abc123abc123")
+    msg, sha = W._verify_build_match()
+    assert msg is None
+    assert sha == "abc123abc123", "the verified SHA is what gets stamped"
+
+
+def test_the_stamp_never_comes_from_render_git_commit():
+    """RENDER_GIT_COMMIT is a Render PLATFORM variable and is UNSET on the
+    Mac. The first version of this stamp read it there, so _DEPLOY_SHA was
+    always None, every row got deploy_sha NULL, and the build-keyed
+    invalidation silently never fired."""
+    src = open(os.path.join(_REPO, "wallet_summary_walker.py"),
+               encoding="utf-8").read()
+    # Assert on USAGE, not the bare name: this module's own comment explains
+    # why RENDER_GIT_COMMIT must not be read here, and a bare substring check
+    # flags the very prose documenting the fix -- the count-your-own-matches
+    # trap that already bit test_units_collector_reads_our_own_node.
+    for usage in ('environ.get("RENDER_GIT_COMMIT")',
+                  "environ.get('RENDER_GIT_COMMIT')"):
+        assert usage not in src, (
+            "the walker must derive its SHA from the local checkout and "
+            "verify it against /healthz, never read a Render-only env var")
+    assert "_verify_build_match" in src
+
+
+def test_the_gate_runs_before_any_render():
+    src = open(os.path.join(_REPO, "wallet_summary_walker.py"),
+               encoding="utf-8").read()
+    i_gate = src.index("_verify_build_match()")
+    i_select = src.index("addrs = _select_addresses()")
+    assert i_gate < i_select, "the build gate must precede address selection"
+
+
+# ── no runtime ALTER (migrate-before-deploy) ─────────────────────────
+
+def test_no_runtime_alter_anywhere():
+    """init_schema/ALTER at runtime is barred against prod: migrate first,
+    then deploy. An ALTER on a hot request path is the worst case."""
+    for fn in ("db.py", "wallet_summary_walker.py"):
+        src = open(os.path.join(_REPO, fn), encoding="utf-8").read()
+        assert "ensure_wallet_summary_deploy_sha" not in src, fn
+        assert "ADD COLUMN IF NOT EXISTS deploy_sha" not in src, fn
+
+
+def test_the_migration_file_exists_and_adds_the_column():
+    p = os.path.join(_REPO, "migrations",
+                     "2026_12_06_wallet_summary_deploy_sha.sql")
+    assert os.path.exists(p), "deploy_sha must ship as a migration file"
+    sql = open(p, encoding="utf-8").read()
+    assert "ALTER TABLE wallet_summary" in sql
+    assert "ADD COLUMN IF NOT EXISTS deploy_sha" in sql
+
+
+def test_both_sides_tolerate_the_column_being_absent():
+    """The code may deploy before the migration is applied, so it must work
+    (inert) without the column rather than erroring on every wallet page."""
+    dbsrc = open(os.path.join(_REPO, "db.py"), encoding="utf-8").read()
+    assert "_WALLET_SUMMARY_HAS_DEPLOY_SHA" in dbsrc
+    wsrc = open(os.path.join(_REPO, "wallet_summary_walker.py"),
+                encoding="utf-8").read()
+    assert "information_schema.columns" in wsrc
+    assert "has_sha" in wsrc, "persist must branch on column presence"
+
+
 def test_persisted_rows_record_the_deploy_sha():
     src = open(os.path.join(_REPO, "wallet_summary_walker.py"),
                encoding="utf-8").read()
@@ -140,4 +239,7 @@ def test_a_row_from_another_build_is_treated_as_stale():
         "read_wallet_summary must treat a row rendered by a different build "
         "as stale; AGE alone cannot detect a code change"
     )
-    assert "ensure_wallet_summary_deploy_sha" in src
+    # The column arrives via a migration, NOT a runtime ALTER, so the helper
+    # that used to create it on the fly must be gone -- asserting it exists
+    # was left over from the first version of this PR.
+    assert "ensure_wallet_summary_deploy_sha" not in src
