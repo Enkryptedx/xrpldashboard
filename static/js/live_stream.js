@@ -56,6 +56,21 @@
   // ledger arrives, we switch back and clear the fallback banner.
   var PRIMARY_RETRY_MS = 30000;
 
+  // Consecutive primary failures tolerated before stepping to public
+  // (Charlie ruling 2026-12-05). Before this, ws.onclose did urlIdx++ on
+  // ANY close, so one blip on a long-open tab stepped straight to public
+  // data: 750 walker_node_fallback `browser_wss` rows in 7 days, ~107/day,
+  // every one of them a cascade away from our own relay. A tunnel
+  // re-handshake or a laptop wake is not our node being down.
+  //
+  // Sized against the 15s watchdog already in this file: 3 attempts is
+  // ~45s of watchdog plus 26s of backoff, so roughly 70s of genuinely
+  // trying our node before any public step, while a real outage still
+  // surfaces inside a couple of minutes. PRIMARY_RETRY_MS is unchanged,
+  // so recovery from a real outage stays automatic.
+  var PRIMARY_FAIL_LIMIT = 3;
+  var PRIMARY_BACKOFF_MS = [2000, 6000, 18000];
+
   var urlIdx = 0;
   var ws = null;
   var connected = false;
@@ -72,6 +87,8 @@
   var primaryWatchdogTimer = null;
   var primaryRetryTimer = null;
   var fallbackPinged = false;
+  // Consecutive primary failures since the last successful primary ledger.
+  var primaryFailures = 0;
 
   // Three-state source sequence (owner ruling 2026-09-23; the floating
   // banner this used to paint was removed 2026-10-05 — see setSourceState):
@@ -207,7 +224,9 @@
     clearWatchdog();
     if (isOnPrimary()) {
       // Primary is delivering — hide any banner, stop the primary-retry
-      // background loop.
+      // background loop, and forgive accumulated failures so a blip an
+      // hour ago never contributes to a later step to public.
+      primaryFailures = 0;
       setBanner('hidden');
       clearPrimaryRetry();
     } else {
@@ -260,10 +279,11 @@
               Date.now() - lastLedgerReceivedAt < PRIMARY_LEDGER_WATCHDOG_MS) {
             return; // got a ledger in time
           }
-          // Silent close + step to next URL. Banner stays on 'connecting'
-          // until either the next URL delivers a ledger (→ 'fallback') or
-          // primary reconnects successfully later (→ 'hidden').
-          urlIdx++;
+          // Silent close ONLY. Do NOT advance urlIdx here: closing fires
+          // ws.onclose, which owns the step-or-retry decision. This used
+          // to do urlIdx++ as well, so a watchdog trip advanced TWO URLs
+          // and skipped a candidate outright -- primary straight to
+          // s2.ripple.com, never trying index 1 at all.
           try { ws.close(); } catch (e) {}
         }, PRIMARY_LEDGER_WATCHDOG_MS);
       }
@@ -313,12 +333,32 @@
       connected = false;
       fireStatus('closed');
       if (closed) return;
-      // Step to the next URL in the WS_URLS list. If we started on
-      // primary and it failed, urlIdx++ moves to the fallback list;
-      // if we're already downstream, keep stepping.
-      urlIdx++;
-      scheduleReconnect();
+      stepOrRetryPrimary();
     };
+  }
+
+  // Owns the "retry our node or step to public" decision for EVERY close,
+  // whether it came from a transport drop, an onerror, or a watchdog trip.
+  //
+  // On the primary we retry IN PLACE up to PRIMARY_FAIL_LIMIT times with a
+  // staged backoff before conceding; anywhere downstream we step as before.
+  // onFirstLedgerForThisSocket() resets the counter on any successful
+  // primary ledger, so an occasional blip never accumulates toward a step.
+  function stepOrRetryPrimary() {
+    if (isOnPrimary()) {
+      primaryFailures++;
+      if (primaryFailures < PRIMARY_FAIL_LIMIT) {
+        // Stay on the primary and retry after the staged delay. urlIdx is
+        // deliberately NOT advanced.
+        var wait = PRIMARY_BACKOFF_MS[
+          Math.min(primaryFailures - 1, PRIMARY_BACKOFF_MS.length - 1)];
+        setTimeout(connect, wait);
+        return;
+      }
+      // Conceded after PRIMARY_FAIL_LIMIT tries: fall through and step.
+    }
+    urlIdx++;
+    scheduleReconnect();
   }
 
   function scheduleReconnect() {
