@@ -121,7 +121,9 @@ def test_no_code_path_defaults_the_display_to_a_literal_bar():
 
 def test_schema_version_bumped_as_the_marker():
     import signed_snapshot as ss
-    assert ss.SCHEMA_VERSION == 6
+    # 6 -> 7 on 2026-12-05: amendments_block gained roll_call_round plus a
+    # per-amendment roll_call tally, and rwa_onledger_supply_units was added.
+    assert ss.SCHEMA_VERSION == 7
 
 
 def test_leaf_keeps_the_raw_line_and_adds_the_derived_bar():
@@ -133,11 +135,30 @@ def test_leaf_keeps_the_raw_line_and_adds_the_derived_bar():
 
 # ── 4. the field-level pre-sign gate ─────────────────────────────────────
 
+def _rc_round(trusted_available=35, unl_size=35, age_seconds=600,
+              denominator_field="trusted_available", votes_needed=29):
+    """A valid schema-7 roll_call_round. The gate requires one on every
+    amendments_block, so every fixture here carries it; the roll-call gate
+    itself is pinned in test_signed_snapshot_v7_roll_call.py."""
+    return {
+        "voting_ledger_index": 108792831,
+        "flag_ledger_index": 108792832,
+        "observed_iso": "2026-12-06T01:01:23Z",
+        "age_seconds": age_seconds,
+        "max_stale_seconds": 2648,
+        "denominator_field": denominator_field,
+        "trusted_available": trusted_available,
+        "unl_size": unl_size,
+        "votes_needed": votes_needed,
+    }
+
+
 def _block(threshold=28, validations=35, needed=29, display="29/35"):
     nv = {"count": 21, "validations": validations, "threshold": threshold,
           "votes_needed": needed}
     return {"name": "amendments_block", "value": {
         "threshold_display": display,
+        "roll_call_round": _rc_round(),
         "per_amendment": {"LendingProtocol": {"network_votes": nv}}}}
 
 
@@ -180,6 +201,7 @@ def test_rows_without_a_vote_dict_are_not_flagged():
     """enabled / superseded entries carry no network_votes by design."""
     b = {"name": "amendments_block", "value": {
         "threshold_display": "29/35",
+        "roll_call_round": _rc_round(),
         "per_amendment": {"fixAMMv1_3": {"enabled": True,
                                          "network_votes": None}}}}
     assert _gate(b) == []
