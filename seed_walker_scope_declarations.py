@@ -262,7 +262,7 @@ SCOPES = [
     ),
     (
         "auto_pull_mac",
-        "ff-only git pull of ~/xrpl_test on the Mac, daily 05:20 local",
+        "ff-only git pull of the Mac checkout, daily 05:20 local",
         "Not an XRPL reader: it keeps the Mac checkout level with origin/main "
         "so the launchd fleet stops running stale code. For the Mac the pull "
         "IS the deploy, because launchd reads the tree each tick. ff-only on "
@@ -488,10 +488,9 @@ SCOPES = [
     ),
     (
         "plist_drift_canary",
-        "~/Library/LaunchAgents/com.charliebruce.xrpldashboard.*.plist vs "
-        "private_infra/launchd",
+        "live launchd plist tree vs tracked copies",
         "Compares the LIVE plist tree (what launchd actually loads) against "
-        "the TRACKED copies in ~/xrpl_test_private_infra/launchd, plus the "
+        "the TRACKED copies in the private infra repo, plus the "
         "wrappers those plists exec and the Lenovo deploy units. private_"
         "infra is their ONLY version control, because xrpldashboard's "
         ".gitignore:139 ignores launchd/ wholesale. Source lives in "
@@ -684,7 +683,7 @@ SCOPES = [
     ),
     (
         "xrpl_env_drift_guard",
-        "the 5 XRPL_ vars in ~/.config/xrpldashboard/env must point at :5006",
+        "the 5 XRPL_ vars in the node env file must point at :5006",
         "Hourly check that all five XRPL_ env vars in the env FILE point at "
         "the Lenovo LAN non-admin RPC port 5006 established in Wave-0. Reads "
         "the file directly, NOT the runtime environment, because the drift "
