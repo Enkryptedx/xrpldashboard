@@ -1907,6 +1907,29 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amendment_needed_count.py -q
+      # Schema 7 (Charlie, 2026-12-05): the signed leaf carries a
+      # recorder-derived roll-call tally and per-token RWA supply units.
+      # CI guards the STAMP because the signing tests do not run here at all
+      # (test_signed_snapshot_v4.py and _v5_amendments_block.py are named
+      # nowhere in this file), so nothing else would catch a denominator
+      # regression. What this pins:
+      #   * trusted_available is the denominator, unl_size is display-only --
+      #     dividing by the published list size understates support whenever
+      #     a listed validator is offline, the same class of defect as the
+      #     "28/35" bug that shipped green in 54 consecutive leaves;
+      #   * the staleness cap sits strictly between one missed flag-ledger
+      #     round (a recorder restart, as on 2026-12-05) and three (a dead
+      #     recorder);
+      #   * one units entry PER TOKEN, never a basket -- the first draft
+      #     published midas as a single 640.772425532506, the sum of mTBILL
+      #     and mBASIS, two distinct funds with distinct NAVs;
+      #   * the assembler still reads no database (putting the round read
+      #     inside it broke 14 existing tests).
+      # Hermetic: Postgres is faked, so DATABASE_URL is deliberately empty.
+      - name: signed leaf schema 7 - roll-call denominator + per-token units (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_signed_snapshot_v7_roll_call.py -q
       # CA-bundle rollout. The repo venv has no system trust store, so every
       # in-process TLS call verified against an empty one -- 38 logged
       # CERTIFICATE_VERIFY_FAILED hits across five jobs in 30 days, including

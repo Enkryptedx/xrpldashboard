@@ -36,12 +36,48 @@ def _minimal_valid_metrics_snap() -> dict:
         EXPECTED_METRIC_KEYS_SCHEMA_5,
         PRE_SIGN_NON_SCALAR_SCHEMA_5,
     )
+    # Schema 7 (2026-12-05): two non-scalar blocks now have field-level gate
+    # checks, so a bare {"placeholder": True} no longer passes. A placeholder
+    # that satisfies the name-set but not the fields is exactly the hole the
+    # field-level checks exist to close, so these two get real shapes.
+    _schema7_shapes = {
+        "amendments_block": {
+            "threshold_display": "29/35",
+            "roll_call_round": {
+                "voting_ledger_index": 108793343,
+                "observed_iso": "2026-12-06T01:34:36Z",
+                "age_seconds": 600,
+                "denominator_field": "trusted_available",
+                "trusted_available": 35,
+                "unl_size": 35,
+                "votes_needed": 29,
+            },
+            "per_amendment": {},
+        },
+        "rwa_onledger_supply_units": {
+            "as_of_date": "2026-12-05",
+            "source_ledger_index": 108793477,
+            "node_source": "own-node (LAN)",
+            "node_is_own": True,
+            "registry_tokens_named": 1,
+            "tokens": [{
+                "family_slug": "ondo_finance",
+                "xrpl_issuer": "rHui",
+                "token": "OUSG",
+                "currency_code": "4F55534700",
+                "supply_units": 1602438.208830341,
+                "reason": None,
+            }],
+            "tokens_with_units": 1,
+            "units_are_not_summable": True,
+        },
+    }
     metrics = []
     for name in EXPECTED_METRIC_KEYS_SCHEMA_5:
         if name in PRE_SIGN_NON_SCALAR_SCHEMA_5:
             metrics.append({
                 "name": name, "unit": "dict",
-                "value": {"placeholder": True},
+                "value": _schema7_shapes.get(name, {"placeholder": True}),
                 "source": "test",
             })
         else:

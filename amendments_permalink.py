@@ -109,6 +109,62 @@ def amendments_block_from_envelope(envelope: dict) -> dict | None:
     return None
 
 
+def _roll_call_fields(rc: dict | None) -> dict:
+    """Flatten a schema-7 per-amendment `roll_call` into display fields.
+
+    Absent on every leaf before schema 7, and legitimately absent on
+    enabled/superseded entries within a v7 leaf. `roll_call_recorded`
+    distinguishes "not measured" from a real zero, so a surface can never
+    render a missing tally as nobody having voted.
+
+    The denominator is `trusted_available` -- the validators that actually
+    validated in the round, which is what rippled divides by. `unl_size`
+    (the published list size) is carried for display only; using it as the
+    divisor understates support whenever a listed validator is offline.
+    """
+    if not isinstance(rc, dict) or not rc:
+        return {
+            "roll_call_recorded": False,
+            "roll_call_yes": None,
+            "roll_call_yes_carried": None,
+            "roll_call_denominator": None,
+            "roll_call_unl_size": None,
+            "roll_call_votes_needed": None,
+            "roll_call_passes": None,
+            "roll_call_display": None,
+        }
+    yes = rc.get("yes_votes")
+    denom = rc.get("denominator")
+    return {
+        "roll_call_recorded": True,
+        "roll_call_yes": yes,
+        "roll_call_yes_carried": rc.get("yes_votes_carried"),
+        "roll_call_denominator": denom,
+        "roll_call_unl_size": rc.get("unl_size"),
+        "roll_call_votes_needed": rc.get("votes_needed"),
+        "roll_call_passes": rc.get("passes_rippled"),
+        # Spelled out so the denominator can never be mistaken for the
+        # published list size in a citation.
+        "roll_call_display": (
+            f"{yes} of {denom} trusted validators"
+            if yes is not None and denom else None
+        ),
+    }
+
+
+def signed_roll_call_round(block: dict | None) -> dict | None:
+    """The block-level schema-7 round provenance, or None for older leaves.
+
+    Returned verbatim from the signed payload -- which ledger, when it was
+    observed, how stale it was at signing, and which field is the
+    denominator. A surface quoting a tally should quote this beside it.
+    """
+    if not isinstance(block, dict):
+        return None
+    rc = block.get("roll_call_round")
+    return rc if isinstance(rc, dict) and rc else None
+
+
 def signed_rows(block: dict | None) -> list[dict]:
     """Flatten per_amendment into display rows, name-sorted.
 
@@ -129,6 +185,7 @@ def signed_rows(block: dict | None) -> list[dict]:
 
     if not block:
         return []
+
     rows = []
     for name, a in (block.get("per_amendment") or {}).items():
         nv = a.get("network_votes") if isinstance(a, dict) else None
@@ -160,6 +217,16 @@ def signed_rows(block: dict | None) -> list[dict]:
             ),
             "votes_as_of_iso": (nv or {}).get("as_of_iso") if nv else None,
             "votes_source_url": (nv or {}).get("source_url") if nv else None,
+            # ── schema 7 roll-call tally (2026-12-05) ──────────────────
+            # Recorder-derived, observed across a whole flag-ledger round
+            # from our own node's validations stream, as opposed to
+            # network_votes above which is one instant from VHS.
+            #
+            # ALL None on a pre-schema-7 leaf. That is the point: those
+            # leaves never recorded a round, and a 0 would read as "no
+            # validator voted yes" rather than "not measured". Callers must
+            # render absence as absence -- see roll_call_recorded.
+            **_roll_call_fields((a or {}).get("roll_call")),
             # activation-day fields (2026-09-29): present only on an entry the
             # signer recorded as enabled after tracking it in flight.
             "observed_enabled_in_leaf": ((a or {}).get("observed_enabled_in_leaf") or {}).get("date"),

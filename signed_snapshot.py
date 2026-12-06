@@ -153,14 +153,20 @@ NAMED_ACCOUNTS_PATH = os.path.join(HERE, "named_accounts.json")
 CLAIMS_YAML_PATH = os.path.join(HERE, "CLAIMS.yaml")
 APP_PY_PATH = os.path.join(HERE, "app.py")
 
-# SCHEMA_VERSION bumps to 6 as the machine-readable marker for "each
-# amendments_block per_amendment.network_votes may carry a derived
-# `votes_needed`, and `threshold_display` states the ACTIVATION bar rather
-# than the 80% line" -- same role the 5 bump played for amendments_block
-# itself. The leaf_payload structure is unchanged, so every older reader can
-# still verify v6 leaves, and the 54 v5 leaves dated 2026-09-22..2026-11-15
-# remain valid byte-for-byte: they are never rewritten, only re-rendered.
-SCHEMA_VERSION = 6
+# SCHEMA_VERSION bumps to 7 as the machine-readable marker for TWO
+# additions (Charlie, 2026-12-05):
+#   1. amendments_block carries `roll_call_round` plus a per-amendment
+#      `roll_call` tally derived from roll_call_recorder's observation of a
+#      whole flag-ledger round, with `trusted_available` as the denominator
+#      and `unl_size` recorded alongside for display only.
+#   2. a new `rwa_onledger_supply_units` metric carrying per-family supply
+#      units, deliberately with no summed total.
+# Same role the 5 bump played for amendments_block itself and the 6 bump for
+# `votes_needed`. The leaf_payload structure is unchanged, so every older
+# reader can still verify v7 leaves, and the v5/v6 leaves dated
+# 2026-09-22.. remain valid byte-for-byte: they are never rewritten, only
+# re-rendered.
+SCHEMA_VERSION = 7
 
 # Pre-sign gate — Charlie ruling 2026-09-23:
 # schema metrics are code, never env toggles. The full 14-key set is
@@ -180,6 +186,9 @@ EXPECTED_METRIC_KEYS_SCHEMA_5 = frozenset({
     "rwa_total_aum_usd",
     "rwa_amm_attributed_tvl_usd",
     "rwa_onledger_supply_usd",
+    # Per-family supply UNITS (no summed total — units are per-asset).
+    # Added in schema 7; a leaf missing it blocks, same as any other key.
+    "rwa_onledger_supply_units",
     "amendments_block",
     "walker_health_summary",
     "claims_index_state",
@@ -199,6 +208,7 @@ PRE_SIGN_ZERO_ALLOWLIST_SCHEMA_5 = frozenset({
 # The zero-check is skipped for these; presence is verified separately.
 PRE_SIGN_NON_SCALAR_SCHEMA_5 = frozenset({
     "amendments_block",
+    "rwa_onledger_supply_units",
     "walker_health_summary",
     "claims_index_state",
     "editorial_state",
@@ -1087,32 +1097,164 @@ def collect_metrics(now_utc: dt.datetime | None = None) -> tuple[list[dict], lis
     except Exception as e:
         errors.append(f"rwa_supply_nav: {type(e).__name__}")
 
+    # Schema 7 (Charlie 2026-12-05): per-family supply UNITS alongside the
+    # USD figure. Same rule as every other metric — always collected, and a
+    # failure here surfaces in errors and blocks via the pre-sign gate's
+    # missing-key check rather than silently shrinking the leaf.
+    try:
+        metrics.append(_collect_rwa_supply_units(now_utc))
+    except Exception as e:
+        errors.append(f"rwa_supply_units: {type(e).__name__}")
+
     return metrics, errors
 
 
 RWA_SUPPLY_NAV_MAX_STALE_DAYS = 3
 
+# ── Recorder-derived roll-call tally (Charlie, 2026-12-05) ───────────────
+# The vote numbers already in amendments_block come from a LIVE rippled
+# `feature` reply: `count` out of `validations`, i.e. one node's view at one
+# instant. roll_call_recorder instead watches the validations stream across a
+# whole flag-ledger round and records what each trusted validator actually
+# signed, so the leaf can carry a tally with an honest denominator.
+#
+# DENOMINATOR RULING (Charlie): `trusted_available` IS the denominator. It is
+# the number of trusted validators that actually produced a validation in the
+# round — exactly what rippled divides by. `unl_size` (the published list
+# size, 35) is recorded ALONGSIDE, for display only. Dividing by unl_size
+# would understate support whenever a listed validator is offline, which is
+# the same class of error as the "28/35" 80%-line bug that shipped in 54
+# leaves: a plausible-looking fraction with the wrong bottom half.
+#
+# STALENESS: flag ledgers land every 256 ledgers (~4s each ⇒ ~17 min/round).
+# The cap allows TWO rounds plus 10 minutes, so a single missed round — e.g.
+# the recorder restarting, as it did on 2026-12-05 at 18:18 ET — does not
+# block a leaf, while a genuinely dead recorder does.
+ROLL_CALL_ROUND_SECONDS = 256 * 4
+ROLL_CALL_MAX_STALE_SECONDS = 2 * ROLL_CALL_ROUND_SECONDS + 600
 
-def _collect_rwa_supply_nav(now_utc: dt.datetime) -> dict:
-    """Read rwa_supply_nav_daily for the most recent fetch_date on or
-    before today, return the aggregate metric.
 
-    Ship B (Charlie ruling 2026-09-23 evening, shipped 2026-09-24):
-      - Query MAX(fetch_date) WHERE fetch_date <= now AND value_usd > 0.
-        Old query was `WHERE fetch_date = today` — if the walker had
-        written nothing yet for today (e.g. walker slipped a day), the
-        signer got 0 rows → 0.00 default. That was the 2026-09-24 01:00
-        UTC leaf's zero-value bug.
-      - Store the actual fetch_date used in metadata.as_of_date so the
-        envelope carries "which day's data this is" rather than lying by
-        omission.
-      - Block if the resolved as_of_date is more than 3 days stale (age
-        > RWA_SUPPLY_NAV_MAX_STALE_DAYS). Raises so the pre-sign gate
-        sees the metric missing entirely, which blocks the leaf.
+def _collect_roll_call_round(now_utc: dt.datetime) -> tuple[dict, dict]:
+    """Read the newest amendment_roll_call_rounds row and its tallies.
 
-    Per-family breakdown in metadata; total value_usd is the top-level
-    number. Raises on PG unavailability so the errors list surfaces it —
-    same STRICT-REFUSE semantics as other v4/v5 metrics."""
+    Returns (round_meta, tallies_by_hash_upper). Raises RuntimeError if the
+    table is empty, the denominator is absent, or the newest round is older
+    than ROLL_CALL_MAX_STALE_SECONDS — fail loud per the Tier-0
+    telemetry_fail_loud rule rather than sign a leaf whose tally is quietly
+    hours old. A stale tally is worse than no tally: it carries a signature.
+    """
+    import db
+    with db.pg_connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT voting_ledger_index, flag_ledger_index,
+                       voting_ledger_hash, observed_iso, unl_source,
+                       unl_sequence, unl_size, validations_seen,
+                       trusted_available, threshold_rippled, votes_needed,
+                       recorder_version, source, signing_time_max
+                  FROM amendment_roll_call_rounds
+                 ORDER BY voting_ledger_index DESC
+                 LIMIT 1
+                """
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise RuntimeError(
+                    "roll_call: amendment_roll_call_rounds is empty; the "
+                    "recorder has never written a round."
+                )
+            cur.execute(
+                """
+                SELECT amendment_hash, yes_votes_round, yes_votes_carried,
+                       passes_rippled
+                  FROM amendment_roll_call_tallies
+                 WHERE voting_ledger_index = %s
+                """,
+                (row[0],),
+            )
+            tally_rows = cur.fetchall()
+
+    observed_iso = row[3]
+    try:
+        observed_dt = dt.datetime.fromisoformat(
+            str(observed_iso).replace("Z", "+00:00"))
+        if observed_dt.tzinfo is None:
+            observed_dt = observed_dt.replace(tzinfo=dt.timezone.utc)
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(
+            f"roll_call: round {row[0]} has unparseable observed_iso "
+            f"{observed_iso!r} ({type(e).__name__}); refusing to sign."
+        ) from e
+    age_seconds = int((now_utc - observed_dt).total_seconds())
+    if age_seconds > ROLL_CALL_MAX_STALE_SECONDS:
+        raise RuntimeError(
+            f"roll_call: newest round {row[0]} observed {observed_iso} is "
+            f"{age_seconds}s stale (> {ROLL_CALL_MAX_STALE_SECONDS}s cap = "
+            f"2 flag-ledger rounds + 10 min); refusing to sign — Tier-0 "
+            f"telemetry_fail_loud. That is a down recorder, not a restart."
+        )
+
+    trusted_available = int(row[8]) if row[8] is not None else None
+    unl_size = int(row[6]) if row[6] is not None else None
+    if not trusted_available:
+        raise RuntimeError(
+            f"roll_call: round {row[0]} reports trusted_available="
+            f"{row[8]!r}; a zero or absent denominator can never be signed."
+        )
+
+    round_meta = {
+        "voting_ledger_index": int(row[0]),
+        "flag_ledger_index": int(row[1]) if row[1] is not None else None,
+        "voting_ledger_hash": row[2],
+        "observed_iso": observed_iso,
+        "age_seconds": age_seconds,
+        "max_stale_seconds": ROLL_CALL_MAX_STALE_SECONDS,
+        # Names the field every votes_needed below is computed against, so a
+        # reader never has to guess which number is the bottom of the
+        # fraction. The pre-sign gate asserts this literal string.
+        "denominator_field": "trusted_available",
+        "trusted_available": trusted_available,
+        # Published list size — display only. NEVER the denominator.
+        "unl_size": unl_size,
+        "validations_seen": int(row[7]) if row[7] is not None else None,
+        "threshold_rippled": int(row[9]) if row[9] is not None else None,
+        "votes_needed": int(row[10]) if row[10] is not None else None,
+        "unl_source": row[4],
+        "unl_sequence": int(row[5]) if row[5] is not None else None,
+        "recorder_version": row[11],
+        "source": row[12],
+        "signing_time_max": int(row[13]) if row[13] is not None else None,
+        "amendments_tallied": len(tally_rows),
+    }
+
+    tallies = {}
+    for t in tally_rows:
+        h = (t[0] or "").upper()
+        if not h:
+            continue
+        tallies[h] = {
+            # Votes seen in THIS round.
+            "yes_votes": int(t[1]) if t[1] is not None else None,
+            # 24h carry-forward — what decides the on-ledger majority reset.
+            "yes_votes_carried": int(t[2]) if t[2] is not None else None,
+            "denominator": trusted_available,
+            "unl_size": unl_size,
+            "votes_needed": round_meta["votes_needed"],
+            "passes_rippled": bool(t[3]) if t[3] is not None else None,
+            "voting_ledger_index": round_meta["voting_ledger_index"],
+        }
+    return round_meta, tallies
+
+
+def _read_rwa_supply_nav_rows(now_utc: dt.datetime):
+    """Shared read behind BOTH rwa_onledger_supply_usd and
+    rwa_onledger_supply_units. Extracted 2026-12-05 so the two metrics can
+    never disagree about which day's rows they describe, and so the 3-day
+    staleness refusal is written once rather than twice.
+
+    Returns (rows, as_of_date, age_days). Raises on no rows or stale rows.
+    """
     import db
     with db.pg_connect() as conn:
         with conn.cursor() as cur:
@@ -1148,6 +1290,162 @@ def _collect_rwa_supply_nav(now_utc: dt.datetime) -> dict:
             f"{age_days} days stale (> {RWA_SUPPLY_NAV_MAX_STALE_DAYS}-day "
             f"cap). rwa_supply_nav_walker has been silent for too long."
         )
+    return rows, as_of_date, age_days
+
+
+RWA_NAV_SOURCES_PATH = os.path.join(HERE, "rwa_nav_sources.yaml")
+
+
+def _decode_currency_code(code: str) -> str:
+    """XRPL currency codes are 3-char ISO ("OUSG") or 40-hex non-standard.
+    Decode hex to ASCII for comparison. Mirrors the matching in
+    scripts/rwa_supply_nav_walker._obligations_sum_for_symbol so the signer
+    and the walker can never disagree about which code is which token.
+    """
+    c = (code or "").strip()
+    if len(c) == 40:
+        try:
+            return bytes.fromhex(c).rstrip(b"\x00").decode(
+                "ascii", errors="replace").upper()
+        except Exception:  # noqa: BLE001
+            return c.upper()
+    return c.upper()
+
+
+def _collect_rwa_supply_units(now_utc: dt.datetime) -> dict:
+    """PER-TOKEN on-ledger supply units (schema 7, Charlie 2026-12-05).
+
+    ONE ENTRY PER TOKEN THE REGISTRY NAMES. No family sum, no grand total.
+
+    Charlie ruling 2026-12-05 (option a), after the first draft published
+    midas as a single `supply_units: 640.772425532506`. That number was the
+    sum of mTBILL (614.9524255325059) and mBASIS (25.82) -- two distinct
+    funds with distinct NAVs -- because the walker's
+    `_obligations_sum_for_symbol` folds a comma-separated `nav_symbol`
+    basket into one figure. It verified exactly against the ledger and was
+    still meaningless: it is neither "all midas tokens" (the same issuer also
+    has mEDGE, mMEV, mRe7YIELD, mBTC, mXRP) nor any one token. That is the
+    very category error this block's own `units_are_not_summable` flag warns
+    readers about, committed inside a single row.
+
+    Units come from OUR OWN NODE's gateway_balances at a validated ledger
+    (Aug 30 rule), and the resolved node is labelled in the block so a
+    public fallback can never pass as sovereign. The ledger index is
+    recorded so a verifier can re-execute the exact read.
+    """
+    import yaml
+    from xrpl.models.requests import GatewayBalances
+
+    with open(RWA_NAV_SOURCES_PATH, encoding="utf-8") as f:
+        registry = yaml.safe_load(f) or {}
+
+    node_url, is_own, node_label = _resolve_signing_node()
+    client = JsonRpcClient(node_url)
+
+    tokens = []
+    named = 0
+    ledger_indexes = set()
+    for family_slug, cfg in sorted(registry.items()):
+        if not isinstance(cfg, dict):
+            continue
+        issuer = cfg.get("xrpl_issuer")
+        nav_symbol = cfg.get("nav_symbol") or ""
+        if not issuer or not nav_symbol:
+            continue
+        wanted = [s.strip() for s in str(nav_symbol).split(",") if s.strip()]
+        named += len(wanted)
+
+        obligations, err = {}, None
+        try:
+            # _safe_xrpl_request returns resp.result (a dict) or None on
+            # error -- NOT a response object. Calling .result on it is an
+            # AttributeError that lands as reason=rpc_AttributeError on
+            # every token, which is exactly how the first run of this
+            # collector reported four null units with a green node label.
+            res = _safe_xrpl_request(
+                client, GatewayBalances(account=issuer,
+                                        ledger_index="validated")) or {}
+            obligations = res.get("obligations") or {}
+            if not obligations:
+                err = "empty_obligations"
+            if res.get("ledger_index") is not None:
+                ledger_indexes.add(int(res["ledger_index"]))
+        except Exception as e:  # noqa: BLE001 — recorded per token, never fatal
+            err = f"rpc_{type(e).__name__}"
+
+        decoded = {_decode_currency_code(c): (c, a)
+                   for c, a in (obligations or {}).items()}
+        for sym in wanted:
+            key = sym.upper()
+            hit = decoded.get(key)
+            units = None
+            code = None
+            # An issuer that answered with obligations is not an error just
+            # because THIS token is absent; clear the bulk flag when we have
+            # a hit, and let the per-token reason below speak otherwise.
+            reason = None if (hit is not None) else err
+            if hit is not None:
+                code = hit[0]
+                try:
+                    units = float(hit[1])
+                except (TypeError, ValueError):
+                    units = None
+                    reason = "unparseable_obligation_amount"
+            elif reason is None:
+                # Named by the registry but absent from obligations: the
+                # issuer has none outstanding, or the code never existed.
+                reason = "not_in_issuer_obligations"
+            tokens.append({
+                "family_slug": family_slug,
+                "xrpl_issuer": issuer,
+                "token": sym,
+                "currency_code": code,
+                "supply_units": units,
+                "reason": reason,
+            })
+
+    return {
+        "name": "rwa_onledger_supply_units",
+        "unit": "dict",
+        "source": f"gateway_balances via {node_label}",
+        "value": {
+            "as_of_date": now_utc.date().isoformat(),
+            "source_ledger_index": (max(ledger_indexes)
+                                    if ledger_indexes else None),
+            "node_source": node_label,
+            "node_is_own": bool(is_own),
+            "registry_tokens_named": named,
+            "tokens": tokens,
+            "tokens_with_units": sum(
+                1 for t in tokens if t["supply_units"] is not None),
+            # There is deliberately no total, and no per-family subtotal:
+            # every token is denominated in its own share class.
+            "units_are_not_summable": True,
+        },
+    }
+
+
+def _collect_rwa_supply_nav(now_utc: dt.datetime) -> dict:
+    """Read rwa_supply_nav_daily for the most recent fetch_date on or
+    before today, return the aggregate metric.
+
+    Ship B (Charlie ruling 2026-09-23 evening, shipped 2026-09-24):
+      - Query MAX(fetch_date) WHERE fetch_date <= now AND value_usd > 0.
+        Old query was `WHERE fetch_date = today` — if the walker had
+        written nothing yet for today (e.g. walker slipped a day), the
+        signer got 0 rows → 0.00 default. That was the 2026-09-24 01:00
+        UTC leaf's zero-value bug.
+      - Store the actual fetch_date used in metadata.as_of_date so the
+        envelope carries "which day's data this is" rather than lying by
+        omission.
+      - Block if the resolved as_of_date is more than 3 days stale (age
+        > RWA_SUPPLY_NAV_MAX_STALE_DAYS). Raises so the pre-sign gate
+        sees the metric missing entirely, which blocks the leaf.
+
+    Per-family breakdown in metadata; total value_usd is the top-level
+    number. Raises on PG unavailability so the errors list surfaces it —
+    same STRICT-REFUSE semantics as other v4/v5 metrics."""
+    rows, as_of_date, age_days = _read_rwa_supply_nav_rows(now_utc)
     total = 0.0
     per_family = []
     for r in rows:
@@ -1780,6 +2078,32 @@ def build_snapshot(date_str: str, now_utc: dt.datetime | None = None) -> dict:
     # structure is unchanged so older readers can still verify v5.
     amendments_block = _assemble_amendments_block(now_utc=now_utc)
     if amendments_block is not None:
+        # Schema 7 (Charlie, 2026-12-05): attach the recorder's newest
+        # flag-ledger round. Deliberately done HERE and not inside
+        # _assemble_amendments_block, because that function reads no
+        # database at all — it is driven directly by tests with no Postgres,
+        # and putting a DB read inside it broke 14 of them. build_snapshot is
+        # already the layer that talks to the DB.
+        #
+        # A failure is never silently omitted: the reason lands in errors and
+        # the pre-sign gate blocks on the missing roll_call_round, which is
+        # the repo's sanctioned fail-loud path (an exception escaping here
+        # would skip walker_health_end instead).
+        try:
+            _rc_round, _rc_tallies = _collect_roll_call_round(now_utc)
+            amendments_block["roll_call_round"] = _rc_round
+            for _entry in (amendments_block.get("per_amendment") or {}).values():
+                if not isinstance(_entry, dict):
+                    continue
+                # Enabled / superseded rows keep their exact prior key set;
+                # only a live in-flight amendment carries a round tally.
+                if _entry.get("enabled") or _entry.get("obsolete"):
+                    continue
+                _tally = _rc_tallies.get((_entry.get("hash") or "").upper())
+                if _tally is not None:
+                    _entry["roll_call"] = _tally
+        except Exception as e:  # noqa: BLE001 — gate blocks; never crash here
+            snap["errors"].append(f"roll_call: {type(e).__name__}: {e}")
         snap["metrics"].append({
             "name": "amendments_block",
             "source": (
@@ -1887,6 +2211,107 @@ def _pre_sign_gate(snap: dict) -> list[str]:
                     f"{need}!={expected}")
         if per and not block.get("threshold_display"):
             reasons.append("amendments_block_threshold_display_missing")
+
+    # ── Roll-call round checks (Charlie, 2026-12-05, schema 7) ────────────
+    # Same reasoning as the threshold_display bug above: a tally is a
+    # fraction, and a fraction with the wrong denominator reads as
+    # authoritative. These assert the denominator IS trusted_available, that
+    # unl_size is present but not used as the divisor, that the round is
+    # fresh, and that votes_needed comes from the repo's own function rather
+    # than being recomputed here.
+    from roll_call import votes_needed as _rc_votes_needed
+
+    for m in metrics:
+        if not isinstance(m, dict) or m.get("name") != "amendments_block":
+            continue
+        block = m.get("value") or {}
+        rc = block.get("roll_call_round")
+        if not rc:
+            reasons.append("amendments_block_roll_call_round_missing")
+            continue
+        if rc.get("denominator_field") != "trusted_available":
+            reasons.append(
+                f"roll_call_denominator_field_wrong:"
+                f"{rc.get('denominator_field')}")
+        avail = rc.get("trusted_available")
+        if not avail:
+            reasons.append("roll_call_trusted_available_missing")
+        if rc.get("unl_size") is None:
+            reasons.append("roll_call_unl_size_missing")
+        age = rc.get("age_seconds")
+        if age is None or age > ROLL_CALL_MAX_STALE_SECONDS:
+            reasons.append(f"roll_call_round_stale:{age}")
+        if avail:
+            _expected_need = _rc_votes_needed(avail)
+            if rc.get("votes_needed") != _expected_need:
+                reasons.append(
+                    f"roll_call_votes_needed_wrong:{rc.get('votes_needed')}"
+                    f"!={_expected_need}")
+        for aname, entry in sorted((block.get("per_amendment") or {}).items()):
+            prc = (entry or {}).get("roll_call")
+            if not prc:
+                # No recorder row for this amendment in the round (enabled,
+                # superseded, or simply unvoted) — absence is legitimate.
+                continue
+            if prc.get("denominator") != avail:
+                reasons.append(
+                    f"roll_call_denominator_mismatch:{aname}:"
+                    f"{prc.get('denominator')}!={avail}")
+            if prc.get("unl_size") != rc.get("unl_size"):
+                reasons.append(f"roll_call_unl_size_mismatch:{aname}")
+            if prc.get("yes_votes") is None:
+                reasons.append(f"roll_call_yes_votes_missing:{aname}")
+
+    # ── rwa_onledger_supply_units checks (schema 7) ────────────────────
+    for m in metrics:
+        if (not isinstance(m, dict)
+                or m.get("name") != "rwa_onledger_supply_units"):
+            continue
+        v = m.get("value") or {}
+        toks = v.get("tokens") or []
+        if not toks:
+            reasons.append("rwa_onledger_supply_units_no_tokens")
+        if not v.get("tokens_with_units"):
+            reasons.append("rwa_onledger_supply_units_all_null")
+        if v.get("units_are_not_summable") is not True:
+            # The flag is the disclosure. Without it a reader may sum
+            # per-asset units into a meaningless total and cite it.
+            reasons.append("rwa_onledger_supply_units_summable_flag_missing")
+        if not v.get("as_of_date"):
+            reasons.append("rwa_onledger_supply_units_as_of_date_missing")
+        # Every token the registry names must have its own entry. A basket
+        # folded back into one row is the 2026-12-05 midas defect returning.
+        if v.get("registry_tokens_named") != len(toks):
+            reasons.append(
+                f"rwa_onledger_supply_units_token_count_mismatch:"
+                f"{len(toks)}!={v.get('registry_tokens_named')}")
+        # No summed figure may appear anywhere in the block.
+        for forbidden in ("total", "total_units", "sum", "families"):
+            if forbidden in v:
+                reasons.append(
+                    f"rwa_onledger_supply_units_aggregate_present:{forbidden}")
+        seen = set()
+        for t in toks:
+            if not isinstance(t, dict) or not t.get("token"):
+                reasons.append("rwa_onledger_supply_units_token_name_missing")
+                continue
+            if "," in str(t.get("token")):
+                # A comma means a basket label survived into a single entry.
+                reasons.append(
+                    f"rwa_onledger_supply_units_basket_not_split:"
+                    f"{t.get('token')}")
+            key = (t.get("xrpl_issuer"), str(t.get("token")).upper())
+            if key in seen:
+                reasons.append(
+                    f"rwa_onledger_supply_units_duplicate_token:{t.get('token')}")
+            seen.add(key)
+            if "supply_units" not in t:
+                reasons.append(
+                    f"rwa_onledger_supply_units_field_missing:"
+                    f"{t.get('token')}")
+            if not t.get("family_slug"):
+                reasons.append(
+                    "rwa_onledger_supply_units_family_slug_missing")
 
     return reasons
 
