@@ -2113,3 +2113,17 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_token_prices_live_reserve_refresh.py tests/test_token_prices_skip_identical_write.py tests/test_token_prices_gap_tolerance.py -q
+
+      # Live-reserve re-read pacing (2026-12-06, Charlie ruling: <=1 req/s).
+      # The first cut of refresh_reserves_from_node had NO pacing and issued
+      # every amm_info back-to-back -- measured in production at ~11 calls in
+      # 0.09s (>100 req/s) for 97 pools. It completed, but a burst is not a
+      # pacing policy. Note rank_amms.DEFAULT_RPS is 5.0, so the repo is not
+      # internally consistent about the convention; 1.0 is the stricter and
+      # is what was ruled. Pacing runs around EVERY attempt including ones
+      # that raise, so a sick node is not hammered -- that arm is pinned.
+      # Virtual clock: asserts the arithmetic without sleeping.
+      - name: live reserve re-read is paced at <=1 req/s (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_token_prices_refresh_pacing.py -q
