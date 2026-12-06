@@ -2051,3 +2051,19 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_chip_et_time.py -q
+
+      # /wallet limiter exemption (2026-12-06). #249's WALLET_FORCE_RENDER sent
+      # every warm request down the LIVE path, which sits below
+      # @limiter.limit("4 per minute") -- so wallet_summary_walker spent its
+      # per-IP budget on 4 wallets a tick and 18 of 22 rows stayed stale. The
+      # exemption is keyed on the in-process flag, NOT on the client IP:
+      # relay/tunnel traffic can arrive AS 127.0.0.1, so an IP-based exemption
+      # would unthrottle real visitors. The negative arms are the point -- an
+      # external IP, a request arriving as localhost, and every
+      # request-supplied header/query shape are all still cut off at 4/min,
+      # exempt hits deduct nothing, and the cap returns when the walker clears
+      # the flag. Hermetic: live render + wallet_summary read are stubbed.
+      - name: wallet limiter exempts the walker, never a visitor (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_wallet_limiter_force_render_exemption.py -q
