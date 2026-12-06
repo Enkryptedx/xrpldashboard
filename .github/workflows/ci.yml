@@ -2161,3 +2161,17 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_prod_write_guard.py -q
+      # Anchor pre-flight unblock (2026-12-06). Both files had been red on
+      # main for over a week on STALE ASSERTIONS, and neither was named by
+      # any job -- so the deploy gate could not tell them from a real
+      # regression. x402: e9d5610 removed the `x402_rails_ready` key, so the
+      # old `is False` raised KeyError instead of checking a claim; the test
+      # now asserts the key stays ABSENT. agent_tier: 11c0269 rewrote the
+      # anonymous/human copy as prose carrying no number, so the numeric
+      # coherence check moved to the module default (where the anon rate now
+      # lives) and the prose tiers are pinned as prose. Registering them here
+      # is what stops this recurring.
+      - name: agent-tier rate-limit coherence and x402 catalog parity (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_agent_tier_rate_limit.py tests/test_x402_catalog_parity.py -q
