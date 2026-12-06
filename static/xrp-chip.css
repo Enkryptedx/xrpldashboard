@@ -5,7 +5,7 @@
  * redeclared in _nav.html (.nav .xrp-chip) and wallet.html
  * (.xrp-chip-wallet), which is how the two surfaces could drift apart.
  *
- * KEYED ON .xrp-price-chip, NOT .xrp-chip (Charlie ruling 2026-12-03).
+ * KEYED ON .xrp-price-chip, NOT .xrp-chip.
  * index.html's unscoped .xrp-chip rules belong to a DIFFERENT component —
  * the chips around the XRP constellation (.xrp-constellation), with
  * .dot/.v/-qual children. The two components collide on that class name, so
@@ -51,7 +51,7 @@
  * Same data and same verdict as the nav chip (one partial), different fit:
  * it sits among other identity labels in a narrow column.
  *
- * SMALL RADIUS, not a 999px pill (Charlie, 2026-12-01). At 390px the fully
+ * SMALL RADIUS, not a 999px pill. At 390px the fully
  * rounded shape could not contain wrapped text — the second line sat
  * visibly outside the curve, because a 999px radius on a two-line box
  * curves the ends past the text box. 6px tolerates wrapping; flex-wrap and

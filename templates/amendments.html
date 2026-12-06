@@ -100,7 +100,7 @@
       font-family: var(--mono); font-size: 0.78rem;
       color: var(--muted); word-break: break-all;
     }
-    /* owner ruling 2026-10-03 (size fix, desktop): the live countdown is the
+    {# owner ruling 2026-10-03 (size fix, desktop): the live countdown is the
        LARGEST text in the box, on ONE line, tabular numerals. The size must
        track the BOX width, not the viewport — on desktop the three boxes sit
        side by side (each far narrower than the screen), so a viewport-based
@@ -110,7 +110,7 @@
        but capped at the phone end so it never blows up on desktop) applies in
        browsers without container-query support. Phone widths are unchanged:
        at a 360px phone the single box fills the viewport, so cqw ≈ vw and the
-       rendered size matches the prior phone look. */
+       rendered size matches the prior phone look. #}
     .countdown-main { container-type: inline-size; container-name: cdbox; }
     .countdown .live-countdown {
       font-family: var(--mono); font-variant-numeric: tabular-nums;
@@ -138,28 +138,28 @@
       font-size: clamp(1rem, 4.2vw, 1.3rem); font-weight: 600;
       white-space: normal; color: var(--muted);
     }
-    /* owner ruling 2026-10-03 (follow-up): the projected date sits UNDER the
+    {# owner ruling 2026-10-03 (follow-up): the projected date sits UNDER the
        countdown and must be CLEARLY smaller than it so the countdown stands out
        (previously 1.45rem read almost as big as the digits). 1.05rem is roughly
        half the desktop countdown size and ~28% below it in the narrowest box —
-       still readable, not tiny. The countdown size is unchanged. */
+       still readable, not tiny. The countdown size is unchanged. #}
     .countdown .timer {
       font-family: var(--mono); font-variant-numeric: tabular-nums;
       font-size: 1.05rem; color: var(--text); letter-spacing: -0.01em;
       line-height: 1.35; margin: 2px 0 4px;
     }
     .countdown .when { color: var(--muted); font-size: 0.88rem; }
-    /* owner ruling 2026-10-03 (CHANGE 2 + follow-up): the UTC parenthetical
+    {# owner ruling 2026-10-03 (CHANGE 2 + follow-up): the UTC parenthetical
        that follows an Eastern time STAYS ON THE SAME LINE as the ET time when it
        fits. When the box is too narrow it drops to the next line, but always as
        ONE neat whole '(09:00 UTC)' — never split in the middle (white-space:
        nowrap on this span only; the surrounding line is allowed to wrap at the
        space before it). Rendered smaller + muted so it reads as secondary to the
-       Eastern time. Page-wide so every ET-first time on /amendments gets it. */
+       Eastern time. Page-wide so every ET-first time on /amendments gets it. #}
     .utc-paren { white-space: nowrap; color: var(--muted); font-size: 0.82em; }
     .countdown .how-link { margin-top: 8px; font-size: 0.9rem; }
-    /* Charlie 2026-10-07: "The rule, word for word" lives in one compact
-       collapsed box below the countdown. Closed by default; tap to expand. */
+    {# Charlie 2026-10-07: "The rule, word for word" lives in one compact
+       collapsed box below the countdown. Closed by default; tap to expand. #}
     details.rule-box {
       margin: 18px 0 28px; border: 1px solid var(--line, rgba(160,180,210,0.22));
       border-radius: 12px; background: var(--card);
@@ -1556,15 +1556,7 @@
 </div>
 
 <script>
-  // owner ruling 2026-10-03 (CHANGE 1): the live d/h/m/s countdown is the
-  // PRIMARY, biggest element at the TOP of each box, server-rendered first so
-  // no-JS readers and crawlers see a real countdown (countdown_to filter). This
-  // script TAKES OVER that same .live-countdown element, ticks it every second,
-  // and corrects a stale server value on load. It never erases the server date
-  // in .timer and never rewrites the .when line to the visitor's locale. Any
-  // absolute time it prints uses timeZone 'America/Indiana/Indianapolis', the
-  // 12-hour clock with an ET label, and UTC in parentheses — never the
-  // visitor's own locale. (Supersedes the 2026-10-02 ITEM B appender.)
+  {# owner ruling 2026-10-03 (CHANGE 1): the live d/h/m/s countdown is the PRIMARY, biggest element at the TOP of each box, server-rendered first so no-JS readers and crawlers see a real countdown (countdown_to filter). This script TAKES OVER that same .live-countdown element, ticks it every second, and corrects a stale server value on load. It never erases the server date in .timer and never rewrites the .when line to the visitor's locale. Any absolute time it prints uses timeZone 'America/Indiana/Indianapolis', the 12-hour clock with an ET label, and UTC in parentheses — never the visitor's own locale. (Supersedes the 2026-10-02 ITEM B appender.) #}
   (function () {
     var NODE_TZ = 'America/Indiana/Indianapolis';
     // Drive the server-rendered primary countdown element directly.

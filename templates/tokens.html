@@ -193,9 +193,9 @@
       color: rgba(245,158,11,0.95); font-family: var(--mono);
       font-weight: 700;
     }
-    /* "?" tooltip pill next to the "Other named tokens" label — this is
+    {# "?" tooltip pill next to the "Other named tokens" label — this is
        the load-bearing spot Charlie will look at hardest. Copy must
-       distinguish "we can identify these" from unlabeled ("no identity"). */
+       distinguish "we can identify these" from unlabeled ("no identity"). #}
     .v5-tip {
       display: inline-flex; align-items: center; justify-content: center;
       width: 15px; height: 15px; border-radius: 50%;
@@ -482,12 +482,12 @@
     @media (prefers-reduced-motion: reduce) {
       .tron-grid-canvas { opacity: 0.7; }
     }
-    /* INSIDE-visual lane labels — 5 columns matching the canvas
+    {# INSIDE-visual lane labels — 5 columns matching the canvas
        LANE enum (VERIFIED=0, SELF=1, BARE=2, WARNING=3, LP=4) so each
        label centers under its own lane at every width (Charlie ruling
        2026-09-23 16:48 ET Miss C). Chips + definitions live in the
        BELOW-visual legend at .tron-legend, not here — this is a plain
-       label strip. */
+       label strip. #}
     .tron-grid-lanes .tron-lane-label {
       color: var(--dim); background: none; border: 0;
       font-family: var(--mono); font-size: 0.62rem;
@@ -535,10 +535,10 @@
     .tron-leg--unknown i  { background: rgb(122,140,168); opacity: 0.55; }
     .tron-leg--warning i  { background: rgb(245,158,11); }
     .tron-leg--lp i       { background: rgb(103,232,249); }
-    /* Tappable-chip variant of .tron-leg for the "Lanes — verification
+    {# Tappable-chip variant of .tron-leg for the "Lanes — verification
        tier" row (Charlie ruling 2026-09-23 16:48 ET Miss B). Same
        swatch styling; adds button semantics + a data-def attribute the
-       inline JS reads to populate .tron-legend-def below the row. */
+       inline JS reads to populate .tron-legend-def below the row. #}
     button.tron-leg {
       cursor: pointer; border: 1px solid transparent;
       border-radius: 4px; padding: 2px 6px;
@@ -1611,9 +1611,7 @@
       }
       laneReadoutEl.textContent = parts.join('  ·  ') + '  ·  (' + laneCountsTotal + ' total)';
     }
-    // Live-verification probe — owner ruling: the first-10-minute lane
-    // distribution. `window.__tokenLaneCounts()` returns the running tally
-    // any headless/console check can read without scraping the DOM.
+    {# Live-verification probe — owner ruling: the first-10-minute lane distribution. `window.__tokenLaneCounts()` returns the running tally any headless/console check can read without scraping the DOM. #}
     window.__tokenLaneCounts = function () {
       return {
         counts: laneCounts.slice(),
@@ -1677,12 +1675,7 @@
       var note = entry.note || 'not canonical';
       return name + ' (' + hint + ' — ' + note + ')';
     }
-    // Taxonomy v1 (2026-09-06 owner ruling). 13 category slots + 2
-    // mechanical flags (ticker_collision, non_standard_code) — flags
-    // overlay any category, category values are exclusive. Lane visual
-    // stays 5-slot for now; category-family map folds specific v1
-    // slots up to the display lanes. Lanes-by-verification-tier is a
-    // separate follow-up per the 09-06 taxonomy essay.
+    {# Taxonomy v1 (2026-09-06 owner ruling). 13 category slots + 2 mechanical flags (ticker_collision, non_standard_code) — flags overlay any category, category values are exclusive. Lane visual stays 5-slot for now; category-family map folds specific v1 slots up to the display lanes. Lanes-by-verification-tier is a separate follow-up per the 09-06 taxonomy essay. #}
     var CATEGORY_FAMILY = {
       stablecoin_regulated: 'stablecoin',
       stablecoin_gateway:   'stablecoin',
@@ -1787,16 +1780,7 @@
       var canon = entry.canonical_issuers || [];
       return !(issuer && canon.indexOf(issuer) !== -1);
     }
-    // Deterministic lane assignment. Precedence (first match wins):
-    //   1. LP token by construction              → LP
-    //   2. verified attestation (trusted)         → VERIFIED (never warned)
-    //   3. ticker collision (non-canonical issuer) → WARNING
-    //   4. non-standard hex we can't identify     → WARNING
-    //   5. self-described attestation             → SELF
-    //   6. labeled attestation                    → SELF (owner ruling 2026-09-23
-    //      17:15 ET: labeled is "information without proof", same class as
-    //      self-described visually; unknown stays terminal-default BARE)
-    //   7. everything else (terminal default)     → BARE
+    {# Deterministic lane assignment. Precedence (first match wins): 1. LP token by construction              → LP 2. verified attestation (trusted)         → VERIFIED (never warned) 3. ticker collision (non-canonical issuer) → WARNING 4. non-standard hex we can't identify     → WARNING 5. self-described attestation             → SELF 6. labeled attestation                    → SELF (owner ruling 2026-09-23 17:15 ET: labeled is "information without proof", same class as self-described visually; unknown stays terminal-default BARE) 7. everything else (terminal default)     → BARE #}
     function tierOf(leg, lbl) {
       // 2026-09-11 pools rename: AMM deposit/withdraw events route to the
       // Pools lane BEFORE the LP-token check so a USD/RLUSD-side liquidity
@@ -1905,14 +1889,7 @@
       return null;
     }
 
-    // Coin growth rule (owner ruling 2026-09-23): every coin follows
-    // ONE rule — small at the top, growing as it falls, finishing at the
-    // size the largest coins reached under the old amount-driven sizing.
-    // Trade amount no longer sets base radius — it shows as an outer
-    // ring whose thickness scales log-linearly with the trade value.
-    // At the bottom size, the emblem or up to 5 letters (RLUSD, not
-    // RLUS) must be legible; drawCoin's font-mul table gets a 5-char
-    // row alongside the existing 1..4.
+    {# Coin growth rule (owner ruling 2026-09-23): every coin follows ONE rule — small at the top, growing as it falls, finishing at the size the largest coins reached under the old amount-driven sizing. Trade amount no longer sets base radius — it shows as an outer ring whose thickness scales log-linearly with the trade value. At the bottom size, the emblem or up to 5 letters (RLUSD, not RLUS) must be legible; drawCoin's font-mul table gets a 5-char row alongside the existing 1..4. #}
     var BASE_COIN_R = 18;   // matches the old radiusFromAmount hard-cap
                             // so bottom-of-lane size stays 18 * 1.20 = 21.6px
     var AMOUNT_RING_MAX_W = 3.2; // px, at r=BASE_COIN_R * perspScale bottom
@@ -1996,9 +1973,7 @@
                        && !isNonStandardCode(leg.currency);
         if (readable) {
           var tickerRaw = sym || decodedTicker;
-          // owner ruling 2026-09-23: up to 5 letters (RLUSD,
-          // not RLUS). drawCoin font-mul has a 5-char row so the letters
-          // still fit inside the bevel ring at the bottom-lane size.
+          {# owner ruling 2026-09-23: up to 5 letters (RLUSD, not RLUS). drawCoin font-mul has a 5-char row so the letters still fit inside the bevel ring at the bottom-lane size. #}
           coinGlyph = tickerRaw.length > 5 ? tickerRaw.slice(0, 5) : tickerRaw;
         } else {
           coinGlyph = '?';
@@ -2047,11 +2022,7 @@
           born: performance.now(),
           lastX: 0, lastY: 0, lastR: 0,
         });
-        // Telemetry for the Sept 11 rule (owner ruling 2026-09-23):
-        // count what the coin actually rendered so we can grade the
-        // emblem/letters/? mix from the browser side. window-level
-        // counter so the /tokens?debug=coin-glyph probe (added later)
-        // can read it; keep the counter cheap (three integers).
+        {# Telemetry for the Sept 11 rule (owner ruling 2026-09-23): count what the coin actually rendered so we can grade the emblem/letters/? mix from the browser side. window-level counter so the /tokens?debug=coin-glyph probe (added later) can read it; keep the counter cheap (three integers). #}
         try {
           window.__coinGlyphCounts = window.__coinGlyphCounts || {emblem: 0, letters: 0, qmark: 0};
           if (coinEmblemImg) window.__coinGlyphCounts.emblem++;
@@ -2183,11 +2154,7 @@
       ctx.arc(-r * 0.32, -r * 0.38, r * 0.50, 0, Math.PI * 2);
       ctx.fill();
 
-      // Amount-weight outer ring (owner ruling 2026-09-23): thicker
-      // white-cyan ring around the coin scales with the trade's log-
-      // amount. amountWeight ∈ [0,1]. At 0 the ring is invisible; at 1
-      // it approaches AMOUNT_RING_MAX_W pixels wide at bottom-lane size.
-      // Sits OUTSIDE the bevel ring so it never fights the glyph inside.
+      {# Amount-weight outer ring (owner ruling 2026-09-23): thicker white-cyan ring around the coin scales with the trade's log- amount. amountWeight ∈ [0,1]. At 0 the ring is invisible; at 1 it approaches AMOUNT_RING_MAX_W pixels wide at bottom-lane size. Sits OUTSIDE the bevel ring so it never fights the glyph inside. #}
       if ((amountWeight || 0) > 0.02) {
         var aw = Math.min(1, Math.max(0, amountWeight));
         var ringR = r * 1.02;
@@ -2371,8 +2338,7 @@
 
     function connect() {
       if (closed) return;
-      // Prefer our node when configured, fall back to public cluster
-      // on connect failure. owner ruling 2026-09-21 (item 1).
+      {# Prefer our node when configured, fall back to public cluster on connect failure. owner ruling 2026-09-21 (item 1). #}
       var streamPrimary = {{ live_stream_wss_primary | tojson }};
       var streamFallback = {{ live_stream_wss_fallback | tojson }};
       var streamPrimaryLabel = {{ live_stream_wss_primary_label | tojson }};
@@ -2441,11 +2407,7 @@
       ws.onerror = function () {};
       ws.onclose = function (evt) {
         if (closed) return;
-        // owner ruling 2026-09-21 (item 1): after 2 consecutive
-        // failures on the primary (our node), fall back to xrplcluster
-        // for the rest of the tab. Ping /api/walker-node-fallback so
-        // the same telemetry table logs a browser-side fallback
-        // alongside walker fallbacks.
+        {# owner ruling 2026-09-21 (item 1): after 2 consecutive failures on the primary (our node), fall back to xrplcluster for the rest of the tab. Ping /api/walker-node-fallback so the same telemetry table logs a browser-side fallback alongside walker fallbacks. #}
         var configuredOwnNode = streamPrimary !== streamFallback;
         if (configuredOwnNode && !usingFallback) {
           window.__xrpldashboardWssFailCount = (window.__xrpldashboardWssFailCount || 0) + 1;

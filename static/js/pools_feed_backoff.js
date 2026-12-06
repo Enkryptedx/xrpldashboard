@@ -112,7 +112,7 @@
     /* Exact visitor-facing microcopy. Defined here so the template and the
      * tests cannot drift apart on the wording.
      *
-     * NOT "Live feed paused" (Charlie, 2026-12-02). Comets have TWO sources:
+     * NOT "Live feed paused". Comets have TWO sources:
      * the WebSocket relay (templates/pools.html:1118, worker-independent)
      * and this recent_events poll (:1021, which replays the worker-written
      * amm_pool_events ring buffer). The relay is the primary live path, and

@@ -114,10 +114,10 @@
     .pill-inferred { color: var(--amber); border-color: rgba(245,158,11,0.35);
                      background: rgba(245,158,11,0.06); }
     .pill-preliminary { color: var(--muted); }
-    /* owner ruling 2026-09-22: 'labeled' families surface their
+    {# owner ruling 2026-09-22: 'labeled' families surface their
        downgrade reason directly under the pill so the reader can see
        WHY they're not two-way-attested. Muted footprint — data
-       transparency, not a warning. */
+       transparency, not a warning. #}
     .family-citation { color: var(--muted); font-size: 0.72rem;
                        margin: 6px 0 4px; font-family: var(--mono);
                        line-height: 1.4; letter-spacing: 0.01em; }
@@ -207,8 +207,8 @@
                  margin-top: 6px; }
     .family-no-liquidity { padding: 0.4em 0; }
     .stat-note { font-size: 0.85rem; color: var(--muted); font-style: italic; }
-      /* Charlie 2026-10-08 (phone audit): wide tables scroll inside their own
-       box instead of widening the whole page. */
+      {# Charlie 2026-10-08 (phone audit): wide tables scroll inside their own
+       box instead of widening the whole page. #}
     .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
 </style>
   {% include "_vibes_head.html" %}

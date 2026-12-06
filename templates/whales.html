@@ -296,12 +296,12 @@
       border: 1px solid rgba(59,130,246,0.30);
       color: #93c5fd;
     }
-    /* Third-party attributed wallet (owner ruling 2026-10-10). Carries the
+    {# Third-party attributed wallet (owner ruling 2026-10-10). Carries the
        GROUP's attribution string, never the third party's name for the
        wallet — the name would read as a first-party fact no filing
        supports. Text wraps: these strings are a full clause, not a word,
        and truncating them would drop the "not confirmed by" half, which is
-       the part that keeps the claim honest. */
+       the part that keeps the claim honest. #}
     .v5-tier--attributed {
       background: rgba(234,179,8,0.10);
       border: 1px solid rgba(234,179,8,0.30);
@@ -984,15 +984,7 @@
 
     function connect() {
       if (closed) return;
-      // Same stopgap pattern as /pools (commit 2f3e9a6, owner ruling
-      // 2026-09-23 18:52 ET): backoff only resets after proof-of-live
-      // (subscribe response OR first transaction frame); after
-      // CONSECUTIVE_FAIL_TO_FALLBACK dead sockets, flip to xrplcluster
-      // for the rest of the tab. Root cause identical: relay whitelist
-      // rejects streams:['transactions'] with close 1008 subscribe_only
-      // (proven via /tmp/pools_relay_isolate.py H1/H2/H3/H4). Marked
-      // STOPGAP — will revert once the owner's go on the Lenovo relay
-      // change lands and named-feed subs (Option B) go live.
+      {# Same stopgap pattern as /pools (commit 2f3e9a6, owner ruling 2026-09-23 18:52 ET): backoff only resets after proof-of-live (subscribe response OR first transaction frame); after CONSECUTIVE_FAIL_TO_FALLBACK dead sockets, flip to xrplcluster for the rest of the tab. Root cause identical: relay whitelist rejects streams:['transactions'] with close 1008 subscribe_only (proven via /tmp/pools_relay_isolate.py H1/H2/H3/H4). Marked STOPGAP — will revert once the owner's go on the Lenovo relay change lands and named-feed subs (Option B) go live. #}
       var _wsPrimaryLabel = (typeof window.LIVE_STREAM_WSS_PRIMARY_LABEL === 'string'
                              && window.LIVE_STREAM_WSS_PRIMARY_LABEL.trim())
         ? window.LIVE_STREAM_WSS_PRIMARY_LABEL.trim() : 'xrplcluster.com';

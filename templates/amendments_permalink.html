@@ -45,8 +45,8 @@
     .kv { display: grid; grid-template-columns: 160px 1fr; gap: 4px 12px; font-size: 0.92rem; }
     .kv div:nth-child(odd) { color: var(--muted); }
     @media (max-width: 640px) { .kv { grid-template-columns: 1fr; } .kv div:nth-child(odd) { margin-top: 6px; } }
-      /* Charlie 2026-10-08 (phone audit): wide tables scroll inside their own
-       box instead of widening the whole page. */
+      {# Charlie 2026-10-08 (phone audit): wide tables scroll inside their own
+       box instead of widening the whole page. #}
     .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
 </style>
 </head>
