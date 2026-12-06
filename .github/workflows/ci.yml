@@ -2175,3 +2175,17 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_agent_tier_rate_limit.py tests/test_x402_catalog_parity.py -q
+
+      # Anchor gate 5 allowance (2026-12-06, Charlie ruling "option A"). The
+      # nightly signer writes signed_registry_snapshots/<date>.json INTO the
+      # working tree, so the tree is dirty by design every night and a plain
+      # clean-tree gate needed a carve-out PR before every ceremony. The
+      # allowance now lives in the gate -- but it is exactly one shape, and
+      # these tests pin the edges so it cannot widen: a MODIFIED tracked
+      # snapshot (post-signing tampering) stays red, as do a non-.json file,
+      # a nested path, a lookalike sibling dir, and git's collapsed `?? dir/`
+      # form (which is why the gate must run with --untracked-files=all).
+      - name: anchor gate 5 allows only untracked registry snapshots (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_anchor_preflight_tree_gate.py -q
