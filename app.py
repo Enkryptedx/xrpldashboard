@@ -6212,7 +6212,22 @@ def methodology():
         _na_since = _naw.TRACKING_SINCE
     except Exception:  # noqa: BLE001
         _na_since = None
-    return render_template("methodology.html", new_accounts_tracking_since=_na_since)
+    # Charlie ruling 2026-12-05: render the signed-snapshot schema version
+    # from the signer's OWN constant, never a literal in the template. This
+    # page read "Envelope schema_version is 5" while production had been
+    # stamping 6 since 2026-11-16 -- a trust surface documenting a version it
+    # no longer signed. A stale number here is worse than no number, because
+    # a verifier reads it as the contract. Pinned by
+    # test_methodology_renders_schema_version_from_the_signer.
+    try:
+        import signed_snapshot as _ss
+        _schema_version = str(_ss.SCHEMA_VERSION)
+    except Exception:  # noqa: BLE001
+        # Never fall back to a literal: say so instead of asserting a version.
+        _schema_version = "unavailable"
+    return render_template("methodology.html",
+                           new_accounts_tracking_since=_na_since,
+                           snapshot_schema_version=_schema_version)
 
 
 _TAXONOMY_HTML_CACHE = None

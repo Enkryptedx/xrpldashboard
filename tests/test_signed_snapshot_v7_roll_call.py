@@ -573,6 +573,34 @@ def test_parser_marks_enabled_rows_in_a_v7_leaf_as_not_measured():
     assert rows["ConfidentialTransfer"]["roll_call_recorded"] is True
 
 
+# ── 5d. /methodology states the version from the signer, not a literal ────
+
+def test_methodology_renders_schema_version_from_the_signer():
+    """The page read "Envelope schema_version is 5" while production had been
+    stamping 6 since 2026-11-16 -- a public trust surface documenting a
+    version it no longer signed. A stale number there is worse than none,
+    because a verifier reads it as the contract.
+
+    So the template must INTERPOLATE and the route must source the value from
+    signed_snapshot.SCHEMA_VERSION. Charlie ruling 2026-12-05.
+    """
+    import re
+    tpl = open(os.path.join(_REPO, "templates", "methodology.html"),
+               encoding="utf-8").read()
+    assert ("Envelope <code>schema_version</code> is "
+            "<strong>{{ version }}</strong>") in tpl, "must interpolate"
+    # No hardcoded version claim may survive anywhere on the page.
+    assert not re.search(
+        r"Envelope <code>schema_version</code> is <strong>\d+</strong>", tpl)
+    assert "{% trans version=snapshot_schema_version" in tpl
+
+    app_src = open(os.path.join(_REPO, "app.py"), encoding="utf-8").read()
+    assert "snapshot_schema_version=_schema_version" in app_src
+    assert "str(_ss.SCHEMA_VERSION)" in app_src
+    # The failure path must say so, never substitute a literal version.
+    assert '_schema_version = "unavailable"' in app_src
+
+
 # ── 6. the assembler stays free of the database ──────────────────────────
 
 def test_assembler_reads_no_database():
