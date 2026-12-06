@@ -162,7 +162,23 @@ def _parse_amm_reserves(result, token_currency):
     return xrp_amt, tok_amt
 
 
-def refresh_reserves_from_node(pools, client=None):
+# Pacing for the live re-read. Charlie ruling 2026-12-06: <=1 req/s.
+#
+# The first cut of refresh_reserves_from_node had NO pacing at all and issued
+# every amm_info back-to-back -- measured in production at ~11 calls in 0.09s
+# (>100 req/s) for 97 pools. It completed and the node served all of them, but
+# a burst is not a pacing policy, and at the full ~231 pools it is worse.
+#
+# Note rank_amms.DEFAULT_RPS is 5.0 ("safe under public-node throttling"), so
+# the repo is not internally consistent about what the convention is. 1.0 is
+# the stricter of the two and is what was ruled, so it is the default here;
+# TOKEN_PRICES_REFRESH_RPS can raise it without a code change if the owner
+# later reconciles the two numbers.
+DEFAULT_REFRESH_RPS = float(os.environ.get("TOKEN_PRICES_REFRESH_RPS", "1.0"))
+
+
+def refresh_reserves_from_node(pools, client=None, rps=None,
+                               sleep=None, clock=None):
     """Re-read `amm_info` from OUR node for every pool that will be priced.
 
     Why (Charlie "(b)", 2026-12-06): a full rank_amms pass takes ~24h over
@@ -177,6 +193,14 @@ def refresh_reserves_from_node(pools, client=None):
     fresh timestamp is the bug being fixed. Its series simply gaps for the
     cycle, which (a3) already makes a normal, readable state.
 
+    Paced at `rps` requests/second (default DEFAULT_REFRESH_RPS = 1.0). The
+    pacing is applied around EVERY attempt, including ones that raise, so a
+    failing node is not hammered at full speed -- which is exactly when
+    backing off matters most.
+
+    `sleep` and `clock` are injectable so the pacing can be asserted in a
+    test without the test actually sleeping.
+
     Returns (fresh_pools, stats).
     """
     from xrpl.models.currencies import XRP, IssuedCurrency
@@ -186,6 +210,15 @@ def refresh_reserves_from_node(pools, client=None):
     if client is None:
         import xrpl_client
         client = xrpl_client.get_client(walker_name="token_prices")
+    if sleep is None:
+        sleep = time.sleep
+    if clock is None:
+        clock = time.monotonic
+    if rps is None:
+        rps = DEFAULT_REFRESH_RPS
+    # Same shape as rank_amms: a minimum interval between request starts.
+    delay = 1.0 / max(float(rps), 0.1)
+    last_start = None
 
     candidates = pools_to_refresh(pools)
     stats = {
@@ -197,6 +230,13 @@ def refresh_reserves_from_node(pools, client=None):
     fresh = []
     for p in candidates:
         cur, iss = token_asset_of(p)
+        # Pace BEFORE the attempt, and never before the first one -- an
+        # opening sleep would just delay the run by one interval.
+        if last_start is not None:
+            elapsed = clock() - last_start
+            if elapsed < delay:
+                sleep(delay - elapsed)
+        last_start = clock()
         try:
             resp = client.request(AMMInfo(
                 asset=XRP(),

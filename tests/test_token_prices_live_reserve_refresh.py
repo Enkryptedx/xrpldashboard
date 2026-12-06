@@ -171,7 +171,11 @@ def test_response_for_the_wrong_currency_is_rejected():
 def test_one_failure_does_not_sink_the_batch():
     pools = [pool(cur="AAA"), pool(cur="BBB")]
     c = FakeClient({"AAA": RuntimeError("boom"), "BBB": amm_result(cur="BBB")})
-    fresh, stats = tp.refresh_reserves_from_node(pools, client=c)
+    # Multi-pool, so the <=1 req/s pacing would otherwise cost a real second
+    # of suite time. Pacing itself is pinned in
+    # tests/test_token_prices_refresh_pacing.py.
+    fresh, stats = tp.refresh_reserves_from_node(
+        pools, client=c, sleep=lambda _s: None)
     assert stats["failed"] == 1 and stats["refreshed"] == 1
     assert len(fresh) == 1
 
