@@ -188,6 +188,9 @@ def _is_valid_utm_value(v):
 # instead of assuming a deploy has rolled. "unknown" off-Render.
 _GIT_COMMIT = (os.environ.get("RENDER_GIT_COMMIT") or "").strip()[:12] or "unknown"
 
+# Set True in-process by wallet_summary_walker only. Never set from a request.
+WALLET_FORCE_RENDER = False
+
 
 def ttl_cache(seconds=60):
     """Per-process TTL cache for hot helpers that re-fetch identical results
@@ -9950,7 +9953,18 @@ def wallet(address):
     # if fresh (<30 min old), fall through to the adaptive live fetch
     # for everyone else.
     try:
-        body_html, age_s, gen_ms = db.read_wallet_summary(address)
+        # WALLET_FORCE_RENDER (2026-12-06): wallet_summary_walker sets this
+        # in-process before driving this route, so its render can never be a
+        # cache hit. Without it the walker read its own stored output and
+        # saved it back every 5 minutes -- a read-back loop that carried
+        # 2026-09-23 HTML forward for 74 days and hid every /wallet template
+        # change, including the owner-name fix in #247. Module flag, not a
+        # header or query param: an external request must never be able to
+        # force an uncapped live render.
+        body_html, age_s, gen_ms = (
+            (None, None, None) if WALLET_FORCE_RENDER
+            else db.read_wallet_summary(address)
+        )
         if body_html and age_s is not None and age_s < 30 * 60:
             from flask import make_response
             resp = make_response(body_html)

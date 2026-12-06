@@ -10533,14 +10533,22 @@ def read_wallet_summary(address: str) -> tuple[str | None, float | None, int | N
                 cur.execute(
                     "SELECT body_html, "
                     "       EXTRACT(EPOCH FROM (now() - computed_at))::float, "
-                    "       gen_ms "
+                    "       gen_ms, deploy_sha "
                     "FROM wallet_summary WHERE address = %s",
                     (address,),
                 )
                 row = cur.fetchone()
                 if not row:
                     return None, None, None
-                body, age, gen_ms = row
+                body, age, gen_ms, row_sha = row
+                # Build-keyed invalidation (2026-12-06). AGE alone can never
+                # detect a code change: these rows refresh every 5 min, so a
+                # 30-min window is always "fresh" and a new deploy's template
+                # fixes never reach the page. A row rendered by a different
+                # build is stale by definition.
+                _cur_sha = (os.environ.get("RENDER_GIT_COMMIT") or "").strip()[:12]
+                if _cur_sha and row_sha and row_sha != _cur_sha:
+                    return None, None, None
                 if body is None:
                     return None, None, None
                 return body, float(age), int(gen_ms or 0)
@@ -12516,3 +12524,21 @@ def write_geoip_db_blob(edition, gz_bytes, sha256, source, fetched_at=None):
     except Exception as e:
         _log_err("write_geoip_db_blob_failed", e)
         return False
+
+
+def ensure_wallet_summary_deploy_sha():
+    """Add wallet_summary.deploy_sha so a new deploy invalidates cached rows.
+
+    Build-keyed, not age-keyed: wallet_summary_walker rewrites every row on a
+    5-minute cadence, so the route's 30-minute freshness window was always
+    satisfied and template changes never reached the cached pages.
+    """
+    if not pg_available():
+        return
+    with pg_connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "ALTER TABLE wallet_summary "
+                "ADD COLUMN IF NOT EXISTS deploy_sha TEXT"
+            )
+        conn.commit()

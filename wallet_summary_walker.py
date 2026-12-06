@@ -40,6 +40,8 @@ import os
 import sys
 import time
 
+_DEPLOY_SHA = (__import__('os').environ.get('RENDER_GIT_COMMIT') or '').strip()[:12] or None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
@@ -150,13 +152,23 @@ def _render_wallet(app_module, addr: str) -> tuple[bytes, int]:
     except Exception:
         pass
 
+    # Belt-and-braces: clearing wallet_data's cache above is NOT enough --
+    # it is the data cache, not the wallet_summary row the route serves. This
+    # flag is what actually prevents a cache hit.
+    app_module.WALLET_FORCE_RENDER = True
     c = app_module.app.test_client()
     t0 = time.perf_counter()
     r = c.get(f"/wallet/{addr}")
     gen_ms = int((time.perf_counter() - t0) * 1000)
+    app_module.WALLET_FORCE_RENDER = False
     if r.status_code != 200:
         raise RuntimeError(
             f"/wallet/{addr} returned {r.status_code} — walker refusing to persist"
+        )
+    if r.headers.get("X-Wallet-Cache"):
+        raise RuntimeError(
+            f"/wallet/{addr} served a CACHE HIT ({r.headers['X-Wallet-Cache']}) "
+            f"— walker refusing to persist its own stored output"
         )
     return r.data, gen_ms
 
@@ -165,19 +177,28 @@ def _persist(bodies: dict[str, str], stats: dict) -> None:
     if not db.pg_available():
         return
 
+    # The deploy_sha column is additive and IF NOT EXISTS, so this is safe to
+    # call every run. Without it _persist would INSERT into a column that
+    # does not exist yet on first deploy.
+    try:
+        db.ensure_wallet_summary_deploy_sha()
+    except Exception:
+        pass
+
     def _do(conn):
         with conn.cursor() as cur:
             # UPSERT each address's body + freshness stamp.
             for addr, body in bodies.items():
                 cur.execute(
                     "INSERT INTO wallet_summary "
-                    "  (address, body_html, gen_ms, computed_at) "
-                    "VALUES (%s, %s, %s, now()) "
+                    "  (address, body_html, gen_ms, computed_at, deploy_sha) "
+                    "VALUES (%s, %s, %s, now(), %s) "
                     "ON CONFLICT (address) DO UPDATE SET "
                     "  body_html = EXCLUDED.body_html, "
                     "  gen_ms = EXCLUDED.gen_ms, "
-                    "  computed_at = now()",
-                    (addr, body, stats.get(addr, 0)),
+                    "  computed_at = now(), "
+                    "  deploy_sha = EXCLUDED.deploy_sha",
+                    (addr, body, stats.get(addr, 0), _DEPLOY_SHA),
                 )
     db._writer_execute_with_retry("wallet_summary_persist", _do)
 
