@@ -2127,3 +2127,22 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_token_prices_refresh_pacing.py -q
+
+      # /token + /tokens trade counting (2026-12-06). Three separate bugs made
+      # the RLUSD page incoherent: (1) no reader applied the path_type filter
+      # xrpl_stream.py's own contract mandates, so DIRECT transfers were 99.8%
+      # of the advertised "XRP volume" (3.26B XRP against a 2.08M-XRP pool);
+      # (2) the daily bars were built with a dict keyed on hour_bucket alone
+      # while token_volume is keyed (currency, issuer, hour_bucket, path_type),
+      # so each path_type overwrote the last -- 7 bars summing 13,769 under a
+      # heading of 680,300, and Tue 12-01 shown as an 835 dip when it was the
+      # 2nd-busiest day at 116,186; (3) `>= now_hour-168` spans 169 buckets
+      # while the bars span 168, so the sums could never match anyway.
+      # The headline test builds 168 hours x 3 path_types and asserts the bars
+      # sum EXACTLY to the heading. Also pins the deliberate exclusions
+      # (freshness + walker-enumeration readers stay unfiltered) and the
+      # pools-table label. Hermetic: pure functions + source scans.
+      - name: token_volume counts trades and bars sum to the heading (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_token_volume_trading_filter.py -q

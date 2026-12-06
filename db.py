@@ -7253,6 +7253,74 @@ def read_whale_radar_stats(min_drops, hours_back=24):
     return out
 
 
+# ---------------------------------------------------------------------
+# Trading-venue filter for token_volume (2026-12-06, Charlie ruling).
+#
+# token_volume rows are tagged by settlement venue. xrpl_stream.py's own
+# docstring states the contract: "Any downstream floor-share computation
+# should filter path_type IN ('AMM','CLOB','MIXED') to exclude non-trading
+# rows (DIRECT transfers, AMM_LP liquidity ops)." No reader did. DIRECT is
+# plain wallet-to-wallet / issuer-to-holder transfer with no routing, and it
+# was 99.8% of RLUSD's advertised "XRP volume" (3.26B XRP against a pool
+# holding 2.08M).
+#
+# Applied ONLY to readers whose output is labelled trades/volume. Freshness
+# and enumeration readers are deliberately NOT filtered -- see the note on
+# each one.
+#
+# NULL path_type is pre-2026-08-02 and untaggable. Measured 2026-12-06: the
+# newest NULL bucket is 2026-08-03 00:00 and the last 7 days contain ZERO
+# NULL rows, so this filter is unambiguous for every windowed metric. It does
+# change all-time totals, which still carry 21,332,209 untagged legacy trades
+# (42.26% of the table) -- see read_token_history for that caveat.
+TRADING_PATH_TYPES = ("AMM", "CLOB", "MIXED")
+_TRADING_PATH_SQL = "path_type IN ('AMM', 'CLOB', 'MIXED')"
+
+
+def aggregate_hourly_rows(rows):
+    """Collapse (hour_bucket, trade_count, volume_xrp) rows to per-hour totals.
+
+    token_volume is uniquely keyed on
+    (currency, issuer, hour_bucket, path_type), so one hour can carry several
+    rows. This MUST sum them. The original code was a dict comprehension keyed
+    on hour_bucket alone, so each path_type silently overwrote the previous and
+    only one survived per hour -- the 7 daily bars summed to 13,769 under a
+    heading of 680,300.
+
+    Pure function so the conservation invariant (bars sum to the heading) is
+    testable with no DB.
+    """
+    by_hour = {}
+    vol_by_hour = {}
+    for (bucket, trades, volume) in rows:
+        by_hour[bucket] = by_hour.get(bucket, 0) + int(trades or 0)
+        vol_by_hour[bucket] = vol_by_hour.get(bucket, 0.0) + float(volume or 0)
+    return by_hour, vol_by_hour
+
+
+def daily_bars_from_hours(by_hour, vol_by_hour, now_hour, days=7):
+    """Build the labelled daily bars the /token chart renders.
+
+    Day D is the trailing 24 hours ending at now_hour - (days-1-D)*24.
+    Returns (daily_trades, daily_volume, daily_labels_hour).
+    """
+    daily_trades = []
+    daily_volume = []
+    daily_labels_hour = []
+    for day_idx in range(days):
+        day_start_hour = now_hour - (days - day_idx) * 24 + 1
+        day_end_hour = day_start_hour + 23
+        d_trades = 0
+        d_vol = 0.0
+        for h in range(day_start_hour, day_end_hour + 1):
+            d_trades += by_hour.get(h, 0)
+            d_vol += vol_by_hour.get(h, 0.0)
+        daily_trades.append(int(d_trades))
+        daily_volume.append(round(d_vol, 4))
+        daily_labels_hour.append(day_end_hour)
+    return daily_trades, daily_volume, daily_labels_hour
+
+
 def read_token_volume_aggregates(hours_back=None, limit=50):
     """Aggregate token_volume rows for /tokens. Returns list of tuples
     (currency, issuer, total_trades, hours_active). When hours_back is
@@ -7318,17 +7386,25 @@ def read_token_volume_aggregates(hours_back=None, limit=50):
     COUNT(DISTINCT hour_bucket) GROUP BY: it is a fixed 24h window (~10k
     rows), nowhere near the timeout, so it needs no such plan.
     """
-    where = ""
-    sub_where = ""
+    # 2026-12-06: trading venues only. DIRECT (plain transfers) and AMM_LP
+    # (liquidity ops) are not trades -- xrpl_stream.py's own contract. Inlined
+    # rather than parameterised so the placeholder order below is untouched.
+    #
+    # This DOES change the top-N selection (it now ranks by trading trades,
+    # which is the intent) and it changes the plan of a query with timeout
+    # history -- #215's COUNT(DISTINCT) took 7.66s against a 25s cap. Timing
+    # re-measured on the pooled path for range=all; see the PR.
+    where = "WHERE path_type IN ('AMM', 'CLOB', 'MIXED') "
+    sub_where = "AND tv.path_type IN ('AMM', 'CLOB', 'MIXED') "
     params = []
     tail_params = []
     if hours_back is not None:
         cutoff = int(time.time() // 3600) - hours_back
-        where = "WHERE hour_bucket >= %s "
+        where += "AND hour_bucket >= %s "
         params.append(cutoff)
         # The correlated count MUST carry the same cutoff as the ranking, or
         # a windowed call would report hours from all of history.
-        sub_where = "AND tv.hour_bucket >= %s "
+        sub_where += "AND tv.hour_bucket >= %s "
         tail_params.append(cutoff)
     sql = (
         "WITH ranked AS ("
@@ -7383,6 +7459,7 @@ def read_token_warning_aggregates(hours_back=24, limit=50):
                 "JOIN token_facts tf "
                 "  ON tf.currency_hex = tv.currency AND tf.issuer = tv.issuer "
                 "WHERE tv.hour_bucket >= %s "
+                "AND tv.path_type IN ('AMM', 'CLOB', 'MIXED') "
                 "  AND (tf.ticker_collision OR tf.non_standard_code) "
                 "  AND tv.currency NOT LIKE '03%%' "
                 "GROUP BY tv.currency, tv.issuer "
@@ -7413,6 +7490,7 @@ def read_token_warnings_recent(hours_back=3, limit=15):
                 "JOIN token_facts tf "
                 "  ON tf.currency_hex = tv.currency AND tf.issuer = tv.issuer "
                 "WHERE tv.hour_bucket >= %s "
+                "AND tv.path_type IN ('AMM', 'CLOB', 'MIXED') "
                 "  AND (tf.ticker_collision OR tf.non_standard_code) "
                 "  AND tv.currency NOT LIKE '03%%' "
                 "GROUP BY tv.hour_bucket, tv.currency, tv.issuer "
@@ -7429,8 +7507,19 @@ def read_token_history(currency, issuer, spark_hours=168):
     dict with totals, 24h/7d counts, first/last buckets, and an
     hourly sparkline aligned to now_hour."""
     now_hour = int(time.time() // 3600)
-    cutoff_24h = now_hour - 24
-    cutoff_7d = now_hour - 24 * 7
+    # 2026-12-06 off-by-one: `hour_bucket >= now_hour - 24` spans 25 buckets,
+    # not 24, and `>= now_hour - 168` spans 169. The daily bars span exactly
+    # 168 (now_hour-167 .. now_hour), so the 7d heading counted ONE HOUR the
+    # bars excluded and "bar sum == heading" could never hold even with the
+    # path_type overwrite fixed. +1 makes each window its stated length and
+    # makes the bars and the heading describe the same hours.
+    cutoff_24h = now_hour - 24 + 1
+    cutoff_7d = now_hour - 24 * 7 + 1
+    # NOT +1: the sparkline indexes `cutoff_spark + 1 + i`, so this value
+    # already yields exactly now_hour-167 .. now_hour. Adding one here would
+    # shift the sparkline an hour PAST now_hour and drop its first hour. It
+    # also fetches one extra bucket for the hourly rows, which the bars and
+    # sparkline simply ignore.
     cutoff_spark = now_hour - spark_hours
     with pg_connect() as conn:
         with conn.cursor() as cur:
@@ -7438,7 +7527,8 @@ def read_token_history(currency, issuer, spark_hours=168):
                 "SELECT COALESCE(SUM(trade_count), 0), "
                 "       COALESCE(SUM(volume_xrp), 0), "
                 "       COUNT(*), MIN(hour_bucket), MAX(hour_bucket) "
-                "FROM token_volume WHERE currency = %s AND issuer = %s",
+                "FROM token_volume WHERE currency = %s AND issuer = %s "
+                "AND path_type IN ('AMM', 'CLOB', 'MIXED')",
                 (currency, issuer),
             )
             row_all = cur.fetchone() or (0, 0, 0, None, None)
@@ -7446,14 +7536,16 @@ def read_token_history(currency, issuer, spark_hours=168):
 
             cur.execute(
                 "SELECT COALESCE(SUM(trade_count), 0) FROM token_volume "
-                "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s",
+                "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s "
+                "AND path_type IN ('AMM', 'CLOB', 'MIXED')",
                 (currency, issuer, cutoff_24h),
             )
             trades_24h = (cur.fetchone() or (0,))[0]
 
             cur.execute(
                 "SELECT COALESCE(SUM(trade_count), 0) FROM token_volume "
-                "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s",
+                "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s "
+                "AND path_type IN ('AMM', 'CLOB', 'MIXED')",
                 (currency, issuer, cutoff_7d),
             )
             trades_7d = (cur.fetchone() or (0,))[0]
@@ -7468,16 +7560,25 @@ def read_token_history(currency, issuer, spark_hours=168):
             cur.execute(
                 "SELECT hour_bucket, trade_count, volume_xrp FROM token_volume "
                 "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s "
+                "AND path_type IN ('AMM', 'CLOB', 'MIXED')"
                 "ORDER BY hour_bucket ASC",
                 (currency, issuer, cutoff_spark),
             )
             _hourly_rows = cur.fetchall()
-            by_hour = {b: c for (b, c, _v) in _hourly_rows}
-            vol_by_hour = {b: float(v or 0) for (b, _c, v) in _hourly_rows}
+            # 2026-12-06: this was two dict COMPREHENSIONS keyed on hour_bucket
+            # alone -- but token_volume is uniquely keyed on
+            # (currency, issuer, hour_bucket, path_type), so several rows share
+            # one hour and each SILENTLY OVERWROTE the last. Only one
+            # path_type per hour survived, which is why the 7 daily bars summed
+            # to 13,769 under a heading of 680,300 (a 50x gap) and why Tue
+            # 12-01 rendered as an 835-trade dip when it was the second-busiest
+            # day of the week at 116,186.
+            by_hour, vol_by_hour = aggregate_hourly_rows(_hourly_rows)
 
             cur.execute(
                 "SELECT COALESCE(SUM(volume_xrp), 0) FROM token_volume "
-                "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s",
+                "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s "
+                "AND path_type IN ('AMM', 'CLOB', 'MIXED')",
                 (currency, issuer, cutoff_7d),
             )
             volume_7d_xrp = float((cur.fetchone() or (0,))[0])
@@ -7488,20 +7589,12 @@ def read_token_history(currency, issuer, spark_hours=168):
     # days ago; bar[6] = last 24 hours. Preserves the "some days empty"
     # signal Charlie wants visible (bar with 0 height + still a labeled
     # date underneath).
-    daily_trades = []
-    daily_volume = []
-    daily_labels_hour = []  # end-of-day hour_bucket, so template can label
-    for day_idx in range(7):
-        day_start_hour = now_hour - (7 - day_idx) * 24 + 1
-        day_end_hour = day_start_hour + 23
-        d_trades = 0
-        d_vol = 0.0
-        for h in range(day_start_hour, day_end_hour + 1):
-            d_trades += by_hour.get(h, 0)
-            d_vol += vol_by_hour.get(h, 0.0)
-        daily_trades.append(int(d_trades))
-        daily_volume.append(round(d_vol, 4))
-        daily_labels_hour.append(day_end_hour)
+    # 2026-12-06: extracted to daily_bars_from_hours() so the conservation
+    # invariant (bars sum to the heading) is testable without a DB. Same
+    # arithmetic, same window boundaries -- production runs the tested code.
+    daily_trades, daily_volume, daily_labels_hour = daily_bars_from_hours(
+        by_hour, vol_by_hour, now_hour
+    )
     # hours_active is rendered on the "last 7 days" sparkline card; derive
     # it from the sparkline result so the count is anchored to the same
     # window the card displays (cutoff_spark == cutoff_7d == now_hour - 168).
