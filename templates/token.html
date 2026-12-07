@@ -368,7 +368,11 @@
     <div class="kpi">
       <div class="l">{{ _('Trades · 24h') }}</div>
       <div class="v">{{ "{:,}".format(data.trades_24h) }}</div>
-      <div class="sub">{{ _('on-ledger token events') }}</div>
+      {# 2026-12-06: was 'on-ledger token events', which was accurate when the
+         count included DIRECT transfers and AMM_LP ops. Now that the readers
+         filter to trading venues it would overclaim, so the sub names the
+         venues actually counted. #}
+      <div class="sub">{{ _('AMM, order book and mixed routes') }}</div>
     </div>
     <div class="kpi">
       <div class="l">{{ _('Trades · 7d') }}</div>
@@ -376,9 +380,14 @@
       <div class="sub">{{ _('past week, hourly buckets') }}</div>
     </div>
     <div class="kpi">
-      <div class="l">{{ _('Trades · all time') }}</div>
+      {# 2026-12-06: was 'Trades · all time' / 'since watcher start'. The
+         trading-venue filter excludes 21,332,209 pre-2026-08-02 rows whose
+         path_type is NULL (untaggable, 42.26% of the table), so the number is
+         no longer "all time" and no longer runs from watcher start. The label
+         now states the real start date rather than implying full history. #}
+      <div class="l">{{ _('Trades · since 2026-08-02') }}</div>
       <div class="v">{{ "{:,}".format(data.trades_all) }}</div>
-      <div class="sub">{{ _('since watcher start') }}</div>
+      <div class="sub">{{ _('when trade tagging began') }}</div>
     </div>
     <div class="kpi">
       <div class="l">{{ _('AMM pools') }}</div>
@@ -562,9 +571,7 @@
       });
     };
 
-    // Tap/click readout: works on desktop and mobile. SVG <title> stays
-    // for desktop hover; this fills a live-region <p> that reliably fires
-    // on touch. owner ruling 2026-09-23.
+    {# Tap/click readout: works on desktop and mobile. SVG <title> stays for desktop hover; this fills a live-region <p> that reliably fires on touch. owner ruling 2026-09-23. #}
     function xdWireActivityReadout(){
       document.querySelectorAll('.daily-activity-card').forEach(function(card){
         var readout = card.querySelector('.activity-readout');
@@ -683,7 +690,16 @@
               {%- if p.reserves.other_amount %}
                 +
                 <strong style="color: var(--fg);">{{ "{:,.0f}".format(p.reserves.other_amount|float) }}</strong>
-                <span>{{ p.other_display }}</span>
+                {# 2026-12-06: was p.other_display, which names the pool PARTNER
+                   relative to this page's token. But reserves.other_amount is
+                   the NON-XRP side -- i.e. this page's own token. The two
+                   naming schemes collide exactly when the partner IS XRP, so
+                   the RLUSD/XRP row rendered "2,151,573.25 XRP + 1,563,247
+                   XRP" while that second figure is the RLUSD reserve. This
+                   block only renders when reserves.xrp is not none (an
+                   XRP-paired pool), so the non-XRP side is always
+                   data.display. #}
+                <span>{{ data.display }}</span>
               {%- endif %}
             {% else %}
               <em>{{ _('reserves unavailable') }}</em>

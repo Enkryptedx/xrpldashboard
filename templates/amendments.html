@@ -100,7 +100,7 @@
       font-family: var(--mono); font-size: 0.78rem;
       color: var(--muted); word-break: break-all;
     }
-    /* owner ruling 2026-10-03 (size fix, desktop): the live countdown is the
+    {# owner ruling 2026-10-03 (size fix, desktop): the live countdown is the
        LARGEST text in the box, on ONE line, tabular numerals. The size must
        track the BOX width, not the viewport — on desktop the three boxes sit
        side by side (each far narrower than the screen), so a viewport-based
@@ -110,7 +110,7 @@
        but capped at the phone end so it never blows up on desktop) applies in
        browsers without container-query support. Phone widths are unchanged:
        at a 360px phone the single box fills the viewport, so cqw ≈ vw and the
-       rendered size matches the prior phone look. */
+       rendered size matches the prior phone look. #}
     .countdown-main { container-type: inline-size; container-name: cdbox; }
     .countdown .live-countdown {
       font-family: var(--mono); font-variant-numeric: tabular-nums;
@@ -138,28 +138,28 @@
       font-size: clamp(1rem, 4.2vw, 1.3rem); font-weight: 600;
       white-space: normal; color: var(--muted);
     }
-    /* owner ruling 2026-10-03 (follow-up): the projected date sits UNDER the
+    {# owner ruling 2026-10-03 (follow-up): the projected date sits UNDER the
        countdown and must be CLEARLY smaller than it so the countdown stands out
        (previously 1.45rem read almost as big as the digits). 1.05rem is roughly
        half the desktop countdown size and ~28% below it in the narrowest box —
-       still readable, not tiny. The countdown size is unchanged. */
+       still readable, not tiny. The countdown size is unchanged. #}
     .countdown .timer {
       font-family: var(--mono); font-variant-numeric: tabular-nums;
       font-size: 1.05rem; color: var(--text); letter-spacing: -0.01em;
       line-height: 1.35; margin: 2px 0 4px;
     }
     .countdown .when { color: var(--muted); font-size: 0.88rem; }
-    /* owner ruling 2026-10-03 (CHANGE 2 + follow-up): the UTC parenthetical
+    {# owner ruling 2026-10-03 (CHANGE 2 + follow-up): the UTC parenthetical
        that follows an Eastern time STAYS ON THE SAME LINE as the ET time when it
        fits. When the box is too narrow it drops to the next line, but always as
        ONE neat whole '(09:00 UTC)' — never split in the middle (white-space:
        nowrap on this span only; the surrounding line is allowed to wrap at the
        space before it). Rendered smaller + muted so it reads as secondary to the
-       Eastern time. Page-wide so every ET-first time on /amendments gets it. */
+       Eastern time. Page-wide so every ET-first time on /amendments gets it. #}
     .utc-paren { white-space: nowrap; color: var(--muted); font-size: 0.82em; }
     .countdown .how-link { margin-top: 8px; font-size: 0.9rem; }
-    /* Charlie 2026-10-07: "The rule, word for word" lives in one compact
-       collapsed box below the countdown. Closed by default; tap to expand. */
+    {# Charlie 2026-10-07: "The rule, word for word" lives in one compact
+       collapsed box below the countdown. Closed by default; tap to expand. #}
     details.rule-box {
       margin: 18px 0 28px; border: 1px solid var(--line, rgba(160,180,210,0.22));
       border-radius: 12px; background: var(--card);
@@ -1496,13 +1496,34 @@
   {# Sovereign-fallback disclosure banner (Charlie 2026-09-25 own-node switch).
      Same mechanism as /lending: shows only when the amendment fetch cascaded
      off our own node to public XRPL infra. page_sourcing is set by the route
-     from the SovereignFetcher result. #}
+     from the SovereignFetcher result.
+
+     Charlie ruling 2026-12-05: ONE TEXT PER STATE. This used to print a
+     single sentence for both, saying our node "was unavailable for this
+     fetch" even when `page_sourcing` was `public-no-tunnel-configured` --
+     a state that means the tunnel env was never configured, so our node
+     was never ASKED. Reading a config gap as an outage is the one way this
+     banner can mislead, and the two causes call for different reader
+     actions, so they get different sentences.
+
+     NOTE the countdown does NOT depend on the browser ledger stream: this
+     page loads no live_stream.js, the initial value is server-rendered by
+     the `countdown_to` filter from the majority CloseTime in the state
+     amendments_state already fetched, and the tick is a local clock. So
+     visitor load never pushes anyone onto public data here -- the only way
+     this banner appears is a SERVER-side sourcing value. #}
   {% if page_sourcing in ('fallback-public-rpc', 'public-no-tunnel-configured') %}
-    <div class="sovereign-fallback-banner" role="status" style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--amber,#c90);border-radius:8px;padding:10px 12px;margin:14px 0;background:rgba(204,153,0,0.06);">
+    <div class="sovereign-fallback-banner" role="status" data-sourcing="{{ page_sourcing }}" style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--amber,#c90);border-radius:8px;padding:10px 12px;margin:14px 0;background:rgba(204,153,0,0.06);">
       <span class="icon" aria-hidden="true" style="font-weight:700;color:var(--amber,#c90);">!</span>
       <div class="body">
         <div class="headline" style="font-weight:600;">{{ _('Live data via public XRPL infrastructure') }}</div>
-        <div class="detail" style="font-size:0.88rem;color:var(--muted);">{{ _('Our sovereign xrpld node was unavailable for this fetch — amendment data on this page was served through a public rippled server. Refreshes retry the sovereign path.') }}</div>
+        <div class="detail" style="font-size:0.88rem;color:var(--muted);">
+          {%- if page_sourcing == 'fallback-public-rpc' -%}
+          {{ _("Our node didn't answer — these figures came from a public XRPL node. Checking ours again shortly.") }}
+          {%- else -%}
+          {{ _('Not reading our own node right now — these figures came from a public XRPL node.') }}
+          {%- endif -%}
+        </div>
       </div>
     </div>
   {% endif %}
@@ -1535,15 +1556,7 @@
 </div>
 
 <script>
-  // owner ruling 2026-10-03 (CHANGE 1): the live d/h/m/s countdown is the
-  // PRIMARY, biggest element at the TOP of each box, server-rendered first so
-  // no-JS readers and crawlers see a real countdown (countdown_to filter). This
-  // script TAKES OVER that same .live-countdown element, ticks it every second,
-  // and corrects a stale server value on load. It never erases the server date
-  // in .timer and never rewrites the .when line to the visitor's locale. Any
-  // absolute time it prints uses timeZone 'America/Indiana/Indianapolis', the
-  // 12-hour clock with an ET label, and UTC in parentheses — never the
-  // visitor's own locale. (Supersedes the 2026-10-02 ITEM B appender.)
+  {# owner ruling 2026-10-03 (CHANGE 1): the live d/h/m/s countdown is the PRIMARY, biggest element at the TOP of each box, server-rendered first so no-JS readers and crawlers see a real countdown (countdown_to filter). This script TAKES OVER that same .live-countdown element, ticks it every second, and corrects a stale server value on load. It never erases the server date in .timer and never rewrites the .when line to the visitor's locale. Any absolute time it prints uses timeZone 'America/Indiana/Indianapolis', the 12-hour clock with an ET label, and UTC in parentheses — never the visitor's own locale. (Supersedes the 2026-10-02 ITEM B appender.) #}
   (function () {
     var NODE_TZ = 'America/Indiana/Indianapolis';
     // Drive the server-rendered primary countdown element directly.

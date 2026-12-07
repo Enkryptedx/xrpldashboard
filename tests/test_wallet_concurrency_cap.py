@@ -105,7 +105,19 @@ def test_the_pg_fast_path_is_not_capped(client, monkeypatch):
 
 def test_route_declares_four_per_minute():
     """Pinned: the decorator is the only thing standing between one IP and
-    a worker's whole thread pool, so a silent loosening must go red."""
+    a worker's whole thread pool, so a silent loosening must go red.
+
+    Updated 2026-12-06: the decorator gained
+    `exempt_when=_wallet_warm_exempt`, which lets wallet_summary_walker's
+    own in-process renders past the cap (#249 pushed every warm request
+    onto the live path, below the limiter, so the walker stalled at 4
+    wallets a tick). The RATE is unchanged. Re-baselined deliberately,
+    not to make a red go away: the exemption and its negative proofs live
+    in tests/test_wallet_limiter_force_render_exemption.py, which pins
+    this same string and additionally proves an external IP -- including
+    one arriving as 127.0.0.1 -- is still cut off at 4/min.
+    """
     import inspect
     src = inspect.getsource(app_module)
-    assert '@limiter.limit("4 per minute")\ndef wallet(address):' in src
+    assert ('@limiter.limit("4 per minute", exempt_when=_wallet_warm_exempt)\n'
+            'def wallet(address):') in src

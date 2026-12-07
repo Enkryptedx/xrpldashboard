@@ -430,27 +430,49 @@ def test_agents_json_rate_limit_copy_matches_module(client, monkeypatch):
         if saved_ai is not None:
             os.environ["AGENT_TIER_AI_RATE"] = saved_ai
 
-    # (a) numbers must appear in both copy and default
-    assert "60" in anon_copy and "60" in default_anon, (
-        f"anon copy {anon_copy!r} vs module default {default_anon!r}"
-    )
+    # 11c0269 (2026-09-23, "Rate-limit coherent set") deliberately rewrote the
+    # `anonymous` and `human_html_pages` copy as DESCRIPTIVE prose carrying no
+    # number and no unit — they describe which clients fall in the tier, and
+    # the rate itself lives in the module default (anon) or in a separate
+    # flask-limiter decorator (human). The numeric/unit coherence check below
+    # therefore applies only to the tiers whose copy states a rate by design.
+    # Asserting digits in the prose tiers is what had this test red: it was
+    # guarding a copy shape that was intentionally retired.
+    import re
+
+    NUMERIC_COPY = {"identified_ai_crawler": ai_copy, "mcp_session": mcp_copy}
+    PROSE_COPY = {"anonymous": anon_copy, "human_html_pages": human_copy}
+
+    # (a) numbers must appear in both copy and default, for numeric tiers
     assert "300" in ai_copy and "300" in default_ai, (
         f"AI copy {ai_copy!r} vs module default {default_ai!r}"
     )
     assert "600" in mcp_copy, f"mcp copy {mcp_copy!r} missing 600"
-    assert "60" in human_copy, f"human copy {human_copy!r} missing 60"
+    # The anon rate is still guarded — on the module side, which is where it
+    # now lives. This keeps the original drift guard intact.
+    assert "60" in default_anon, (
+        f"anon module default lost its rate: {default_anon!r}"
+    )
+
+    # (a2) the prose tiers must STAY prose. A number creeping back into this
+    # copy would be a second place the rate is stated, free to drift from the
+    # module -- exactly the divergence this test exists to prevent.
+    for name, copy in PROSE_COPY.items():
+        assert not re.search(r"\d", copy), (
+            f"{name} copy is prose-only by design (11c0269); it now states a "
+            f"number and would drift from the module: {copy!r}"
+        )
 
     # (b) units — agent-tier is hourly; human page tier is per-minute.
-    assert "hour" in anon_copy.lower() and "hour" in default_anon.lower(), (
-        f"anon must be hourly (agent tier): copy={anon_copy!r} default={default_anon!r}"
+    assert "hour" in default_anon.lower(), (
+        f"anon must be hourly (agent tier): default={default_anon!r}"
     )
     assert "hour" in ai_copy.lower() and "hour" in default_ai.lower(), (
         f"AI must be hourly (agent tier): copy={ai_copy!r} default={default_ai!r}"
     )
     assert "hour" in mcp_copy.lower(), f"MCP must be hourly: {mcp_copy!r}"
-    assert "minute" in human_copy.lower(), (
-        f"human html tier must be per-minute (browser-page): {human_copy!r}"
-    )
+    for name, copy in NUMERIC_COPY.items():
+        assert copy.strip(), f"{name} copy is empty"
 
 
 def test_agent_tier_ordering_invariant(client, monkeypatch):
@@ -468,15 +490,38 @@ def test_agent_tier_ordering_invariant(client, monkeypatch):
         convert to hourly. Handles 'N requests/hour', 'N requests/minute',
         'N tool calls/hour', etc."""
         import re
-        m = re.search(r"(\d[\d,]*)\s*(?:requests|tool calls)?/?\s*(hour|minute)", copy.lower())
+        # Accepts 'N requests/hour', 'N tool calls/hour' and the module's own
+        # 'N per hour' shape -- the last is needed because the anonymous rate
+        # is read from the module, not from agents.json copy (see below).
+        m = re.search(
+            r"(\d[\d,]*)\s*(?:requests|tool calls)?\s*(?:/|per)?\s*(hour|minute)",
+            copy.lower(),
+        )
         assert m, f"could not parse rate from: {copy!r}"
         n = int(m.group(1).replace(",", ""))
         return n if m.group(2) == "hour" else n * 60
 
-    anon_hr = _hourly(aj["rate_limits"]["anonymous"])
+    # The `anonymous` and `human_html_pages` copy is deliberately prose-only
+    # since 11c0269 (2026-09-23), so the anon tier's number must come from the
+    # module default rather than from agents.json. Parsing the prose is what
+    # had this test red; the ordering invariant itself is unchanged.
+    import agent_tier_rate_limit as atrl
+    import crawler_identity_check as _cic
+
+    monkeypatch.setattr(_cic, "verify", lambda ua, ip: ("unverified", None))
+    saved_anon = os.environ.pop("AGENT_TIER_ANON_RATE", None)
+    try:
+        with client.application.test_request_context(
+            "/", headers={"User-Agent": "curl/8.4.0"}
+        ):
+            anon_rate = atrl.agent_tier_limit_rate()
+    finally:
+        if saved_anon is not None:
+            os.environ["AGENT_TIER_ANON_RATE"] = saved_anon
+
+    anon_hr = _hourly(anon_rate)
     ai_hr = _hourly(aj["rate_limits"]["identified_ai_crawler"])
     mcp_hr = _hourly(aj["rate_limits"]["mcp_session"])
-    human_hr = _hourly(aj["rate_limits"]["human_html_pages"])
 
     # Sept 6 design ordering — verified strictly above anonymous, MCP above both.
     assert ai_hr > anon_hr, (
@@ -491,6 +536,13 @@ def test_agent_tier_ordering_invariant(client, monkeypatch):
         f"MCP session ({mcp_hr}/hr) must be strictly above anonymous "
         f"agent ({anon_hr}/hr); Sept 6 design"
     )
-    # Human page tier is separate; its numeric hourly can be anywhere —
-    # only sanity-check that it exists.
-    assert human_hr > 0, "human_html_pages tier missing or malformed"
+    # Human page tier is separate and its copy is prose-only (11c0269); its
+    # rate lives in its own flask-limiter decorator, not in this payload, so
+    # there is no hourly number here to order against. Assert the tier is
+    # still declared and still describes itself as the browser-page tier.
+    human_copy = aj["rate_limits"]["human_html_pages"]
+    assert human_copy.strip(), "human_html_pages tier missing"
+    assert "browser-page tier" in human_copy.lower(), (
+        f"human_html_pages no longer identifies itself as the browser-page "
+        f"tier: {human_copy!r}"
+    )

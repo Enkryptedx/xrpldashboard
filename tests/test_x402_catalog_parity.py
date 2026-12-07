@@ -60,7 +60,15 @@ def test_x402_catalog_free_tier_scope_enforced(client):
         "x402 catalog must stay free-tier only until Charlie rules on "
         "pricing and Fence-#8 sovereignty items close"
     )
-    assert body["status"]["x402_rails_ready"] is False
+    # 2026-11-12, e9d5610 "Drop untrue public claims" REMOVED the
+    # `x402_rails_ready` key from the payload rather than setting it False,
+    # so the old `is False` assertion raised KeyError instead of failing a
+    # claim check. Assert its ABSENCE: re-introducing the rails claim must
+    # fail here (and needs Charlie's ruling) rather than ship silently.
+    assert "x402_rails_ready" not in body["status"], (
+        "x402_rails_ready was deliberately dropped in e9d5610 (2026-11-12); "
+        "re-introducing a rails-ready claim needs Charlie's ruling"
+    )
     assert body["status"]["free_tier_ready"] is True
 
 

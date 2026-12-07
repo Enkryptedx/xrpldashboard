@@ -2051,6 +2051,143 @@ def pg_available():
     return bool(pg_url()) and psycopg is not None
 
 
+# ── pytest production-write guard (Charlie, 2026-12-05) ─────────────────
+# Under pytest, a connection to a PRODUCTION database is put into
+# `default_transaction_read_only = on`. Reads keep working; any INSERT,
+# UPDATE, DELETE or DDL raises psycopg.errors.ReadOnlySqlTransaction.
+#
+# Enforced at the CONNECTION layer, by the server, because auditing test
+# files does not work: on 2026-12-05 a bare `pytest -q` wrote 79 production
+# rows, and one of the two culprits
+# (tests/test_crawler_identity_secret_probe.py, 66 rows into
+# crawler_forgery_shadow) contained no write SQL of its own -- it reached the
+# table through an app code path. A grep-based allowlist would have missed
+# it. Postgres refusing the write cannot be missed.
+#
+# DEFAULT-DENY: a URL is treated as production unless it is demonstrably not.
+# Getting that backwards is the whole bug class -- an unrecognised host must
+# fail closed, not open.
+PYTEST_PROD_WRITE_OVERRIDE_ENV = "PYTEST_ALLOW_PROD_WRITES"
+
+# Effectiveness is verified ONCE per process, not per connection. The check is
+# a round-trip to the database, and the guard runs on every connect: paying it
+# every time cost +143 ms per connection against a 367 ms baseline (+44%).
+# shared_tier_verifier.resolve_tier opens one connection per token, so on a
+# 89-token manifest that overhead alone added ~13 s. Tests that need to
+# re-exercise the verification reset this flag explicitly.
+_PYTEST_GUARD_VERIFIED = False
+
+
+def running_under_pytest() -> bool:
+    """True when this process is a pytest run.
+
+    `PYTEST_CURRENT_TEST` only exists while a test is executing, so it is
+    absent during collection and module import -- which is exactly when some
+    modules open their connection. The sys.modules check covers that.
+    """
+    return "pytest" in sys.modules or bool(os.environ.get("PYTEST_CURRENT_TEST"))
+
+
+def db_url_is_demonstrably_not_production(url: str) -> bool:
+    """True only when `url` is provably a local or test database.
+
+    Anything unrecognised returns False, i.e. 'treat as production'.
+    """
+    if not url:
+        # No URL at all cannot be written to; nothing to guard.
+        return True
+    u = url.strip().lower()
+    if u.startswith("sqlite"):
+        return True
+    host_is_local = (
+        "@localhost" in u or "@127.0.0.1" in u or "@[::1]" in u
+        or "host=localhost" in u or "host=127.0.0.1" in u
+        or u.startswith("postgresql:///") or u.startswith("postgres:///")
+    )
+    m = re.search(r"/([^/?#]+)(?:[?#]|$)", u)
+    dbname = (m.group(1) if m else "")
+    name_is_test = (
+        dbname.endswith("_test") or dbname.endswith("-test")
+        or dbname.startswith("test_") or dbname == "test"
+    )
+    return bool(host_is_local or name_is_test)
+
+
+class ProductionWriteGuardFailed(RuntimeError):
+    """Raised when the read-only guard could not be made EFFECTIVE.
+
+    Failing the connection is correct here. A guard that silently did not
+    apply is worse than no guard, because the run looks protected.
+    """
+
+
+def apply_pytest_write_guard(conn, url: str = "") -> bool:
+    """Make `conn` read-only when a pytest run points at production.
+
+    Returns True if the guard is applied AND verified effective.
+
+    SUBTLETY THAT BROKE THE FIRST VERSION (2026-12-05): `SET
+    default_transaction_read_only = on` only governs transactions that START
+    after it. psycopg3 opens an implicit transaction on the first execute, so
+    on a non-autocommit connection the SET landed *inside* an already-open
+    read-write transaction and the very next CREATE TABLE succeeded. The
+    session looked guarded -- `SHOW default_transaction_read_only` returned
+    `on` -- while writes still went through. Hence the commit() below, and
+    hence the verification: this function now asserts `transaction_read_only`
+    is actually `on` for the current transaction rather than trusting the SET.
+    """
+    if not running_under_pytest():
+        return False
+    if os.environ.get(PYTEST_PROD_WRITE_OVERRIDE_ENV) == "1":
+        return False
+    if db_url_is_demonstrably_not_production(url or pg_url() or ""):
+        return False
+    global _PYTEST_GUARD_VERIFIED
+    autocommit = bool(getattr(conn, "autocommit", False))
+    try:
+        if autocommit:
+            # psycopg3's conn.read_only emits BEGIN READ ONLY, and an
+            # autocommit connection never issues BEGIN -- so it is silently
+            # INEFFECTIVE here. Measured 2026-12-05: autocommit +
+            # conn.read_only left transaction_read_only=off and a CREATE
+            # TABLE succeeded against production. Autocommit connections must
+            # use the server-side SET, which takes effect immediately because
+            # each statement is its own transaction (no commit needed).
+            with conn.cursor() as _cur:
+                _cur.execute("SET default_transaction_read_only = on")
+        else:
+            # Client-side, zero extra round-trips: psycopg3 starts the next
+            # transaction as BEGIN READ ONLY. Measured +10 ms vs +143 ms for
+            # SET/commit/SHOW, and blocks DDL/INSERT/UPDATE/DELETE identically.
+            conn.read_only = True
+        if not _PYTEST_GUARD_VERIFIED:
+            # Verify EFFECTIVENESS once, not just that the statement ran.
+            # `transaction_read_only` reports the current transaction's real
+            # state; the first guard version set the session flag inside an
+            # already-open read-write transaction and writes still went
+            # through while SHOW of the session setting said `on`.
+            with conn.cursor() as _cur:
+                _cur.execute("SHOW transaction_read_only")
+                effective = (_cur.fetchone() or ["off"])[0]
+            if str(effective).lower() != "on":
+                raise ProductionWriteGuardFailed(
+                    f"production write guard did not take effect "
+                    f"(transaction_read_only={effective!r}, "
+                    f"autocommit={autocommit}); refusing to hand back a "
+                    f"connection that can write production during a test run"
+                )
+            _PYTEST_GUARD_VERIFIED = True
+    except ProductionWriteGuardFailed:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise ProductionWriteGuardFailed(
+            f"could not apply the production write guard "
+            f"({type(e).__name__}: {e}); refusing to hand back a connection "
+            f"that may write production during a test run"
+        ) from e
+    return True
+
+
 def _resolve_ipv4_hostaddr(url):
     """Return the URL host resolved to an IPv4 address, or None on any
     failure. Callers pass this as psycopg.connect(hostaddr=...) so libpq
@@ -2113,6 +2250,7 @@ def pg_connect():
         keepalives_count=3,
         **_extra,
     )
+    apply_pytest_write_guard(conn, _url)
     try:
         # Post-connect SET (not startup `options=`) — Neon's PgBouncer pooler
         # rejects statement_timeout in the startup packet ("unsupported
@@ -2159,6 +2297,7 @@ def _open_healthz_conn():
     )
     with conn.cursor() as cur:
         cur.execute("SET statement_timeout = '3s'")
+    apply_pytest_write_guard(conn, url)
     return conn
 
 
@@ -2258,6 +2397,7 @@ def rpc_loop_safe_pg_connect():
         keepalives_interval=10,
         keepalives_count=3,
     )
+    apply_pytest_write_guard(conn, _url)
     try:
         # Post-connect SET (not startup `options=`) — Neon's PgBouncer pooler
         # rejects statement_timeout in the startup packet. Same lesson as
@@ -2608,6 +2748,7 @@ def _get_writer_conn():
             keepalives_count=3,
             **_extra,
         )
+        apply_pytest_write_guard(_writer_conn, writer_url)
         # Post-connect SET (not startup `options=`) — Neon's PgBouncer pooler
         # rejects statement_timeout in the startup packet. Applied here so the
         # cached writer conn is capped from first use; when DATABASE_URL_DIRECT
@@ -4013,19 +4154,128 @@ def write_xrp_usd_history_sample(sample):
         _log_err_and_raise("write_xrp_usd_history_sample_failed", e)
 
 
+# ---------------------------------------------------------------------
+# token_prices identical-write skip (2026-12-06, Charlie "(a3)")
+#
+# The writer stamps snapshot_ts = int(time.time()) at WRITE time, and the
+# insert is ON CONFLICT DO NOTHING keyed on that timestamp -- so a fresh
+# timestamp always wins and an unchanged payload is appended anyway. For
+# RLUSD that produced 20 consecutive hourly rows byte-identical in price AND
+# reserves while the pool had actually moved on-ledger: a manufactured
+# freshness signal. Skipping the write turns that into a visible GAP in the
+# series instead of a fake hourly heartbeat.
+#
+# Safe because every reader is latest-row-only -- read_token_prices_map
+# (DISTINCT ON ... snapshot_ts DESC), read_token_price (LIMIT 1) and
+# xrpl_stream's cache reload. None reads a window, so a gap cannot blank a
+# chart or break a delta. Pinned by tests/test_token_prices_gap_tolerance.py.
+# ---------------------------------------------------------------------
+
+# Reserves are floats derived from ledger drops/IOU strings; compare at a
+# tolerance rather than on raw equality so float re-derivation of the SAME
+# ledger state does not read as a change and defeat the skip.
+_PRICE_IDENTITY_PLACES = 10
+_RESERVE_IDENTITY_PLACES = 6
+
+
+def token_price_identity(row):
+    """The fields that decide whether a price row says anything NEW.
+
+    Mapping-shaped access so both a dict (incoming row) and a dict built
+    from a DB tuple compare identically.
+    """
+    def _num(v, places):
+        if v is None:
+            return None
+        try:
+            return round(float(v), places)
+        except (TypeError, ValueError):
+            return None
+
+    return (
+        _num(row.get("xrp_price"), _PRICE_IDENTITY_PLACES),
+        _num(row.get("pool_xrp_reserve"), _RESERVE_IDENTITY_PLACES),
+        _num(row.get("pool_token_reserve"), _RESERVE_IDENTITY_PLACES),
+        row.get("pool_amm_account"),
+        row.get("derivation_method"),
+    )
+
+
+def rows_needing_write(new_rows, latest_by_key):
+    """Split incoming price rows into (to_write, skipped_unchanged).
+
+    `latest_by_key` maps (currency, issuer) -> the latest stored row. A token
+    with no stored row is always written (first observation). Pure function:
+    no DB, so the skip rule is testable on its own.
+    """
+    to_write = []
+    skipped = 0
+    for r in new_rows:
+        prev = latest_by_key.get((r.get("currency"), r.get("issuer")))
+        if prev is not None and token_price_identity(r) == token_price_identity(prev):
+            skipped += 1
+            continue
+        to_write.append(r)
+    return to_write, skipped
+
+
+_TOKEN_PRICE_LATEST_COLS = (
+    "currency", "issuer", "xrp_price", "pool_amm_account",
+    "pool_xrp_reserve", "pool_token_reserve", "derivation_method",
+)
+
+
+def _read_token_prices_latest_rows(cur):
+    """Latest stored row per token, as {(currency, issuer): row-dict}.
+
+    Index-only scan on token_prices_latest_idx, same shape
+    read_token_prices_map uses.
+    """
+    cur.execute(
+        "SELECT DISTINCT ON (currency, issuer) "
+        "  currency, issuer, xrp_price, pool_amm_account, "
+        "  pool_xrp_reserve, pool_token_reserve, derivation_method "
+        "FROM token_prices "
+        "ORDER BY currency, issuer, snapshot_ts DESC"
+    )
+    out = {}
+    for tup in cur.fetchall():
+        row = dict(zip(_TOKEN_PRICE_LATEST_COLS, tup))
+        out[(row["currency"], row["issuer"])] = row
+    return out
+
+
 def write_token_prices(rows):
-    """Append a new snapshot of token prices. PK is
-    (currency, issuer, snapshot_ts) — every walker cycle adds one row per
-    token, preserving prior days as historical record. Readers must select
-    the latest row per token via DISTINCT ON / ORDER BY snapshot_ts DESC
-    (see read_token_prices_map and read_token_price). ON CONFLICT DO
-    NOTHING handles same-second collisions if the walker is re-run
-    manually within one second. Empty input is a no-op."""
+    """Append a snapshot of token prices, SKIPPING rows identical to the
+    token's latest stored row.
+
+    PK is (currency, issuer, snapshot_ts). Readers must select the latest row
+    per token via DISTINCT ON / ORDER BY snapshot_ts DESC (see
+    read_token_prices_map and read_token_price). ON CONFLICT DO NOTHING
+    handles same-second collisions if the walker is re-run manually within
+    one second. Empty input is a no-op.
+
+    Returns (written, skipped_unchanged). A skip means the pool genuinely has
+    not moved since the last stored row -- the resulting gap in the series is
+    the honest signal, and is what makes an upstream stall visible instead of
+    hidden behind a fresh timestamp.
+    """
     if not rows:
-        return 0
+        return 0, 0
     conn = _get_writer_conn()
     if conn is None:
         raise WriterConnUnavailable("write_token_prices: _get_writer_conn returned None")
+    try:
+        with conn.cursor() as cur:
+            latest = _read_token_prices_latest_rows(cur)
+    except Exception as e:
+        # A failed freshness read must never lose data: fall back to writing
+        # everything (prior behaviour) rather than skipping blind.
+        _log_err("token_prices_latest_read_failed", e)
+        latest = {}
+    rows, skipped_unchanged = rows_needing_write(rows, latest)
+    if not rows:
+        return 0, skipped_unchanged
     payload = [
         (
             r["currency"],
@@ -4051,7 +4301,7 @@ def write_token_prices(rows):
                     "ON CONFLICT DO NOTHING",
                     payload,
                 )
-        return len(rows)
+        return len(rows), skipped_unchanged
     except Exception as e:
         _drop_writer_conn()
         _log_err_and_raise("write_token_prices_failed", e)
@@ -7144,6 +7394,74 @@ def read_whale_radar_stats(min_drops, hours_back=24):
     return out
 
 
+# ---------------------------------------------------------------------
+# Trading-venue filter for token_volume (2026-12-06, Charlie ruling).
+#
+# token_volume rows are tagged by settlement venue. xrpl_stream.py's own
+# docstring states the contract: "Any downstream floor-share computation
+# should filter path_type IN ('AMM','CLOB','MIXED') to exclude non-trading
+# rows (DIRECT transfers, AMM_LP liquidity ops)." No reader did. DIRECT is
+# plain wallet-to-wallet / issuer-to-holder transfer with no routing, and it
+# was 99.8% of RLUSD's advertised "XRP volume" (3.26B XRP against a pool
+# holding 2.08M).
+#
+# Applied ONLY to readers whose output is labelled trades/volume. Freshness
+# and enumeration readers are deliberately NOT filtered -- see the note on
+# each one.
+#
+# NULL path_type is pre-2026-08-02 and untaggable. Measured 2026-12-06: the
+# newest NULL bucket is 2026-08-03 00:00 and the last 7 days contain ZERO
+# NULL rows, so this filter is unambiguous for every windowed metric. It does
+# change all-time totals, which still carry 21,332,209 untagged legacy trades
+# (42.26% of the table) -- see read_token_history for that caveat.
+TRADING_PATH_TYPES = ("AMM", "CLOB", "MIXED")
+_TRADING_PATH_SQL = "path_type IN ('AMM', 'CLOB', 'MIXED')"
+
+
+def aggregate_hourly_rows(rows):
+    """Collapse (hour_bucket, trade_count, volume_xrp) rows to per-hour totals.
+
+    token_volume is uniquely keyed on
+    (currency, issuer, hour_bucket, path_type), so one hour can carry several
+    rows. This MUST sum them. The original code was a dict comprehension keyed
+    on hour_bucket alone, so each path_type silently overwrote the previous and
+    only one survived per hour -- the 7 daily bars summed to 13,769 under a
+    heading of 680,300.
+
+    Pure function so the conservation invariant (bars sum to the heading) is
+    testable with no DB.
+    """
+    by_hour = {}
+    vol_by_hour = {}
+    for (bucket, trades, volume) in rows:
+        by_hour[bucket] = by_hour.get(bucket, 0) + int(trades or 0)
+        vol_by_hour[bucket] = vol_by_hour.get(bucket, 0.0) + float(volume or 0)
+    return by_hour, vol_by_hour
+
+
+def daily_bars_from_hours(by_hour, vol_by_hour, now_hour, days=7):
+    """Build the labelled daily bars the /token chart renders.
+
+    Day D is the trailing 24 hours ending at now_hour - (days-1-D)*24.
+    Returns (daily_trades, daily_volume, daily_labels_hour).
+    """
+    daily_trades = []
+    daily_volume = []
+    daily_labels_hour = []
+    for day_idx in range(days):
+        day_start_hour = now_hour - (days - day_idx) * 24 + 1
+        day_end_hour = day_start_hour + 23
+        d_trades = 0
+        d_vol = 0.0
+        for h in range(day_start_hour, day_end_hour + 1):
+            d_trades += by_hour.get(h, 0)
+            d_vol += vol_by_hour.get(h, 0.0)
+        daily_trades.append(int(d_trades))
+        daily_volume.append(round(d_vol, 4))
+        daily_labels_hour.append(day_end_hour)
+    return daily_trades, daily_volume, daily_labels_hour
+
+
 def read_token_volume_aggregates(hours_back=None, limit=50):
     """Aggregate token_volume rows for /tokens. Returns list of tuples
     (currency, issuer, total_trades, hours_active). When hours_back is
@@ -7209,17 +7527,25 @@ def read_token_volume_aggregates(hours_back=None, limit=50):
     COUNT(DISTINCT hour_bucket) GROUP BY: it is a fixed 24h window (~10k
     rows), nowhere near the timeout, so it needs no such plan.
     """
-    where = ""
-    sub_where = ""
+    # 2026-12-06: trading venues only. DIRECT (plain transfers) and AMM_LP
+    # (liquidity ops) are not trades -- xrpl_stream.py's own contract. Inlined
+    # rather than parameterised so the placeholder order below is untouched.
+    #
+    # This DOES change the top-N selection (it now ranks by trading trades,
+    # which is the intent) and it changes the plan of a query with timeout
+    # history -- #215's COUNT(DISTINCT) took 7.66s against a 25s cap. Timing
+    # re-measured on the pooled path for range=all; see the PR.
+    where = "WHERE path_type IN ('AMM', 'CLOB', 'MIXED') "
+    sub_where = "AND tv.path_type IN ('AMM', 'CLOB', 'MIXED') "
     params = []
     tail_params = []
     if hours_back is not None:
         cutoff = int(time.time() // 3600) - hours_back
-        where = "WHERE hour_bucket >= %s "
+        where += "AND hour_bucket >= %s "
         params.append(cutoff)
         # The correlated count MUST carry the same cutoff as the ranking, or
         # a windowed call would report hours from all of history.
-        sub_where = "AND tv.hour_bucket >= %s "
+        sub_where += "AND tv.hour_bucket >= %s "
         tail_params.append(cutoff)
     sql = (
         "WITH ranked AS ("
@@ -7274,6 +7600,7 @@ def read_token_warning_aggregates(hours_back=24, limit=50):
                 "JOIN token_facts tf "
                 "  ON tf.currency_hex = tv.currency AND tf.issuer = tv.issuer "
                 "WHERE tv.hour_bucket >= %s "
+                "AND tv.path_type IN ('AMM', 'CLOB', 'MIXED') "
                 "  AND (tf.ticker_collision OR tf.non_standard_code) "
                 "  AND tv.currency NOT LIKE '03%%' "
                 "GROUP BY tv.currency, tv.issuer "
@@ -7304,6 +7631,7 @@ def read_token_warnings_recent(hours_back=3, limit=15):
                 "JOIN token_facts tf "
                 "  ON tf.currency_hex = tv.currency AND tf.issuer = tv.issuer "
                 "WHERE tv.hour_bucket >= %s "
+                "AND tv.path_type IN ('AMM', 'CLOB', 'MIXED') "
                 "  AND (tf.ticker_collision OR tf.non_standard_code) "
                 "  AND tv.currency NOT LIKE '03%%' "
                 "GROUP BY tv.hour_bucket, tv.currency, tv.issuer "
@@ -7320,8 +7648,19 @@ def read_token_history(currency, issuer, spark_hours=168):
     dict with totals, 24h/7d counts, first/last buckets, and an
     hourly sparkline aligned to now_hour."""
     now_hour = int(time.time() // 3600)
-    cutoff_24h = now_hour - 24
-    cutoff_7d = now_hour - 24 * 7
+    # 2026-12-06 off-by-one: `hour_bucket >= now_hour - 24` spans 25 buckets,
+    # not 24, and `>= now_hour - 168` spans 169. The daily bars span exactly
+    # 168 (now_hour-167 .. now_hour), so the 7d heading counted ONE HOUR the
+    # bars excluded and "bar sum == heading" could never hold even with the
+    # path_type overwrite fixed. +1 makes each window its stated length and
+    # makes the bars and the heading describe the same hours.
+    cutoff_24h = now_hour - 24 + 1
+    cutoff_7d = now_hour - 24 * 7 + 1
+    # NOT +1: the sparkline indexes `cutoff_spark + 1 + i`, so this value
+    # already yields exactly now_hour-167 .. now_hour. Adding one here would
+    # shift the sparkline an hour PAST now_hour and drop its first hour. It
+    # also fetches one extra bucket for the hourly rows, which the bars and
+    # sparkline simply ignore.
     cutoff_spark = now_hour - spark_hours
     with pg_connect() as conn:
         with conn.cursor() as cur:
@@ -7329,7 +7668,8 @@ def read_token_history(currency, issuer, spark_hours=168):
                 "SELECT COALESCE(SUM(trade_count), 0), "
                 "       COALESCE(SUM(volume_xrp), 0), "
                 "       COUNT(*), MIN(hour_bucket), MAX(hour_bucket) "
-                "FROM token_volume WHERE currency = %s AND issuer = %s",
+                "FROM token_volume WHERE currency = %s AND issuer = %s "
+                "AND path_type IN ('AMM', 'CLOB', 'MIXED')",
                 (currency, issuer),
             )
             row_all = cur.fetchone() or (0, 0, 0, None, None)
@@ -7337,14 +7677,16 @@ def read_token_history(currency, issuer, spark_hours=168):
 
             cur.execute(
                 "SELECT COALESCE(SUM(trade_count), 0) FROM token_volume "
-                "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s",
+                "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s "
+                "AND path_type IN ('AMM', 'CLOB', 'MIXED')",
                 (currency, issuer, cutoff_24h),
             )
             trades_24h = (cur.fetchone() or (0,))[0]
 
             cur.execute(
                 "SELECT COALESCE(SUM(trade_count), 0) FROM token_volume "
-                "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s",
+                "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s "
+                "AND path_type IN ('AMM', 'CLOB', 'MIXED')",
                 (currency, issuer, cutoff_7d),
             )
             trades_7d = (cur.fetchone() or (0,))[0]
@@ -7359,16 +7701,25 @@ def read_token_history(currency, issuer, spark_hours=168):
             cur.execute(
                 "SELECT hour_bucket, trade_count, volume_xrp FROM token_volume "
                 "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s "
+                "AND path_type IN ('AMM', 'CLOB', 'MIXED')"
                 "ORDER BY hour_bucket ASC",
                 (currency, issuer, cutoff_spark),
             )
             _hourly_rows = cur.fetchall()
-            by_hour = {b: c for (b, c, _v) in _hourly_rows}
-            vol_by_hour = {b: float(v or 0) for (b, _c, v) in _hourly_rows}
+            # 2026-12-06: this was two dict COMPREHENSIONS keyed on hour_bucket
+            # alone -- but token_volume is uniquely keyed on
+            # (currency, issuer, hour_bucket, path_type), so several rows share
+            # one hour and each SILENTLY OVERWROTE the last. Only one
+            # path_type per hour survived, which is why the 7 daily bars summed
+            # to 13,769 under a heading of 680,300 (a 50x gap) and why Tue
+            # 12-01 rendered as an 835-trade dip when it was the second-busiest
+            # day of the week at 116,186.
+            by_hour, vol_by_hour = aggregate_hourly_rows(_hourly_rows)
 
             cur.execute(
                 "SELECT COALESCE(SUM(volume_xrp), 0) FROM token_volume "
-                "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s",
+                "WHERE currency = %s AND issuer = %s AND hour_bucket >= %s "
+                "AND path_type IN ('AMM', 'CLOB', 'MIXED')",
                 (currency, issuer, cutoff_7d),
             )
             volume_7d_xrp = float((cur.fetchone() or (0,))[0])
@@ -7379,20 +7730,12 @@ def read_token_history(currency, issuer, spark_hours=168):
     # days ago; bar[6] = last 24 hours. Preserves the "some days empty"
     # signal Charlie wants visible (bar with 0 height + still a labeled
     # date underneath).
-    daily_trades = []
-    daily_volume = []
-    daily_labels_hour = []  # end-of-day hour_bucket, so template can label
-    for day_idx in range(7):
-        day_start_hour = now_hour - (7 - day_idx) * 24 + 1
-        day_end_hour = day_start_hour + 23
-        d_trades = 0
-        d_vol = 0.0
-        for h in range(day_start_hour, day_end_hour + 1):
-            d_trades += by_hour.get(h, 0)
-            d_vol += vol_by_hour.get(h, 0.0)
-        daily_trades.append(int(d_trades))
-        daily_volume.append(round(d_vol, 4))
-        daily_labels_hour.append(day_end_hour)
+    # 2026-12-06: extracted to daily_bars_from_hours() so the conservation
+    # invariant (bars sum to the heading) is testable without a DB. Same
+    # arithmetic, same window boundaries -- production runs the tested code.
+    daily_trades, daily_volume, daily_labels_hour = daily_bars_from_hours(
+        by_hour, vol_by_hour, now_hour
+    )
     # hours_active is rendered on the "last 7 days" sparkline card; derive
     # it from the sparkline result so the count is anchored to the same
     # window the card displays (cutoff_spark == cutoff_7d == now_hour - 168).
@@ -8443,6 +8786,7 @@ def ensure_is_bot_schema():
             keepalives_interval=10,
             keepalives_count=3,
         )
+        apply_pytest_write_guard(idx_conn, dsn)
         try:
             with idx_conn.cursor() as cur:
                 cur.execute(
@@ -10516,6 +10860,9 @@ def read_homepage_summary_freshness() -> tuple[int, float | None]:
         return 0, None
 
 
+_WALLET_SUMMARY_HAS_DEPLOY_SHA = None  # None=unprobed, False=column absent
+
+
 def read_wallet_summary(address: str) -> tuple[str | None, float | None, int | None]:
     """Return (body_html, age_seconds, gen_ms) for the given address's
     pre-rendered /wallet body from `wallet_summary`, or (None, None, None)
@@ -10530,17 +10877,49 @@ def read_wallet_summary(address: str) -> tuple[str | None, float | None, int | N
     try:
         with pg_connect() as conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT body_html, "
-                    "       EXTRACT(EPOCH FROM (now() - computed_at))::float, "
-                    "       gen_ms "
-                    "FROM wallet_summary WHERE address = %s",
-                    (address,),
-                )
-                row = cur.fetchone()
+                # Build-keyed invalidation (2026-12-06). AGE alone can never
+                # detect a code change: these rows refresh every 5 min, so a
+                # 30-min window is always "fresh" and a new deploy's template
+                # fixes never reach the page. A row rendered by a different
+                # build is stale by definition.
+                #
+                # NO RUNTIME ALTER (migrate-before-deploy rule): deploy_sha is
+                # added by migrations/2026_12_06_wallet_summary_deploy_sha.sql,
+                # so this must keep working BEFORE that migration is applied.
+                # First call probes; the answer is remembered process-wide.
+                global _WALLET_SUMMARY_HAS_DEPLOY_SHA
+                row, row_sha = None, None
+                if _WALLET_SUMMARY_HAS_DEPLOY_SHA is not False:
+                    try:
+                        cur.execute(
+                            "SELECT body_html, "
+                            "       EXTRACT(EPOCH FROM (now() - computed_at))::float, "
+                            "       gen_ms, deploy_sha "
+                            "FROM wallet_summary WHERE address = %s",
+                            (address,),
+                        )
+                        row = cur.fetchone()
+                        _WALLET_SUMMARY_HAS_DEPLOY_SHA = True
+                        if row:
+                            row_sha = row[3]
+                    except Exception:
+                        conn.rollback()
+                        _WALLET_SUMMARY_HAS_DEPLOY_SHA = False
+                if _WALLET_SUMMARY_HAS_DEPLOY_SHA is False:
+                    cur.execute(
+                        "SELECT body_html, "
+                        "       EXTRACT(EPOCH FROM (now() - computed_at))::float, "
+                        "       gen_ms "
+                        "FROM wallet_summary WHERE address = %s",
+                        (address,),
+                    )
+                    row = cur.fetchone()
                 if not row:
                     return None, None, None
-                body, age, gen_ms = row
+                body, age, gen_ms = row[0], row[1], row[2]
+                _cur_sha = (os.environ.get("RENDER_GIT_COMMIT") or "").strip()[:12]
+                if _cur_sha and row_sha and row_sha != _cur_sha:
+                    return None, None, None
                 if body is None:
                     return None, None, None
                 return body, float(age), int(gen_ms or 0)
@@ -12516,3 +12895,5 @@ def write_geoip_db_blob(edition, gz_bytes, sha256, source, fetched_at=None):
     except Exception as e:
         _log_err("write_geoip_db_blob_failed", e)
         return False
+
+

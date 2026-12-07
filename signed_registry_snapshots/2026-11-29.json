@@ -1,0 +1,23 @@
+{
+  "canonical_hash_hex": "5523e3695fe575f199054c82fe448e9a8a1ffa7c2961fd01e8ff194e0288d808",
+  "envelope_built_at_utc": "2026-11-29T03:15:03.324614Z",
+  "history_merkle_root_hex": "e4c17762945bf3ff474406cab6e3bafc770457b656d27a4c0fee67a28540efa1",
+  "history_row_order": "ORDER BY id ASC",
+  "merkle_scheme": "RFC-6962-with-Bitcoin-style-odd-duplication",
+  "row_counts": {
+    "issuer_facts": 10663,
+    "token_category_current": 387,
+    "token_category_history": 580,
+    "token_facts": 28036
+  },
+  "schema_version": 1,
+  "signature": {
+    "domain_separator": "xrpldashboard/receipt/v1",
+    "signature_ed25519_hex": "5d7d6a34e6b9b655ba7966c37356317852bd3f8d26629729835d6b1b50b44774549f55f6b12e84b5b71c3354251924f57eacd196ca4c4ca66ceed1b991afd701",
+    "signed_at_utc": "2026-11-29T03:15:04.089609Z",
+    "signing_key_fingerprint": "A4:0F:B1:0A:9D:33:64:03"
+  },
+  "signing_domain": "xrpldashboard/registry/v1",
+  "snapshot_date_utc": "2026-11-29",
+  "taxonomy_version": "1.0.0"
+}

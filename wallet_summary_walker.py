@@ -40,6 +40,107 @@ import os
 import sys
 import time
 
+import json
+import ssl
+import subprocess
+from urllib.request import Request, urlopen
+
+try:  # house convention: mac_tunnel_health_canary.py (#235), geoip_health_canary.py
+    import certifi
+except ImportError:  # pragma: no cover - certifi is in the venv
+    certifi = None
+
+SITE_HEALTHZ = "https://xrpldashboard.com/healthz"
+
+# Set ONLY by _verify_build_match() once the Mac checkout and the build Render
+# is serving are confirmed identical. Never read from RENDER_GIT_COMMIT here:
+# that is a Render platform variable and is UNSET on the Mac, so the first
+# version of this stamp silently wrote NULL on every row and the build-keyed
+# invalidation never fired at all.
+_DEPLOY_SHA = None
+
+
+# Why the first live tick reported `build_unverifiable render=None`:
+# _served_sha swallowed its exception, so the alert named no cause. The
+# actual error was
+#   URLError: [SSL: CERTIFICATE_VERIFY_FAILED] unable to get local issuer
+#   certificate (_ssl.c:1081)
+# This interpreter is the python.org framework build whose "Install
+# Certificates.command" was never run, so ssl.create_default_context() loads
+# ZERO CAs and every in-process HTTPS call fails -- while curl, using the
+# system trust store, succeeds against the same URL. Same defect and same fix
+# as #235 (tunnel canary sig probe).
+_LAST_SHA_ERROR = {"local": None, "served": None}
+
+
+def _tls_context():
+    """TLS context trusting certifi's CA bundle, independent of the
+    interpreter's missing default cert.pem."""
+    if certifi is None:
+        return None
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+def _local_sha():
+    """SHA of the checkout that will do the rendering (this Mac)."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=HERE,
+                             capture_output=True, text=True, timeout=10)
+        sha = (out.stdout or "").strip()[:12] or None
+        if not sha:
+            _LAST_SHA_ERROR["local"] = (
+                f"git rev-parse gave no output (rc={out.returncode})")
+        return sha
+    except Exception as e:
+        _LAST_SHA_ERROR["local"] = f"{type(e).__name__}: {str(e)[:120]}"
+        return None
+
+
+def _served_sha():
+    """SHA of the build Render is actually serving, from /healthz.
+
+    Records WHY on failure. Silence here is what made the first failure
+    unactionable.
+    """
+    try:
+        req = Request(SITE_HEALTHZ, headers={
+            "User-Agent": "xrpldashboard-wallet-summary-walker/1.0"})
+        with urlopen(req, timeout=15, context=_tls_context()) as r:
+            payload = json.loads(r.read().decode("utf-8"))
+        sha = (payload.get("commit") or "").strip()[:12] or None
+        if not sha:
+            _LAST_SHA_ERROR["served"] = (
+                f"healthz 200 but no usable 'commit' key "
+                f"(keys={sorted(payload)[:6]})")
+        return sha
+    except Exception as e:
+        _LAST_SHA_ERROR["served"] = f"{type(e).__name__}: {str(e)[:140]}"
+        return None
+
+
+def _verify_build_match():
+    """(failure_message, verified_sha). Refuse unless Mac == Render.
+
+    THE SPLIT-BRAIN THIS CLOSES: the walker renders on the Mac but Render
+    serves the pages. If the Mac checkout lags Render, the walker persists
+    OLD-CODE HTML stamped with the Mac's SHA; Render then sees a mismatch on
+    every row, invalidates all of them, and renders inline on every single
+    visit -- turning a sub-ms cache into an 8s cold render for every visitor.
+    Refusing to render is strictly better: the cache goes stale and the
+    walker reports why, instead of poisoning it and destroying the fast path.
+    """
+    _LAST_SHA_ERROR["local"] = _LAST_SHA_ERROR["served"] = None
+    local, served = _local_sha(), _served_sha()
+    if not local or not served:
+        why = "; ".join(
+            f"{k}={v}" for k, v in _LAST_SHA_ERROR.items() if v) or "no detail"
+        return (f"build_unverifiable mac={local} render={served} [{why}]; "
+                f"refusing to render"), None
+    if local != served:
+        return (f"build_mismatch mac={local} render={served}; "
+                f"refusing to render"), None
+    return None, served
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
@@ -150,13 +251,23 @@ def _render_wallet(app_module, addr: str) -> tuple[bytes, int]:
     except Exception:
         pass
 
+    # Belt-and-braces: clearing wallet_data's cache above is NOT enough --
+    # it is the data cache, not the wallet_summary row the route serves. This
+    # flag is what actually prevents a cache hit.
+    app_module.WALLET_FORCE_RENDER = True
     c = app_module.app.test_client()
     t0 = time.perf_counter()
     r = c.get(f"/wallet/{addr}")
     gen_ms = int((time.perf_counter() - t0) * 1000)
+    app_module.WALLET_FORCE_RENDER = False
     if r.status_code != 200:
         raise RuntimeError(
             f"/wallet/{addr} returned {r.status_code} — walker refusing to persist"
+        )
+    if r.headers.get("X-Wallet-Cache"):
+        raise RuntimeError(
+            f"/wallet/{addr} served a CACHE HIT ({r.headers['X-Wallet-Cache']}) "
+            f"— walker refusing to persist its own stored output"
         )
     return r.data, gen_ms
 
@@ -167,18 +278,42 @@ def _persist(bodies: dict[str, str], stats: dict) -> None:
 
     def _do(conn):
         with conn.cursor() as cur:
+            # NO RUNTIME ALTER (migrate-before-deploy rule): deploy_sha comes
+            # from migrations/2026_12_06_wallet_summary_deploy_sha.sql. Probe
+            # once rather than ALTER, and write the older shape until the
+            # migration is applied -- a failed INSERT would abort the whole
+            # transaction and lose every address in the batch.
+            cur.execute(
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_name = 'wallet_summary' "
+                "  AND column_name = 'deploy_sha'"
+            )
+            has_sha = cur.fetchone() is not None
             # UPSERT each address's body + freshness stamp.
             for addr, body in bodies.items():
-                cur.execute(
-                    "INSERT INTO wallet_summary "
-                    "  (address, body_html, gen_ms, computed_at) "
-                    "VALUES (%s, %s, %s, now()) "
-                    "ON CONFLICT (address) DO UPDATE SET "
-                    "  body_html = EXCLUDED.body_html, "
-                    "  gen_ms = EXCLUDED.gen_ms, "
-                    "  computed_at = now()",
-                    (addr, body, stats.get(addr, 0)),
-                )
+                if has_sha:
+                    cur.execute(
+                        "INSERT INTO wallet_summary "
+                        "  (address, body_html, gen_ms, computed_at, deploy_sha) "
+                        "VALUES (%s, %s, %s, now(), %s) "
+                        "ON CONFLICT (address) DO UPDATE SET "
+                        "  body_html = EXCLUDED.body_html, "
+                        "  gen_ms = EXCLUDED.gen_ms, "
+                        "  computed_at = now(), "
+                        "  deploy_sha = EXCLUDED.deploy_sha",
+                        (addr, body, stats.get(addr, 0), _DEPLOY_SHA),
+                    )
+                else:
+                    cur.execute(
+                        "INSERT INTO wallet_summary "
+                        "  (address, body_html, gen_ms, computed_at) "
+                        "VALUES (%s, %s, %s, now()) "
+                        "ON CONFLICT (address) DO UPDATE SET "
+                        "  body_html = EXCLUDED.body_html, "
+                        "  gen_ms = EXCLUDED.gen_ms, "
+                        "  computed_at = now()",
+                        (addr, body, stats.get(addr, 0)),
+                    )
     db._writer_execute_with_retry("wallet_summary_persist", _do)
 
 
@@ -206,6 +341,17 @@ def main() -> int:
             message = f"env_guard_fail: {env_fail}"
             print(f"[wallet_summary_walker] REFUSE {message}", file=sys.stderr, flush=True)
             return 1
+        # Build-match gate. Must run BEFORE any render: old-code HTML in the
+        # cache is worse than no HTML, because Render invalidates it on every
+        # request and falls back to the slow inline path for everyone.
+        global _DEPLOY_SHA
+        build_fail, _DEPLOY_SHA = _verify_build_match()
+        if build_fail:
+            message = build_fail
+            print(f"[wallet_summary_walker] REFUSE {message}",
+                  file=sys.stderr, flush=True)
+            return 1
+
         addrs = _select_addresses()
         if not addrs:
             message = "no_addresses_selected (PG unavailable or no matches)"

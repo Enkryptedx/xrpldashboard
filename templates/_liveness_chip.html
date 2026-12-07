@@ -40,7 +40,7 @@
     .liveness-chip .dot { animation: none; }
   }
 
-  /* Data-source dot (2026-10-05, Charlie: "banner to dot").
+  {# Data-source dot (2026-10-05, Charlie: "banner to dot").
      Replaces the floating amber banner live_stream.js used to pin
      bottom-left on every page. Shown ONLY while the public-feed fallback is
      actually active; hidden otherwise. Tapping or hovering reveals the same
@@ -49,7 +49,7 @@
 
      Deliberately NOT inside .liveness-chip: that chip is display:none below
      720px, and the banner it replaces was visible on phones. Nesting the dot
-     would have silently dropped this signal for every mobile reader. */
+     would have silently dropped this signal for every mobile reader. #}
   .live-source { display: inline-flex; align-items: center; position: relative;
                  margin-left: 0.4em; }
   .live-source[hidden] { display: none; }

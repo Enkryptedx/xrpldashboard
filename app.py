@@ -188,6 +188,9 @@ def _is_valid_utm_value(v):
 # instead of assuming a deploy has rolled. "unknown" off-Render.
 _GIT_COMMIT = (os.environ.get("RENDER_GIT_COMMIT") or "").strip()[:12] or "unknown"
 
+# Set True in-process by wallet_summary_walker only. Never set from a request.
+WALLET_FORCE_RENDER = False
+
 
 def ttl_cache(seconds=60):
     """Per-process TTL cache for hot helpers that re-fetch identical results
@@ -6212,7 +6215,22 @@ def methodology():
         _na_since = _naw.TRACKING_SINCE
     except Exception:  # noqa: BLE001
         _na_since = None
-    return render_template("methodology.html", new_accounts_tracking_since=_na_since)
+    # Charlie ruling 2026-12-05: render the signed-snapshot schema version
+    # from the signer's OWN constant, never a literal in the template. This
+    # page read "Envelope schema_version is 5" while production had been
+    # stamping 6 since 2026-11-16 -- a trust surface documenting a version it
+    # no longer signed. A stale number here is worse than no number, because
+    # a verifier reads it as the contract. Pinned by
+    # test_methodology_renders_schema_version_from_the_signer.
+    try:
+        import signed_snapshot as _ss
+        _schema_version = str(_ss.SCHEMA_VERSION)
+    except Exception:  # noqa: BLE001
+        # Never fall back to a literal: say so instead of asserting a version.
+        _schema_version = "unavailable"
+    return render_template("methodology.html",
+                           new_accounts_tracking_since=_na_since,
+                           snapshot_schema_version=_schema_version)
 
 
 _TAXONOMY_HTML_CACHE = None
@@ -9912,8 +9930,33 @@ _WALLET_RENDER_SEM = threading.BoundedSemaphore(2)
 WALLET_BUSY_RETRY_AFTER_SECONDS = 5
 
 
+def _wallet_warm_exempt():
+    """Skip the 4/min per-IP limit for wallet_summary_walker's OWN renders.
+
+    WHY THIS EXISTS (2026-12-06). #249 made the walker set
+    WALLET_FORCE_RENDER so its render can never be a cache hit. That sent
+    every warm request down the LIVE path, which sits below the limiter --
+    so the walker burned its 4/min budget after four wallets and the
+    remaining 18 of 22 rows stayed stale. It failed safely (the walker
+    refuses to persist a 429 body rather than caching an error page), but
+    nothing regenerated.
+
+    KEYED ON THE FLAG, NOT ON THE IP. An exemption keyed on 127.0.0.1 is
+    the obvious-looking version and it is wrong: relay/tunnel traffic can
+    arrive at this app AS localhost, so an IP-based exemption would
+    unthrottle real visitors and hand the 2026-11-23 scraper its tail back.
+    WALLET_FORCE_RENDER can only be set in-process by the walker (module
+    global, never a header or query param), so no request can reach this
+    exemption from outside the process.
+
+    Read the module global at call time -- flask-limiter calls this per
+    request, so a captured value would freeze the answer at import.
+    """
+    return WALLET_FORCE_RENDER
+
+
 @app.route("/wallet/<address>")
-@limiter.limit("4 per minute")
+@limiter.limit("4 per minute", exempt_when=_wallet_warm_exempt)
 def wallet(address):
     """Live wallet detail view: balance, reserve, network graph of
     counterparties, 30d activity pulse. Reads directly from XRPL.
@@ -9935,7 +9978,18 @@ def wallet(address):
     # if fresh (<30 min old), fall through to the adaptive live fetch
     # for everyone else.
     try:
-        body_html, age_s, gen_ms = db.read_wallet_summary(address)
+        # WALLET_FORCE_RENDER (2026-12-06): wallet_summary_walker sets this
+        # in-process before driving this route, so its render can never be a
+        # cache hit. Without it the walker read its own stored output and
+        # saved it back every 5 minutes -- a read-back loop that carried
+        # 2026-09-23 HTML forward for 74 days and hid every /wallet template
+        # change, including the owner-name fix in #247. Module flag, not a
+        # header or query param: an external request must never be able to
+        # force an uncapped live render.
+        body_html, age_s, gen_ms = (
+            (None, None, None) if WALLET_FORCE_RENDER
+            else db.read_wallet_summary(address)
+        )
         if body_html and age_s is not None and age_s < 30 * 60:
             from flask import make_response
             resp = make_response(body_html)

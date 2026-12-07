@@ -142,14 +142,14 @@
                      gap: 0.4em; }
     .issuance-item { margin: 0; }
     .issuance-link { display: flex; align-items: center;
-                     /* THE ROW WRAPS (Charlie, 2026-12-02). When the name and
+                     {# THE ROW WRAPS (Charlie, 2026-12-02). When the name and
                         the badge cannot sit side by side, the badge drops
                         onto its own line UNDER the name. Previously the row
                         was nowrap-by-default, so something had to give --
                         and in 6f4221e the thing that gave was the name,
                         collapsing to a two-character vertical column
                         ("LP / : / US / D. / Bi"). Wrapping means neither
-                        element has to be squeezed. */
+                        element has to be squeezed. #}
                      flex-wrap: wrap;
                      justify-content: space-between; gap: 0.6em;
                      padding: 0.55em 0.75em; border-radius: 8px;
@@ -260,9 +260,9 @@
                                   color: #ddd6fe; }
     .identity-badge-whale .whale-glyph { font-size: 0.95em; color: #a855f7;
                                          transform: translateY(-0.5px); }
-    /* blackhole / zero-key badge (owner ruling 2026-09-21): amber
+    {# blackhole / zero-key badge (owner ruling 2026-09-21): amber
        so a user notices it, but not red — the account isn't broken,
-       it's just supply-frozen. */
+       it's just supply-frozen. #}
     .identity-badge-blackhole { color: #fbbf24;
                                 border: 1px solid rgba(245,158,11,0.55);
                                 background: linear-gradient(135deg,
@@ -270,8 +270,8 @@
                                     rgba(120,53,15,0.22) 100%); }
     .identity-badge-blackhole:hover { border-color: rgba(245,158,11,0.85);
                                       color: #fcd34d; }
-    /* address-tier pill next to the identity name — same shape as
-       /whales row badges. owner ruling 2026-09-21. */
+    {# address-tier pill next to the identity name — same shape as
+       /whales row badges. owner ruling 2026-09-21. #}
     .identity-tier-pill { display: inline-flex; align-items: center;
                           padding: 2px 8px; border-radius: 3px;
                           font-family: var(--sys); font-size: 10px;
@@ -299,9 +299,9 @@
                             font-family: var(--mono);
                             margin-left: 0.4em;
                             letter-spacing: -0.01em; }
-    /* Third-party domain claim — deliberately understated, no green tick.
+    {# Third-party domain claim — deliberately understated, no green tick.
        owner ruling 2026-09-21: our ✓ means our own two-way proof; a
-       third-party's "verified" flag is NOT that. */
+       third-party's "verified" flag is NOT that. #}
     .identity-claimed-domain { font-size: 10.5px;
                                color: var(--text-3);
                                margin-left: 0.4em; }
@@ -319,7 +319,7 @@
                       padding: 2px 8px; border-radius: 4px; font-weight: 600;
                       letter-spacing: 0.06em; text-transform: uppercase;
                       margin-top: 0.55em; }
-    /* Wallet identity pill: styles MOVED OUT (Charlie ruling 2026-12-03).
+    {# Wallet identity pill: styles MOVED OUT (Charlie ruling 2026-12-03).
 
        They now live in static/xrp-chip.css as
        .xrp-price-chip.xrp-chip-wallet, loaded once via _vibes_head.html
@@ -330,7 +330,7 @@
        The 6px-radius reasoning that used to be explained here is carried
        over verbatim into that file -- it is a decision, not a default:
        at 390px a 999px radius curves past a two-line text box, so wrapped
-       text sat visibly outside the border. */
+       text sat visibly outside the border. #}
     .identity-verify { display: inline-flex; align-items: center; gap: 0.3em;
                        font-size: var(--fs-2xs); font-weight: 600;
                        color: var(--cyan); text-decoration: none;
@@ -585,7 +585,7 @@
     .pool-canvas-wrap {
       position: relative;
       width: 100%; aspect-ratio: 540 / 340;
-      /* DESKTOP CAP (Charlie, 2026-12-01). aspect-ratio alone let height
+      {# DESKTOP CAP (Charlie, 2026-12-01). aspect-ratio alone let height
          track width forever: in a ~1080px column the reactor rendered
          ~680px tall and pushed everything below it off the fold.
 
@@ -602,7 +602,7 @@
 
          Fullscreen is unaffected: .pool-widget.is-fullscreen
          .pool-canvas-wrap below re-declares width/height and sets
-         max-width:100vw / max-height:100vh, overriding both caps. */
+         max-width:100vw / max-height:100vh, overriding both caps. #}
       max-height: 420px;
       max-width: 667px;
       margin-inline: auto;
@@ -813,8 +813,8 @@
                           border-radius: 5px; }
     .cp-stat-top-detail.is-open { display: block; }
 
-    /* spendable vs reserved (replaces the % locked gauge which read
-       0.00% for every high-balance wallet; owner ruling 2026-09-21) */
+    {# spendable vs reserved (replaces the % locked gauge which read
+       0.00% for every high-balance wallet; owner ruling 2026-09-21) #}
     .gauge-card { display: flex; flex-direction: column;
                   min-height: 220px; }
     .spendable-block { padding: 0.4em 0 0.6em; }
@@ -2371,16 +2371,7 @@
         peer:     'rgba(140,160,200,0.55)'
       };
 
-      // If 100% of counterparties fire the new-peer flag, the per-node amber
-       // is alarm fatigue. Suppress per-node badges and surface a single
-       // wallet-level banner instead. Need >=2 nodes for the swap to be
-       // meaningful (1-of-1 isn't a "wallet woke up" pattern).
-       //
-       // owner ruling 2026-09-21: the banner MUST NOT fire when
-       // our tx-fetch window is shorter than 7 days — every counterparty
-       // will look "first-seen within 7d" on a 0.5-day view. Read the
-       // real span from data-real-span-days and require >= 7d before
-       // showing the banner.
+      {# If 100% of counterparties fire the new-peer flag, the per-node amber is alarm fatigue. Suppress per-node badges and surface a single wallet-level banner instead. Need >=2 nodes for the swap to be meaningful (1-of-1 isn't a "wallet woke up" pattern).  owner ruling 2026-09-21: the banner MUST NOT fire when our tx-fetch window is shorter than 7 days — every counterparty will look "first-seen within 7d" on a 0.5-day view. Read the real span from data-real-span-days and require >= 7d before showing the banner. #}
       var allNewPeers = nodes.length >= 2 && nodes.every(function (n) {
         return typeof n.firstSeenDays === 'number' && n.firstSeenDays <= 7;
       });
@@ -3455,12 +3446,7 @@
         // AMM is constant-product 50/50 by value, so TVL in XRP terms
         // is 2 × xrpReserve (the paired side equals XRP side by value).
         var poolXrp = xrpReserve * 2;
-        // TOKEN/TOKEN POOLS HAVE NO XRP SIDE (Charlie, 2026-12-02). poolXrp
-        // above is xrpReserve * 2 -- "the paired side equals the XRP side by
-        // value" -- which on a token/token pool is 0 * 2 = 0, so the centre
-        // read "0 XRP in pool". Short labels here because the stat strip
-        // carries the full tier-qualified name and the canvas centre has
-        // room for roughly a dozen characters per side.
+        {# TOKEN/TOKEN POOLS HAVE NO XRP SIDE (Charlie, 2026-12-02). poolXrp above is xrpReserve * 2 -- "the paired side equals the XRP side by value" -- which on a token/token pool is 0 * 2 = 0, so the centre read "0 XRP in pool". Short labels here because the stat strip carries the full tier-qualified name and the canvas centre has room for roughly a dozen characters per side. #}
         var centreText = fmtCompact(poolXrp) + ' XRP in pool';
         if (!hasXrpSide) {
           centreText = fmtCompact(reserveA) + ' ' + shortLabel(labelA)
@@ -3468,19 +3454,7 @@
         }
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        // TITLE SCALES WITH THE BOX (Charlie, 2026-12-01). Was a hardcoded
-        // 30px while W/H vary with the CSS box, so the title stayed put as
-        // the canvas shrank and swamped the reactor on a phone.
-        //
-        // One canvas unit == one CSS pixel here: sizeCanvas() sets the
-        // backing store to the CSS box x dpr and then setTransform(dpr,...)
-        // scales the drawing space back down. So these numbers ARE on-screen
-        // CSS px and need no backing-store conversion.
-        //
-        // Ratio 0.0714 (~1/14) against min(W,H): at the 667px desktop cap the
-        // box is 667x420, min = 420, giving 420 * 0.0714 = 30px -- matching
-        // the old fixed size exactly at the width it was tuned for. The 11px
-        // floor is the same one the HUD labels use.
+        {# TITLE SCALES WITH THE BOX (Charlie, 2026-12-01). Was a hardcoded 30px while W/H vary with the CSS box, so the title stayed put as the canvas shrank and swamped the reactor on a phone.  One canvas unit == one CSS pixel here: sizeCanvas() sets the backing store to the CSS box x dpr and then setTransform(dpr,...) scales the drawing space back down. So these numbers ARE on-screen CSS px and need no backing-store conversion.  Ratio 0.0714 (~1/14) against min(W,H): at the 667px desktop cap the box is 667x420, min = 420, giving 420 * 0.0714 = 30px -- matching the old fixed size exactly at the width it was tuned for. The 11px floor is the same one the HUD labels use. #}
         var titleSize = Math.max(11, Math.round(Math.min(W, H) * 0.0714));
         var titleSub  = Math.max(11, Math.round(Math.min(W, H) * 0.0333));
         ctx.font = '700 ' + titleSize + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
@@ -3497,17 +3471,7 @@
         // reads cleanly across a much larger canvas.
         var isFs = widget.classList.contains('is-fullscreen');
         var pad        = isFs ? 60 : 32;
-        // HUD LABEL FLOOR: 11 CSS px (Charlie, 2026-12-01). Was 6px and 5px,
-        // which is legible on a 5K panel at arm's length and nowhere else.
-        //
-        // 11 is used DIRECTLY, not scaled. sizeCanvas() resizes the backing
-        // store to the CSS box x dpr and setTransform(dpr,...) scales the
-        // drawing space back, so one canvas unit is one CSS pixel. The
-        // width="1080" height="680" attributes on the element are only the
-        // pre-JS fallback, as the sizing comment says -- converting against
-        // 1080 would overshoot to ~18px on desktop.
-        //
-        // Fullscreen sizes are left exactly as they were.
+        {# HUD LABEL FLOOR: 11 CSS px (Charlie, 2026-12-01). Was 6px and 5px, which is legible on a 5K panel at arm's length and nowhere else.  11 is used DIRECTLY, not scaled. sizeCanvas() resizes the backing store to the CSS box x dpr and setTransform(dpr,...) scales the drawing space back, so one canvas unit is one CSS pixel. The width="1080" height="680" attributes on the element are only the pre-JS fallback, as the sizing comment says -- converting against 1080 would overshoot to ~18px on desktop.  Fullscreen sizes are left exactly as they were. #}
         var lbl        = isFs ? 26 : 11;
         var sub        = isFs ? 22 : 11;
         var subS       = isFs ? 18 : 11;

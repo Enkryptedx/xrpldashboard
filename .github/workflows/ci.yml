@@ -1907,6 +1907,29 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amendment_needed_count.py -q
+      # Schema 7 (Charlie, 2026-12-05): the signed leaf carries a
+      # recorder-derived roll-call tally and per-token RWA supply units.
+      # CI guards the STAMP because the signing tests do not run here at all
+      # (test_signed_snapshot_v4.py and _v5_amendments_block.py are named
+      # nowhere in this file), so nothing else would catch a denominator
+      # regression. What this pins:
+      #   * trusted_available is the denominator, unl_size is display-only --
+      #     dividing by the published list size understates support whenever
+      #     a listed validator is offline, the same class of defect as the
+      #     "28/35" bug that shipped green in 54 consecutive leaves;
+      #   * the staleness cap sits strictly between one missed flag-ledger
+      #     round (a recorder restart, as on 2026-12-05) and three (a dead
+      #     recorder);
+      #   * one units entry PER TOKEN, never a basket -- the first draft
+      #     published midas as a single 640.772425532506, the sum of mTBILL
+      #     and mBASIS, two distinct funds with distinct NAVs;
+      #   * the assembler still reads no database (putting the round read
+      #     inside it broke 14 existing tests).
+      # Hermetic: Postgres is faked, so DATABASE_URL is deliberately empty.
+      - name: signed leaf schema 7 - roll-call denominator + per-token units (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_signed_snapshot_v7_roll_call.py -q
       # CA-bundle rollout. The repo venv has no system trust store, so every
       # in-process TLS call verified against an empty one -- 38 logged
       # CERTIFICATE_VERIFY_FAILED hits across five jobs in 30 days, including
@@ -2028,3 +2051,141 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_chip_et_time.py -q
+
+      # /wallet limiter exemption (2026-12-06). #249's WALLET_FORCE_RENDER sent
+      # every warm request down the LIVE path, which sits below
+      # @limiter.limit("4 per minute") -- so wallet_summary_walker spent its
+      # per-IP budget on 4 wallets a tick and 18 of 22 rows stayed stale. The
+      # exemption is keyed on the in-process flag, NOT on the client IP:
+      # relay/tunnel traffic can arrive AS 127.0.0.1, so an IP-based exemption
+      # would unthrottle real visitors. The negative arms are the point -- an
+      # external IP, a request arriving as localhost, and every
+      # request-supplied header/query shape are all still cut off at 4/min,
+      # exempt hits deduct nothing, and the cap returns when the walker clears
+      # the flag. Hermetic: live render + wallet_summary read are stubbed.
+      - name: wallet limiter exempts the walker, never a visitor (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_wallet_limiter_force_render_exemption.py -q
+
+      # wallet_summary cap + cache-hit guards (2026-12-06). Both files existed
+      # since the wallet cache work but were named by NO job, so each passed
+      # once by hand and never ran again -- found by the gap check below.
+      # test_wallet_concurrency_cap pins the route's declared "4 per minute"
+      # and the walker's MAX_ADDRESSES per-cycle cap; _no_cache_hit pins that
+      # a warm render never serves a stored body back to itself. Hermetic.
+      - name: wallet concurrency cap and no-cache-hit guards (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_wallet_concurrency_cap.py tests/test_wallet_summary_no_cache_hit.py -q
+
+      # CI registration ratchet (2026-12-06). ci.yml names explicit file lists
+      # and has no directory-wide `pytest tests/`, so a new test file is
+      # invisible to CI until a step names it -- it passes once by hand and
+      # never runs again. Two files had been in that state for weeks. This
+      # check parses ci.yml's own `run:` commands, diffs them against
+      # tests/test_*.py on disk, and fails when an UNREGISTERED file appears
+      # that is not in the committed baseline, or when a baseline entry has
+      # since been registered (which must shrink the baseline). It cannot
+      # reach zero today -- 111 files are unregistered -- so it ratchets
+      # instead of blocking. Pure text + yaml: no DB, no network, no imports
+      # of app.
+      - name: every tests/*.py is named in ci.yml or in the baseline (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_ci_registers_every_test_file.py -q
+
+      # token_prices freshness (2026-12-06, Charlie "(b)" + "(a3)"). A full
+      # rank_amms pass takes ~24h over ~31K pools at pacing <=1/s, but the
+      # walker runs hourly and re-derived prices from the last COMPLETED
+      # pass's on-disk reserves -- stamping day-old reserves with
+      # int(time.time()). RLUSD held one price across 20 consecutive hourly
+      # rows (19h) while its pool moved on-ledger, and the page read 6.4%
+      # off the node. Two halves, shipped together so no series goes blank:
+      # (b) re-read amm_info from OUR node for the ~231 pools actually priced
+      # (a failed read EXCLUDES the pool rather than publishing stale
+      # numbers), and (a3) skip writing a row identical to the token's
+      # latest, so an unchanged pool leaves a visible GAP instead of a fake
+      # hourly heartbeat. The gap-tolerance file is a tripwire: every reader
+      # of token_prices is latest-row-only today, and it fails if a windowed
+      # reader appears. Hermetic: injected node client, no DB, no network.
+      - name: token_prices live reserves, identical-write skip, gap tolerance (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_token_prices_live_reserve_refresh.py tests/test_token_prices_skip_identical_write.py tests/test_token_prices_gap_tolerance.py -q
+
+      # Live-reserve re-read pacing (2026-12-06, Charlie ruling: <=1 req/s).
+      # The first cut of refresh_reserves_from_node had NO pacing and issued
+      # every amm_info back-to-back -- measured in production at ~11 calls in
+      # 0.09s (>100 req/s) for 97 pools. It completed, but a burst is not a
+      # pacing policy. Note rank_amms.DEFAULT_RPS is 5.0, so the repo is not
+      # internally consistent about the convention; 1.0 is the stricter and
+      # is what was ruled. Pacing runs around EVERY attempt including ones
+      # that raise, so a sick node is not hammered -- that arm is pinned.
+      # Virtual clock: asserts the arithmetic without sleeping.
+      - name: live reserve re-read is paced at <=1 req/s (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_token_prices_refresh_pacing.py -q
+
+      # /token + /tokens trade counting (2026-12-06). Three separate bugs made
+      # the RLUSD page incoherent: (1) no reader applied the path_type filter
+      # xrpl_stream.py's own contract mandates, so DIRECT transfers were 99.8%
+      # of the advertised "XRP volume" (3.26B XRP against a 2.08M-XRP pool);
+      # (2) the daily bars were built with a dict keyed on hour_bucket alone
+      # while token_volume is keyed (currency, issuer, hour_bucket, path_type),
+      # so each path_type overwrote the last -- 7 bars summing 13,769 under a
+      # heading of 680,300, and Tue 12-01 shown as an 835 dip when it was the
+      # 2nd-busiest day at 116,186; (3) `>= now_hour-168` spans 169 buckets
+      # while the bars span 168, so the sums could never match anyway.
+      # The headline test builds 168 hours x 3 path_types and asserts the bars
+      # sum EXACTLY to the heading. Also pins the deliberate exclusions
+      # (freshness + walker-enumeration readers stay unfiltered) and the
+      # pools-table label. Hermetic: pure functions + source scans.
+      - name: token_volume counts trades and bars sum to the heading (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_token_volume_trading_filter.py -q
+
+      # Production write guard (2026-12-05, Charlie). Under pytest, a
+      # connection to a PRODUCTION database is forced read-only at the
+      # connection layer. Auditing test files does not work: on 2026-12-05 a
+      # bare `pytest -q` wrote 79 production rows, so the guard sits where
+      # every write must pass. These 21 tests are hermetic (no DB, no
+      # network): they prove a write of each class raises
+      # ReadOnlySqlTransaction while a read succeeds, that the guard verifies
+      # transaction_read_only is actually 'on' rather than reporting success
+      # while inert, that autocommit and transactional connections are both
+      # covered, and that the classifier treats an unknown host as production.
+      - name: production writes refused under pytest (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_prod_write_guard.py -q
+      # Anchor pre-flight unblock (2026-12-06). Both files had been red on
+      # main for over a week on STALE ASSERTIONS, and neither was named by
+      # any job -- so the deploy gate could not tell them from a real
+      # regression. x402: e9d5610 removed the `x402_rails_ready` key, so the
+      # old `is False` raised KeyError instead of checking a claim; the test
+      # now asserts the key stays ABSENT. agent_tier: 11c0269 rewrote the
+      # anonymous/human copy as prose carrying no number, so the numeric
+      # coherence check moved to the module default (where the anon rate now
+      # lives) and the prose tiers are pinned as prose. Registering them here
+      # is what stops this recurring.
+      - name: agent-tier rate-limit coherence and x402 catalog parity (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_agent_tier_rate_limit.py tests/test_x402_catalog_parity.py -q
+
+      # Anchor gate 5 allowance (2026-12-06, Charlie ruling "option A"). The
+      # nightly signer writes signed_registry_snapshots/<date>.json INTO the
+      # working tree, so the tree is dirty by design every night and a plain
+      # clean-tree gate needed a carve-out PR before every ceremony. The
+      # allowance now lives in the gate -- but it is exactly one shape, and
+      # these tests pin the edges so it cannot widen: a MODIFIED tracked
+      # snapshot (post-signing tampering) stays red, as do a non-.json file,
+      # a nested path, a lookalike sibling dir, and git's collapsed `?? dir/`
+      # form (which is why the gate must run with --untracked-files=all).
+      - name: anchor gate 5 allows only untracked registry snapshots (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_anchor_preflight_tree_gate.py -q
