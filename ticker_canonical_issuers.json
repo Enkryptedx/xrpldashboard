@@ -39,7 +39,7 @@
     "canonical_issuers": [],
     "citation": "https://xrpldashboard.com/methodology \u2014 meme-name policy: XRPL DOGE tokens reuse the Dogecoin name; there is no cross-chain canonical Dogecoin issuer on XRPL (Dogecoin is a native L1). Absence from canonical_issuers is intentional per this policy.",
     "meme_name": true,
-    "meme_name_note": "2026-09-12 (Charlie ruling): collision rule narrowed to identity-bearing assets only (stablecoins, wrapped/bridged majors, brand/exchange names). Memecoin name reuse is expected practice on XRPL and deceives no one about backing. Meme-name matches get category=memecoin and no warning; kept internally as meme-name-reuse curator-queue tag.",
+    "meme_name_note": "2026-09-12 (the curator ruling): collision rule narrowed to identity-bearing assets only (stablecoins, wrapped/bridged majors, brand/exchange names). Memecoin name reuse is expected practice on XRPL and deceives no one about backing. Meme-name matches get category=memecoin and no warning; kept internally as meme-name-reuse curator-queue tag.",
     "note": "meme name \u2014 XRPL DOGE tokens reuse the name, not a backing claim"
   },
   "ETH": {
@@ -120,7 +120,7 @@
       "rGm7WCVp9gb4jZHWTEtGUr4dd74z2XuWhE"
     ],
     "citation": "https://www.circle.com/multi-chain-usdc/xrpl",
-    "citation_note": "Circle's own multichain USDC page lists this XRPL mainnet address for native USDC (fetched 2026-09-12). Prior canonical_issuers=[] treated the empty list as positive knowledge and rendered 'not Circle USDC' on the real Circle issuer 2026-09-06 to 2026-09-12. Added tonight per Charlie's ruling.",
+    "citation_note": "Circle's own multichain USDC page lists this XRPL mainnet address for native USDC (fetched 2026-09-12). Prior canonical_issuers=[] treated the empty list as positive knowledge and rendered 'not Circle USDC' on the real Circle issuer 2026-09-06 to 2026-09-12. Added tonight per the curator's ruling.",
     "issuer_name": "Circle",
     "note": "not Circle USDC"
   },
@@ -161,7 +161,7 @@
     "citation": "https://xrpldashboard.com/methodology \u2014 umbrella row explaining the category; not a specific ticker.",
     "midas_xrpl": {
       "category": "wrapped_bridge",
-      "citation": "curator-verified 2026-09-08 (Charlie ruling). Existing token_category_history entries for this issuer at wrapped_bridge tier since 2026-09-06 seed cover 8 of these tickers (SOIL, USDC.axl, USDf, WBTC, WETH, mBTC, mTBILL, mXRP); SOL + SHX added by this bridges section to keep the collision-check code aligned with the curator seed.",
+      "citation": "curator-verified 2026-09-08 (the curator ruling). Existing token_category_history entries for this issuer at wrapped_bridge tier since 2026-09-06 seed cover 8 of these tickers (SOIL, USDC.axl, USDf, WBTC, WETH, mBTC, mTBILL, mXRP); SOL + SHX added by this bridges section to keep the collision-check code aligned with the curator seed.",
       "issuers": [
         "rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw"
       ],
@@ -204,7 +204,7 @@
     "citation": "https://xrpldashboard.com/methodology \u2014 umbrella row explaining the category; not a specific ticker.",
     "gatehub": {
       "category": "stablecoin_gateway",
-      "citation": "GateHub's own published XRPL address page at https://gatehub.net/legal/xrpl-addresses (accessed 2026-09-11 by Charlie via screenshot). 16 hot + 16 cold wallets across 17 currencies; USD and EUR share the same hot/cold pair (rhotcWYdfn6qxhVMbPKGDF3XCKqwXar5J4 + rhub8VRN55s94qWKDv6jmDy1pUykJzF3wq). Tier stays self-described per Charlie's ruling \u2014 the canonical whitelist stops the collision flag but does NOT promote these to verified. Two-way toml proof pending (domain_two_way_proof='unchecked' at add-time). Retires the 2026-09-08 `_todo_gatehub` placeholder.",
+      "citation": "GateHub's own published XRPL address page at https://gatehub.net/legal/xrpl-addresses (accessed 2026-09-11 by the curator via screenshot). 16 hot + 16 cold wallets across 17 currencies; USD and EUR share the same hot/cold pair (rhotcWYdfn6qxhVMbPKGDF3XCKqwXar5J4 + rhub8VRN55s94qWKDv6jmDy1pUykJzF3wq). Tier stays self-described per the curator's ruling \u2014 the canonical whitelist stops the collision flag but does NOT promote these to verified. Two-way toml proof pending (domain_two_way_proof='unchecked' at add-time). Retires the 2026-09-08 `_todo_gatehub` placeholder.",
       "issuers": [
         "rhotcWYdfn6qxhVMbPKGDF3XCKqwXar5J4",
         "rhub8VRN55s94qWKDv6jmDy1pUykJzF3wq",
@@ -264,7 +264,7 @@
     },
     "ripplefox": {
       "category": "stablecoin_gateway",
-      "citation": "AccountRoot Domain field = 'ripplefox.com' (issuer_facts snapshot 2026-09-06); site content at https://ripplefox.com/ self-describes as an XRPL and Stellar gateway operating since 2014 (\"\u59cb\u4e8e2014\u5e74\"). Long-standing Chinese-language gateway (well-known 'RippleFox anchor'). No canonical /.well-known/xrp-ledger.toml at this domain \u2014 TOML absent, but on-chain Domain match + 11-year historical operation + real gateway site are sufficient evidence to lift the ticker_collision flag from XLM/ETH matches (which would otherwise render as 'issuer not on our verified list'). Two-way toml proof cannot be attempted (404 at /.well-known/); walker will not elevate to `verified`. Verdict per Charlie's 2026-09-12 audit: legitimate custodial/bridged issuer, neutral tier.",
+      "citation": "AccountRoot Domain field = 'ripplefox.com' (issuer_facts snapshot 2026-09-06); site content at https://ripplefox.com/ self-describes as an XRPL and Stellar gateway operating since 2014 (\"\u59cb\u4e8e2014\u5e74\"). Long-standing Chinese-language gateway (well-known 'RippleFox anchor'). No canonical /.well-known/xrp-ledger.toml at this domain \u2014 TOML absent, but on-chain Domain match + 11-year historical operation + real gateway site are sufficient evidence to lift the ticker_collision flag from XLM/ETH matches (which would otherwise render as 'issuer not on our verified list'). Two-way toml proof cannot be attempted (404 at /.well-known/); walker will not elevate to `verified`. Verdict per the curator's 2026-09-12 audit: legitimate custodial/bridged issuer, neutral tier.",
       "issuers": [
         "rKiCet8SdvWxPXnAgYarFUXMh1zCPz432Y"
       ],
