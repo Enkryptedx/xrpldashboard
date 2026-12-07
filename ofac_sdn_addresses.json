@@ -353,7 +353,7 @@
       "sdn_uid": "57107"
     },
     "0x4f47bc496083c727c5fbe3ce9cdf2b0f6496270c": {
-      "chain": "ETH",
+      "chain": "BSC",
       "entity_name": "Hyon Sop SIM",
       "programs": [
         "NPWMD"
@@ -738,7 +738,7 @@
       "sdn_uid": "43377"
     },
     "0x983a81ca6FB1e441266D2FbcB7D8E530AC2E05A2": {
-      "chain": "ETH",
+      "chain": "USDC",
       "entity_name": "VALERIAN LABS, INC.",
       "programs": [
         "ILLICIT-DRUGS-EO14059"
@@ -1027,7 +1027,7 @@
       "sdn_uid": "24003"
     },
     "0xd882cfc20f52f2599d84b8e8d58c7fb62cfe344b": {
-      "chain": "ETC",
+      "chain": "ETH",
       "entity_name": "Dmitrii KARASAVIDI",
       "programs": [
         "CYBER2"
@@ -9925,7 +9925,7 @@
     }
   },
   "count": 1065,
-  "fetched_at_utc": "2026-12-06 21:07 UTC",
-  "publication_date": "2026-12-02",
+  "fetched_at_utc": "2026-12-07 21:07 UTC",
+  "publication_date": "2026-12-07",
   "source_url": "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.XML"
 }
