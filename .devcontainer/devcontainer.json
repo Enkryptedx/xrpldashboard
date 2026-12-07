@@ -1,0 +1,11 @@
+{
+  "name": "xrpldashboard",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": {
+    "ghcr.io/devcontainers/features/anaconda:1": {
+      "version": "latest"
+    }
+  },
+  "postCreateCommand": "pip install -r requirements.txt -c constraints.txt",
+  "forwardPorts": [5001]
+}
