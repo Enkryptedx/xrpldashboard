@@ -2146,3 +2146,18 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_token_volume_trading_filter.py -q
+
+      # Production write guard (2026-12-05, Charlie). Under pytest, a
+      # connection to a PRODUCTION database is forced read-only at the
+      # connection layer. Auditing test files does not work: on 2026-12-05 a
+      # bare `pytest -q` wrote 79 production rows, so the guard sits where
+      # every write must pass. These 21 tests are hermetic (no DB, no
+      # network): they prove a write of each class raises
+      # ReadOnlySqlTransaction while a read succeeds, that the guard verifies
+      # transaction_read_only is actually 'on' rather than reporting success
+      # while inert, that autocommit and transactional connections are both
+      # covered, and that the classifier treats an unknown host as production.
+      - name: production writes refused under pytest (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_prod_write_guard.py -q
