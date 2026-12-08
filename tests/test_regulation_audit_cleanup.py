@@ -153,6 +153,12 @@ def test_cbdc_bullet_states_the_bill_restricts_rather_than_ignores():
     assert "and it does not ban one.</strong> Those are separate bills." not in body, (
         "the superseded CBDC bullet is back"
     )
+    # Charlie's review of PR #264: the bullet ends at the plain statement; the
+    # self-referential tail about what the page used to say was cut.
+    assert "restricts a CBDC rather than creating one." in body
+    assert "it is not a separate bill, as this page previously said" not in body, (
+        "the self-referential CBDC tail is back"
+    )
 
 
 def test_house_only_section3_items_are_not_presented_as_current():
@@ -168,6 +174,10 @@ def test_house_only_section3_items_are_not_presented_as_current():
     assert "customer assets are treated in an insolvency" in body
     # portfolio margining is live (8 occurrences) and stays.
     assert "portfolio margining" in body
+    # Charlie's review of PR #264: the explanatory "Two items this page
+    # previously listed here..." paragraph was cut. The page states what the
+    # bill says; it does not narrate its own edit history.
+    assert "Two items this page previously listed here" not in body
 
 
 def test_section3_promotes_ancillary_assets_and_cites_network_token():
@@ -181,6 +191,46 @@ def test_short_title_distinguishes_house_and_reported_text():
     body = _rendered_text(TEMPLATE)
     assert "The Senate-reported text short-titles it simply the" in body
     assert 'data-claim-id="short-title-reported-text"' in body
+
+
+def test_house_committee_reporting_is_cited_to_billstatus():
+    """Charlie's review of PR #264 item 3: confirm from BILLSTATUS or cut.
+
+    Confirmed -- BILLSTATUS carries two 2025-06-23 actions, 'Reported
+    (Amended) by the Committee on Financial Services. H. Rept. 119-168,
+    Part II.' and the same for the Committee on Agriculture, Part I. So the
+    sentence stays WITH a citation rather than being softened away.
+    """
+    body = _rendered_text(TEMPLATE)
+    assert "H. Rept. 119-168" in body
+    assert 'data-claim-id="house-committees-reported-2025-06-23"' in body
+    m = re.search(
+        r'data-claim-id="house-committees-reported-2025-06-23"[^>]*?'
+        r'data-primary-source="([^"]*)"', body, re.DOTALL) or re.search(
+        r'data-primary-source="([^"]*)"[^>]*?'
+        r'data-claim-id="house-committees-reported-2025-06-23"', body, re.DOTALL)
+    assert m and "BILLSTATUS" in m.group(1), (
+        "the committee-reporting claim must cite BILLSTATUS, which is what "
+        "was actually checked"
+    )
+    # The old uncited phrasing must not survive.
+    assert "It was reported out of the House by the Financial Services" not in body
+
+
+def test_ancillary_assets_name_their_overseeing_agency():
+    """Charlie's review of PR #264 item 4.
+
+    LIVE text: section 102 inserts a new section 4B into the Securities Act
+    of 1933, inside a title called 'Responsible Securities Innovation', and
+    the bill provides that except where expressly provided otherwise "the
+    term `Commission' means the Securities and Exchange Commission". So
+    ancillary assets are SEC-side, and the page must say so.
+    """
+    body = _rendered_text(TEMPLATE)
+    assert 'data-claim-id="ancillary-asset-sec-oversight"' in body
+    assert "Ancillary assets sit on the SEC side" in body
+    assert "Securities Act of 1933" in body
+    assert "means the Securities and Exchange Commission" in body
 
 
 def test_senate_amendment_submitted_action_is_listed():

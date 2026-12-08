@@ -42,8 +42,14 @@ TEMPLATE = os.path.join(REPO, "templates", "regulation.html")
 #   brca-section-604                 — §5b BRCA is section 604
 #   cftc-retail-protection-2026-12-08— new CFTC proposed rule
 # News count is unchanged: no news citation was added or removed.
-EXPECTED_TOTAL = 26
-EXPECTED_PRIMARY = 20
+#
+# Then +2 more on Charlie's review of PR #264, both cited rather than cut:
+#   house-committees-reported-2025-06-23 — §1, confirmed from BILLSTATUS
+#                                          (H. Rept. 119-168, Parts I and II)
+#   ancillary-asset-sec-oversight        — §3, which agency oversees ancillary
+#                                          assets per the reported text (SEC)
+EXPECTED_TOTAL = 28
+EXPECTED_PRIMARY = 22
 EXPECTED_NEWS = 6
 VALID_KINDS = ("primary", "news")
 

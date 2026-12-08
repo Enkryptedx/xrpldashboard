@@ -679,8 +679,8 @@ REGULATION_CORRECTIONS = [
     {
         "date": "2026-12-08",
         "text": (
-            "Re-audited every factual statement against the Senate-reported "
-            "bill text (BILLS-119hr3633rs). Four corrections: the bill "
+            "Re-audited the page against the Senate-reported bill text "
+            "(BILLS-119hr3633rs). Four corrections: the bill "
             "restricts central bank digital currency rather than leaving it "
             "to separate bills; the SEC's 270-day rulemaking deadline for "
             "blockchains that fail to mature and the provisional-registration "
