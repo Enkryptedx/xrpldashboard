@@ -364,13 +364,16 @@ def _parse_regulation_claims() -> list[dict]:
     return out
 
 
-def _parse_regulation_rows() -> list[tuple[str, str, str]]:
-    """Back-compat shape for the 2-row sampler: (date_str, url, text)."""
-    return [
-        (c["date"] or c["claim_id"], c["url"], c["text"])
-        for c in _parse_regulation_claims()
-        if c["kind"] != "__invalid__"
-    ]
+def _parse_regulation_rows() -> list[dict]:
+    """Claims for the 2-row sampler, marker included.
+
+    2026-12-08 regression fix: this used to return (date, url, text) and the
+    sampler called _check_regulation_source(url) with no marker. When that
+    checker became content-matching it fails closed on a missing marker, so
+    every sampled row FAILed and the walker paged. The sampler must pass the
+    claim's marker through exactly as the sweep does.
+    """
+    return [c for c in _parse_regulation_claims() if c["kind"] != "__invalid__"]
 
 
 def _norm(text: str) -> str:
@@ -476,25 +479,37 @@ def _sample_regulation_lines(conn, run_id: str, results: list) -> None:
             conn.commit()
         results.append(("regulation_lines", "SKIP", "no rows parsed"))
         return
-    picks = random.sample(rows, min(2, len(rows)))
+    # Only claims carrying a data-expect marker can be content-checked. The
+    # 6 news rows have none by design (paywalled/JS sources that would fail a
+    # content match every run), so sampling them would fail closed and page.
+    # Narrowed deliberately on 2026-12-08 after the checker became
+    # content-matching; the sweep remains the thing that certifies sources.
+    checkable = [r for r in rows if r.get("expect")]
+    if not checkable:
+        results.append(("regulation_lines", "SKIP", "no claims carry a marker"))
+        return
+    picks = random.sample(checkable, min(2, len(checkable)))
     pass_ct = fail_ct = 0
     with conn.cursor() as cur:
-        for date_str, url, row_text in picks:
+        for c in picks:
+            date_str, url, row_text = (c["date"] or c["claim_id"]), c["url"], c["text"]
             t0 = time.time()
             claim_text = f"regulation.html {date_str}: {row_text[:340]}"
-            verdict, detail = _check_regulation_source(url)
+            verdict, detail = _check_regulation_source(
+                url, expect=c.get("expect"), claim_id=c["claim_id"],
+                expect_absent=c.get("expect_absent"))
             if verdict == "PASS":
                 pass_ct += 1
             else:
                 fail_ct += 1
             _record(cur, run_id, "regulation_lines",
-                    f"regulation.html/{date_str}",
+                    c["claim_id"],
                     claim_text, url, verdict, detail,
                     int((time.time() - t0) * 1000))
         conn.commit()
     rollup = "PASS" if fail_ct == 0 and pass_ct > 0 else "FAIL" if fail_ct else "SKIP"
     results.append(("regulation_lines", rollup,
-                    f"pass={pass_ct} fail={fail_ct} sampled_from={len(rows)}"))
+                    f"pass={pass_ct} fail={fail_ct} sampled_from={len(checkable)}_checkable_of_{len(rows)}"))
 
 
 # ─── Kind 4: RWA figure with NAV citation (1 sample) — REAL verify ──
