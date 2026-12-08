@@ -359,6 +359,7 @@ def _parse_regulation_claims() -> list[dict]:
             continue
         out.append({"claim_id": cid, "kind": kind, "url": url,
                     "element": element, "expect": attr(blob, "data-expect"),
+                    "expect_absent": attr(blob, "data-expect-absent"),
                     "date": date_m.group(1) if date_m else None, "text": text})
     return out
 
@@ -386,7 +387,8 @@ def _norm(text: str) -> str:
 
 
 def _check_regulation_source(url: str, expect: str | None = None,
-                             claim_id: str | None = None) -> tuple[str, str]:
+                             claim_id: str | None = None,
+                             expect_absent: str | None = None) -> tuple[str, str]:
     """Fetch the source and require that it still CONTAINS the claim's marker.
 
     Charlie ruling 2026-12-08. Until now this only asserted HTTP 200 -- it read
@@ -425,11 +427,42 @@ def _check_regulation_source(url: str, expect: str | None = None,
         return ("FAIL", f"{tag} HTTP {status}, Content-Type={ctype}")
     if not expect:
         return ("FAIL", f"{tag} no data-expect marker on the claim")
-    text = _norm(body.decode("utf-8", "replace"))
-    if _norm(expect).strip() in text:
-        return ("PASS", f"{tag} HTTP 200, {len(body)}B, marker matched")
-    return ("FAIL", f"{tag} HTTP 200, {len(body)}B, MARKER ABSENT "
-                    f"(source reachable but the fact was not found)")
+    return _verdict_for_body(body.decode("utf-8", "replace"), expect,
+                             expect_absent, tag, len(body))
+
+
+def _verdict_for_body(raw_body: str, expect: str | None,
+                      expect_absent: str | None, tag: str,
+                      nbytes: int | None = None) -> tuple[str, str]:
+    """Pure matcher: decide PASS/FAIL from a body. No network, so both arms
+    are testable from fixtures.
+
+    Order matters. The ANCHOR is checked first: for a negative claim, absence
+    of a forbidden phrase is only evidence if we actually read the whole text.
+    A truncated or error body would show the phrase absent too, which is why
+    a missing anchor can never yield PASS.
+    """
+    size = f"{nbytes}B" if nbytes is not None else f"{len(raw_body)}ch"
+    text = _norm(raw_body)
+    if not expect:
+        return ("FAIL", f"{tag} no data-expect marker on the claim")
+    if _norm(expect).strip() not in text:
+        return ("FAIL", f"{tag} HTTP 200, {size}, ANCHOR ABSENT "
+                        f"(expected text not found; for a negative claim the "
+                        f"body may also be incomplete, so absence cannot be "
+                        f"trusted)")
+    if expect_absent:
+        low = text.lower()
+        hits = [p.strip() for p in expect_absent.split("|")
+                if p.strip() and _norm(p).strip().lower() in low]
+        if hits:
+            return ("FAIL", f"{tag} HTTP 200, {size}, anchor matched but "
+                            f"FORBIDDEN PHRASE PRESENT: {hits!r} "
+                            f"(the negative claim is no longer true)")
+        n = len([p for p in expect_absent.split("|") if p.strip()])
+        return ("PASS", f"{tag} HTTP 200, {size}, anchor matched and "
+                        f"{n} forbidden phrase(s) absent")
+    return ("PASS", f"{tag} HTTP 200, {size}, marker matched")
 
 
 def _sample_regulation_lines(conn, run_id: str, results: list) -> None:
@@ -687,7 +720,8 @@ def _sweep_regulation_sources(conn, run_id: str, results: list) -> None:
         for c in primary:
             t0 = time.time()
             verdict, detail = _check_regulation_source(
-                c["url"], expect=c.get("expect"), claim_id=c["claim_id"])
+                c["url"], expect=c.get("expect"), claim_id=c["claim_id"],
+                expect_absent=c.get("expect_absent"))
             if verdict == "PASS":
                 passed += 1
             else:

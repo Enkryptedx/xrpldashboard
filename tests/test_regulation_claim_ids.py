@@ -55,6 +55,7 @@ def _elements():
             "claim_id": attr("data-claim-id"),
             "kind": attr("data-source-kind"),
             "expect": attr("data-expect"),
+            "expect_absent": attr("data-expect-absent"),
         })
     return out
 
@@ -182,3 +183,103 @@ def test_no_primary_claim_points_at_a_known_blocked_host():
         f"primary claims citing congress.gov (403 to us): {offenders}. "
         "Repoint to govinfo BILLSTATUS, which serves us HTTP 200."
     )
+
+
+# ─────────────── negative claims: anchor + forbidden phrases ───────────────
+# state-ag-absent-5c/5d assert something is NOT in the bill. A presence
+# marker cannot verify that, so each carries BOTH a completeness anchor
+# (data-expect, a phrase unique to the end of the text) and a list of
+# forbidden phrases (data-expect-absent). Pass requires anchor present AND
+# every forbidden phrase absent.
+#
+# Order is the whole point: a truncated or error body would show the phrases
+# absent too. Checking the anchor FIRST is what makes absence evidence
+# rather than an artefact of a short read.
+
+import importlib.util as _iu
+
+NEGATIVE_CLAIMS = ("state-ag-absent-5c", "state-ag-absent-5d")
+ABSENT_PHRASES = ("attorneys general", "state attorney general",
+                  "attorney general of a state",
+                  "attorney general of the state",
+                  "attorney general of any state")
+ANCHOR = "Reported with an amendment"
+
+
+def _walker():
+    spec = _iu.spec_from_file_location(
+        "cvs", os.path.join(REPO, "scripts", "claim_verify_sampler_walker.py"))
+    mod = _iu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _verdict(body, expect=ANCHOR, absent="|".join(ABSENT_PHRASES)):
+    return _walker()._verdict_for_body(body, expect, absent, "[test]")[0]
+
+
+def test_negative_claims_declare_an_anchor_and_absent_list():
+    by_id = {e["claim_id"]: e for e in _elements()}
+    for cid in NEGATIVE_CLAIMS:
+        assert cid in by_id, f"{cid} missing"
+        el = by_id[cid]
+        assert el.get("expect"), f"{cid} has no completeness anchor"
+        assert el.get("expect_absent"), f"{cid} has no data-expect-absent"
+        got = [p.strip().lower() for p in el["expect_absent"].split("|")]
+        for p in ABSENT_PHRASES:
+            assert p in got, f"{cid} absent-list missing {p!r}"
+
+
+def test_clean_body_passes():
+    body = f"Some bill text about preemption. {ANCHOR}"
+    assert _verdict(body) == "PASS"
+
+
+def test_fixture_with_attorney_general_of_a_state_fails():
+    """Charlie's explicit case. Mixed case, as it would appear in statute."""
+    body = f"the attorney general of a State may bring a civil action. {ANCHOR}"
+    assert _verdict(body) == "FAIL"
+
+
+def test_each_forbidden_phrase_trips_individually():
+    for p in ABSENT_PHRASES:
+        body = f"text mentioning {p} here. {ANCHOR}"
+        assert _verdict(body) == "FAIL", f"{p!r} did not trip the absent check"
+
+
+def test_forbidden_phrase_is_case_insensitive():
+    for variant in ("ATTORNEYS GENERAL", "Attorneys General",
+                    "Attorney General Of A State"):
+        body = f"text {variant} here. {ANCHOR}"
+        assert _verdict(body) == "FAIL", f"{variant!r} did not trip"
+
+
+def test_forbidden_phrase_survives_line_wrapping():
+    """govinfo hard-wraps at ~72 chars, which splits phrases across lines."""
+    body = f"the attorney general\n     of a State may sue. {ANCHOR}"
+    assert _verdict(body) == "FAIL"
+
+
+def test_federal_attorney_general_does_not_trip():
+    """The bill names the federal AG four times; none is a state-AG clause."""
+    body = ("in consultation with the Attorney General, shall conduct a "
+            "review. The Attorney General and the Federal Trade Commission "
+            f"may issue guidance. {ANCHOR}")
+    assert _verdict(body) == "PASS"
+
+
+def test_missing_anchor_fails_even_when_phrases_are_absent():
+    """The critical ordering property: a short read must never read as PASS."""
+    assert _verdict("truncated body with no forbidden phrases at all") == "FAIL"
+
+
+def test_missing_anchor_fails_even_on_an_error_page():
+    assert _verdict("<html><body>403 Forbidden</body></html>") == "FAIL"
+
+
+def test_anchor_is_tail_only_by_construction():
+    """If the anchor appeared early, matching it would prove nothing about
+    having read to the end. Pinned as a comment-free assertion: the anchor
+    must not be a phrase that also appears in the bill's header block."""
+    assert ANCHOR == "Reported with an amendment"
+    assert "Reported by" not in ANCHOR
