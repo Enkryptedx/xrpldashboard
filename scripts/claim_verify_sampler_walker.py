@@ -314,64 +314,122 @@ def _sample_verified_rows(conn, run_id: str, results: list) -> None:
 _TR_PRIMARY_RE = None
 
 
-def _parse_regulation_rows() -> list[tuple[str, str, str]]:
-    """Return list of (date_str, primary_source_url, row_text_snippet)
-    tuples from templates/regulation.html's timeline. Only rows with a
-    `data-primary-source` attribute are returned — rows whose "Where to
-    verify" cell is a bare text pointer (no anchor) are skipped by
-    design."""
-    global _TR_PRIMARY_RE
-    import re
-    if _TR_PRIMARY_RE is None:
-        _TR_PRIMARY_RE = re.compile(
-            r'<tr\s+data-primary-source="([^"]+)"\s*>(.*?)</tr>',
-            re.DOTALL,
-        )
+def _parse_regulation_claims() -> list[dict]:
+    """Return every claim on regulation.html carrying a data-primary-source.
+
+    Matches ANY element, not just <tr>. Until 2026-12-08 this parsed
+    `<tr data-primary-source=...>` only, so the 7 claims that live on <p> and
+    <li> were invisible to it -- a "sources checked" stamp built on that would
+    have certified 13 rows while silently ignoring half the page's citations.
+
+    Identity comes from an explicit `data-claim-id`, NOT from the element plus
+    a slug of the URL: three separate claims cite Senate roll call 234 and two
+    cite the same govinfo bill text, so a URL-derived id collides. Scope comes
+    from an explicit `data-source-kind` ("primary" or "news"), NOT from
+    guessing at the hostname.
+
+    Both attributes are REQUIRED. A claim missing either is returned with
+    kind="__invalid__" so the caller fails loudly rather than skipping it --
+    an untagged claim must never quietly drop out of the denominator.
+    """
+    import re as _re
     reg_html = Path(REPO_ROOT) / "templates" / "regulation.html"
     if not reg_html.is_file():
         return []
     body = reg_html.read_text(encoding="utf-8", errors="replace")
+    el_re = _re.compile(r"<(\w+)\s+([^>]*?data-primary-source=[^>]*?)>", _re.DOTALL)
+    attr = lambda blob, name: (
+        m.group(1) if (m := _re.search(name + r'="([^"]*)"', blob)) else None
+    )
     out = []
-    for m in _TR_PRIMARY_RE.finditer(body):
-        url = m.group(1)
-        row_html = m.group(2)
-        date_m = re.search(r'class="date">(\d{4}-\d{2}-\d{2})<', row_html)
-        date_str = date_m.group(1) if date_m else "unknown-date"
-        # Strip tags for the claim_text snippet
-        row_text = re.sub(r"<[^>]+>", " ", row_html)
-        row_text = re.sub(r"\s+", " ", row_text).strip()[:400]
-        out.append((date_str, url, row_text))
+    for m in el_re.finditer(body):
+        element, blob = m.group(1), m.group(2)
+        url = attr(blob, "data-primary-source")
+        if not url:
+            continue
+        cid = attr(blob, "data-claim-id")
+        kind = attr(blob, "data-source-kind")
+        tail = body[m.end():m.end() + 600]
+        date_m = _re.search(r'class="date">(\d{4}-\d{2}-\d{2})<', tail)
+        text = _re.sub(r"\s+", " ", _re.sub(r"<[^>]+>", " ", tail)).strip()[:400]
+        if not cid or kind not in ("primary", "news"):
+            out.append({"claim_id": cid or f"UNTAGGED:{element}:{url[:60]}",
+                        "kind": "__invalid__", "url": url, "element": element,
+                        "date": date_m.group(1) if date_m else None, "text": text})
+            continue
+        out.append({"claim_id": cid, "kind": kind, "url": url,
+                    "element": element, "expect": attr(blob, "data-expect"),
+                    "date": date_m.group(1) if date_m else None, "text": text})
     return out
 
 
-def _check_regulation_source(url: str) -> tuple[str, str]:
-    """Fetch the primary source URL, return (verdict, detail)."""
+def _parse_regulation_rows() -> list[tuple[str, str, str]]:
+    """Back-compat shape for the 2-row sampler: (date_str, url, text)."""
+    return [
+        (c["date"] or c["claim_id"], c["url"], c["text"])
+        for c in _parse_regulation_claims()
+        if c["kind"] != "__invalid__"
+    ]
+
+
+def _norm(text: str) -> str:
+    """Flatten whitespace so a marker survives the source's line wrapping.
+
+    Mandatory, not cosmetic: govinfo bill text is hard-wrapped at ~72 chars,
+    which splits multi-word phrases across newlines. A raw substring test
+    returns a FALSE NEGATIVE on text that is plainly present -- that is how
+    "Exempting digital commodities from State securities laws" read as absent
+    during this work while being visible in the fetched page.
+    """
+    import re as _re
+    return _re.sub(r"\s+", " ", _re.sub(r"<[^>]+>", " ", text))
+
+
+def _check_regulation_source(url: str, expect: str | None = None,
+                             claim_id: str | None = None) -> tuple[str, str]:
+    """Fetch the source and require that it still CONTAINS the claim's marker.
+
+    Charlie ruling 2026-12-08. Until now this only asserted HTTP 200 -- it read
+    500 KB and discarded it, so a 200 response with the fact deleted still
+    PASSed. A date built on that would certify reachability, not accuracy.
+
+    Reads the WHOLE body: the Senate-reported bill text is ~890 KB, so the old
+    500 KB cap would truncate it and fail a marker that appears late.
+
+    Fail-closed: non-200, unreachable, JS-only shells and a missing marker all
+    return FAIL. verdict_detail always carries the claim id and the marker so a
+    rotted marker is diagnosable in one query.
+    """
     import ssl as _ssl
     import certifi as _certifi
     from urllib.request import Request as _Req, urlopen as _open
     from urllib.error import HTTPError as _HE, URLError as _UE
+    tag = f"[{claim_id or '?'}] expect={expect!r}"
     ctx = _ssl.create_default_context(cafile=_certifi.where())
     try:
         req = _Req(url, headers={
             "User-Agent": "xrpldashboard-claim-verify/1.0 (+https://xrpldashboard.com)",
-            "Accept": "text/html,application/pdf,*/*",
+            "Accept": "text/html,application/xml,application/json,application/pdf,*/*",
         })
-        with _open(req, timeout=15, context=ctx) as r:
+        with _open(req, timeout=30, context=ctx) as r:
             status = r.status
             ctype = r.headers.get("Content-Type", "").split(";")[0].strip().lower()
-            # Read up to 500 KB for a small keyword check
-            body = r.read(500 * 1024)
-        if status == 200:
-            return ("PASS",
-                    f"HTTP 200, Content-Type={ctype}, {len(body)}B "
-                    f"— primary source resolves")
-        return ("FAIL", f"HTTP {status}, Content-Type={ctype}")
+            body = r.read()                      # no truncation
     except _HE as e:
-        return ("FAIL", f"HTTP {e.code}: {str(e.reason)[:120]}")
+        return ("FAIL", f"{tag} HTTP {e.code}: {str(e.reason)[:90]}")
     except _UE as e:
-        return ("FAIL", f"url_error: {type(e.reason).__name__}: {str(e.reason)[:120]}")
+        return ("FAIL", f"{tag} url_error: {type(e.reason).__name__}")
     except Exception as e:
-        return ("FAIL", f"unhandled_{type(e).__name__}: {str(e)[:120]}")
+        return ("FAIL", f"{tag} unhandled_{type(e).__name__}: {str(e)[:90]}")
+    if status != 200:
+        return ("FAIL", f"{tag} HTTP {status}, Content-Type={ctype}")
+    if not expect:
+        return ("FAIL", f"{tag} no data-expect marker on the claim")
+    text = _norm(body.decode("utf-8", "replace"))
+    if _norm(expect).strip() in text:
+        return ("PASS", f"{tag} HTTP 200, {len(body)}B, marker matched")
+    return ("FAIL", f"{tag} HTTP 200, {len(body)}B, MARKER ABSENT "
+                    f"(source reachable but the fact was not found)")
 
 
 def _sample_regulation_lines(conn, run_id: str, results: list) -> None:
@@ -563,9 +621,90 @@ def run_walker() -> tuple[str, list]:
         _sample_verified_rows(conn, run_id, results)
         _sample_regulation_lines(conn, run_id, results)
         _sample_rwa_figure(conn, run_id, results)
+        _sweep_regulation_sources(conn, run_id, results)
         _sample_as_of_freshness(conn, run_id, results)
     _write_triage_log(run_id, results)
     return run_id, results
+
+
+# ─── Daily full sweep of every primary source (separate from sampling) ───
+# Charlie ruling 2026-12-08. The 2-row sampling above stays exactly as it is.
+# This is a DIFFERENT job: it checks EVERY data-source-kind="primary" claim in
+# one run, so a date can be written that means "all of them were read", which
+# sampling 2 of 14 can never support.
+#
+# Fail-closed, strictly: blocked (403), unreachable, or JS-only all count as
+# FAIL, never as PASS. The rollup row is written PASS only when every primary
+# claim was actually read and matched, so the published date can only move on
+# a complete sweep.
+SWEEP_KIND = "regulation_sweep"
+SWEEP_ROLLUP_ID = "__sweep__"
+
+
+def _sweep_already_ran_today(conn) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT 1 FROM claim_verify_samples "
+            "WHERE claim_kind = %s AND claim_id = %s "
+            "AND sample_at::date = CURRENT_DATE LIMIT 1",
+            (SWEEP_KIND, SWEEP_ROLLUP_ID),
+        )
+        return cur.fetchone() is not None
+
+
+def _sweep_regulation_sources(conn, run_id: str, results: list) -> None:
+    """Check every primary-kind claim once per day. All-or-nothing rollup."""
+    claims = _parse_regulation_claims()
+    invalid = [c for c in claims if c["kind"] == "__invalid__"]
+    primary = [c for c in claims if c["kind"] == "primary"]
+
+    # An untagged claim is a hard failure: it means the denominator is unknown,
+    # so no date may be written from this run.
+    if invalid:
+        with conn.cursor() as cur:
+            for c in invalid:
+                _record(cur, run_id, SWEEP_KIND, c["claim_id"],
+                        f"untagged claim: {c['text'][:200]}", c["url"],
+                        "FAIL", "missing data-claim-id or data-source-kind", 0)
+            _record(cur, run_id, SWEEP_KIND, SWEEP_ROLLUP_ID,
+                    f"sweep aborted: {len(invalid)} untagged claim(s)",
+                    "templates/regulation.html", "FAIL",
+                    f"untagged={len(invalid)} primary={len(primary)}", 0)
+            conn.commit()
+        results.append((SWEEP_KIND, "FAIL", f"{len(invalid)} untagged claims"))
+        return
+
+    if not primary:
+        results.append((SWEEP_KIND, "SKIP", "no primary claims parsed"))
+        return
+
+    if _sweep_already_ran_today(conn):
+        results.append((SWEEP_KIND, "SKIP", "already swept today"))
+        return
+
+    passed = failed = 0
+    with conn.cursor() as cur:
+        for c in primary:
+            t0 = time.time()
+            verdict, detail = _check_regulation_source(
+                c["url"], expect=c.get("expect"), claim_id=c["claim_id"])
+            if verdict == "PASS":
+                passed += 1
+            else:
+                failed += 1          # fail-closed: anything not PASS is a FAIL
+            _record(cur, run_id, SWEEP_KIND, c["claim_id"],
+                    f"{c['claim_id']}: {c['text'][:300]}", c["url"],
+                    verdict, detail, int((time.time() - t0) * 1000))
+        complete = (failed == 0 and passed == len(primary))
+        _record(cur, run_id, SWEEP_KIND, SWEEP_ROLLUP_ID,
+                f"full primary-source sweep of regulation.html",
+                "templates/regulation.html",
+                "PASS" if complete else "FAIL",
+                f"passed={passed} total={len(primary)} failed={failed}", 0)
+        conn.commit()
+    results.append((SWEEP_KIND, "PASS" if complete else "FAIL",
+                    f"passed={passed}/{len(primary)}"))
+
 
 
 def main() -> int:

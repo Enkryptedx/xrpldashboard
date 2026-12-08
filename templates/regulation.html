@@ -111,14 +111,14 @@
 
   <h1>The CLARITY Act — where it stands, in plain English</h1>
 
-  {{ regulation_freshness(last_verified_iso, days_since, staleness_days=7) }}
+  {{ regulation_freshness(last_verified_iso, days_since, staleness_days=7, sweep=sweep) }}
 
   <div class="reg-status" role="note" aria-label="current CLARITY Act status">
     <div class="label">Status &mdash; as of 2026-12-07</div>
-    <p data-primary-source="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00234.htm"><strong>Result:</strong> Cloture on the motion to proceed to H.R. 3633 was <strong>rejected 49&ndash;50</strong>, with one senator not voting (Coons, D-DE), on Tuesday 2026-09-15 at 2:19 PM ET (18:19 UTC), per Senate Roll Call vote #234 (60 votes were required to invoke). Four Republicans voted against: Collins (R-ME), Hawley (R-MO), Moran (R-KS) and Tillis (R-NC). From the 49 votes recorded in favor, <strong>11 more</strong> would be needed to invoke cloture. See the 2026-09-15 timeline row below for the primary-source URL.</p>
+    <p data-primary-source="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00234.htm" data-claim-id="cloture-result-2026-09-15" data-source-kind="primary" data-expect="Cloture on the Motion to Proceed Rejected"><strong>Result:</strong> Cloture on the motion to proceed to H.R. 3633 was <strong>rejected 49&ndash;50</strong>, with one senator not voting (Coons, D-DE), on Tuesday 2026-09-15 at 2:19 PM ET (18:19 UTC), per Senate Roll Call vote #234 (60 votes were required to invoke). Four Republicans voted against: Collins (R-ME), Hawley (R-MO), Moran (R-KS) and Tillis (R-NC). From the 49 votes recorded in favor, <strong>11 more</strong> would be needed to invoke cloture. See the 2026-09-15 timeline row below for the primary-source URL.</p>
     <p><strong>Next Senate action:</strong> no revote is scheduled, but Sen. Tillis's motion to reconsider (made 2026-09-15 at 3:01 PM ET, ~42 minutes after the failed cloture) preserves the option to bring the cloture motion back to the floor without filing a new motion to proceed. The bill remains at the motion-to-proceed stage on the Senate Calendar under General Orders (Cal. No. 423). This page will update when the Senate schedules the reconsideration or takes further action.</p>
-    <p data-primary-source="https://www.archives.gov/founding-docs/amendments-11-27"><strong>Time pressure:</strong> H.R. 3633 dies unless both chambers pass the same text before the 119th Congress ends at <strong>noon ET on 2027-01-03</strong>. That hour is fixed by the 20th Amendment, section 1 &mdash; the terms of Senators and Representatives end &ldquo;at noon on the 3d day of January&rdquo;. A bill not passed by both chambers does not carry over to the next Congress.</p>
-    <p data-primary-source="https://www.federalregister.gov/documents/2026/10/13/2026-20888/regulation-crypto-asset-transactions-and-regulation-crypto-asset-markets"><strong>Related agency action:</strong> the CFTC&rsquo;s notice &ldquo;Regulation Crypto Asset Transactions and Regulation Crypto Asset Markets&rdquo; (Federal Register document 2026-20888, published 2026-10-13; docket CFTC-2026-2179-0001; RIN 3038-AF80) is open for public comment until <strong>2026-12-14</strong>. This is an agency rulemaking, separate from H.R. 3633.</p>
+    <p data-primary-source="https://www.archives.gov/founding-docs/amendments-11-27" data-claim-id="congress-expiry-2027-01-03" data-source-kind="primary" data-expect="at noon on the 3d day of January"><strong>Time pressure:</strong> H.R. 3633 dies unless both chambers pass the same text before the 119th Congress ends at <strong>noon ET on 2027-01-03</strong>. That hour is fixed by the 20th Amendment, section 1 &mdash; the terms of Senators and Representatives end &ldquo;at noon on the 3d day of January&rdquo;. A bill not passed by both chambers does not carry over to the next Congress.</p>
+    <p data-primary-source="https://www.federalregister.gov/api/v1/documents/2026-20888.json" data-claim-id="cftc-comment-close-2026-12-14" data-source-kind="primary" data-expect="2026-12-14"><strong>Related agency action:</strong> the CFTC&rsquo;s notice &ldquo;Regulation Crypto Asset Transactions and Regulation Crypto Asset Markets&rdquo; (Federal Register document 2026-20888, published 2026-10-13; docket CFTC-2026-2179-0001; RIN 3038-AF80) is open for public comment until <strong>2026-12-14</strong>. This is an agency rulemaking, separate from H.R. 3633.</p>
     <p><strong>What has NOT happened:</strong> A cloture vote on the motion to proceed was taken Tuesday, Sept 15 and rejected 49&ndash;50 (Roll Call #234); a motion to reconsider was made the same day at 3:01 PM ET and remains pending. No Senate floor vote on the bill itself has been held; the bill remains at the motion-to-proceed stage; no revote is scheduled. The House passed 294&ndash;134 on 2025-07-17 and Senate Banking reported it 15&ndash;9 on 2026-05-14; every step is verifiable from primary sources in the timeline below.</p>
     <p><strong>Pre-vote text (2026-09-13):</strong> Senate Republicans released a revised bill text with strengthened, White-House-backed ethics language addressing prior Democratic objections &mdash; see the 2026-09-13 timeline row below for citations. Not enacted; this was the draft that went to the Sept 15 cloture vote.</p>
   </div>
@@ -159,67 +159,67 @@
          whose "Where to verify" cell is a bare text pointer (no anchor)
          omit the attribute; the walker treats the row as "no machine-
          verifiable primary source" and does not fail on absence. #}
-      <tr data-primary-source="https://clerk.house.gov/Votes/2025199">
+      <tr data-primary-source="https://clerk.house.gov/Votes/2025199" data-claim-id="house-passage-2025-07-17" data-source-kind="primary" data-expect="Roll Call 199">
         <td class="date">2025-07-17</td>
         <td><strong>House passed 294–134</strong> (Roll Call #199)</td>
         <td><a href="https://clerk.house.gov/Votes/2025199" target="_blank" rel="noopener noreferrer">clerk.house.gov/Votes/2025199</a></td>
       </tr>
-      <tr data-primary-source="https://www.congress.gov/bill/119th-congress/house-bill/3633/all-actions">
+      <tr data-primary-source="https://www.govinfo.gov/bulkdata/BILLSTATUS/119/hr/BILLSTATUS-119hr3633.xml" data-claim-id="received-in-senate-2025-09-18" data-source-kind="primary" data-expect="Received in the Senate">
         <td class="date">2025-09-18</td>
         <td>Received in Senate; referred to the Committee on Banking, Housing, and Urban Affairs</td>
         <td>Congress.gov actions list</td>
       </tr>
-      <tr data-primary-source="https://www.banking.senate.gov/newsroom/majority/chairman-scott-senate-banking-committee-advance-clarity-act-in-historic-bipartisan-vote">
+      <tr data-primary-source="https://www.banking.senate.gov/newsroom/majority/chairman-scott-senate-banking-committee-advance-clarity-act-in-historic-bipartisan-vote" data-claim-id="banking-reported-2026-05-14" data-source-kind="primary" data-expect="Clarity Act">
         <td class="date">2026-05-14</td>
         <td><strong>Senate Banking Committee ordered reported</strong> with amendment in the nature of a substitute, favorable, <strong>15–9</strong></td>
         <td><a href="https://www.banking.senate.gov/newsroom/majority/chairman-scott-senate-banking-committee-advance-clarity-act-in-historic-bipartisan-vote" target="_blank" rel="noopener noreferrer">banking.senate.gov</a></td>
       </tr>
-      <tr data-primary-source="https://www.congress.gov/bill/119th-congress/house-bill/3633/all-actions">
+      <tr data-primary-source="https://www.govinfo.gov/bulkdata/BILLSTATUS/119/hr/BILLSTATUS-119hr3633.xml" data-claim-id="calendar-423-2026-06-01" data-source-kind="primary" data-expect="Calendar No. 423">
         <td class="date">2026-06-01</td>
         <td>Reported by Sen. Scott (R-SC); <strong>placed on Senate Legislative Calendar under General Orders, Calendar No. 423</strong></td>
         <td>Congress.gov actions list</td>
       </tr>
-      <tr data-primary-source="https://www.lummis.senate.gov/press-releases/lummis-releases-updated-clarity-act-text/">
+      <tr data-primary-source="https://www.lummis.senate.gov/press-releases/lummis-releases-updated-clarity-act-text/" data-claim-id="lummis-combined-draft-2026-07-22" data-source-kind="primary" data-expect="discussion draft">
         <td class="date">2026-07-22</td>
         <td><strong>New combined draft</strong> released by Sen. Cynthia Lummis (R-WY), merging Banking and Agriculture Committee work</td>
         <td><a href="https://www.lummis.senate.gov/press-releases/lummis-releases-updated-clarity-act-text/" target="_blank" rel="noopener noreferrer">lummis.senate.gov</a></td>
       </tr>
-      <tr data-primary-source="https://news.bgov.com/bloomberg-government-news/thune-says-crypto-bill-will-likely-get-initial-vote-pre-recess">
+      <tr data-primary-source="https://news.bgov.com/bloomberg-government-news/thune-says-crypto-bill-will-likely-get-initial-vote-pre-recess" data-claim-id="thune-prerecess-vote-2026-08-03" data-source-kind="news">
         <td class="date">2026-08-03</td>
         <td>Senate Majority Leader John Thune (R-SD) stated the Senate would hold an initial floor vote on H.R. 3633 <strong>before</strong> the August recess</td>
         <td><a href="https://news.bgov.com/bloomberg-government-news/thune-says-crypto-bill-will-likely-get-initial-vote-pre-recess" target="_blank" rel="noopener noreferrer">Bloomberg Government (news report)</a></td>
       </tr>
-      <tr data-primary-source="https://www.theblock.co/post/411083/senate-delays-clarity-act-vote">
+      <tr data-primary-source="https://www.theblock.co/post/411083/senate-delays-clarity-act-vote" data-claim-id="thune-vote-pulled-2026-08-06" data-source-kind="news">
         <td class="date">2026-08-06</td>
         <td>Thune reversed course; with the ethics-provision impasse unresolved, the pre-recess vote was pulled. Thune: <em>"We're getting that queued up first thing when we come back."</em></td>
         <td><a href="https://www.theblock.co/post/411083/senate-delays-clarity-act-vote" target="_blank" rel="noopener noreferrer">The Block 2026-08-06 (news report)</a></td>
       </tr>
-      <tr data-primary-source="https://www.coindesk.com/policy/2026/08/08/u-s-senate-opens-first-stage-of-crypto-clarity-act-voting-to-give-bill-a-chance-next-month">
+      <tr data-primary-source="https://www.coindesk.com/policy/2026/08/08/u-s-senate-opens-first-stage-of-crypto-clarity-act-voting-to-give-bill-a-chance-next-month" data-claim-id="cloture-filed-2026-08-08" data-source-kind="news">
         <td class="date">2026-08-08</td>
         <td>Senate Majority Leader Thune filed <strong>cloture on the motion to proceed</strong> to H.R. 3633 (Calendar No. 423) before recess. This is a procedural first step, not passage; under the Senate floor schedule the cloture motion ripened on <strong>{{ cloture_when_full }}</strong>. Cloture requires 60 votes to invoke. No floor vote on the bill itself has yet been held.</td>
         <td>Congress.gov actions list; <a href="https://www.coindesk.com/policy/2026/08/08/u-s-senate-opens-first-stage-of-crypto-clarity-act-voting-to-give-bill-a-chance-next-month" target="_blank" rel="noopener noreferrer">CoinDesk 2026-08-08 (news report)</a></td>
       </tr>
-      <tr data-primary-source="https://www.washingtonpost.com/business/2026/09/14/trump-agrees-stricter-ethics-rules-democrats-demanded-cryptocurrency-bill/">
+      <tr data-primary-source="https://www.washingtonpost.com/business/2026/09/14/trump-agrees-stricter-ethics-rules-democrats-demanded-cryptocurrency-bill/" data-claim-id="revised-text-2026-09-13" data-source-kind="news">
         <td class="date">2026-09-13</td>
         <td>Senate Republicans released a <strong>revised CLARITY Act text</strong> (approximately 635 pages) on Sunday night with roughly 126 changes reflecting Democratic requests. The White House agreed to <strong>strengthened ethics language</strong> barring the President, Vice President, senior executive-branch officials, members of Congress, and their spouses from issuing or sponsoring digital assets while in office, with a divestment-or-blind-trust requirement for substantial crypto-related interests. At the time of release, Republican sponsors described the revised text as a "last, best and final" offer ahead of the cloture vote. Not enacted law — this was the negotiated draft that went to the Sept 15 cloture vote.</td>
         <td><a href="https://www.washingtonpost.com/business/2026/09/14/trump-agrees-stricter-ethics-rules-democrats-demanded-cryptocurrency-bill/" target="_blank" rel="noopener noreferrer">Washington Post 2026-09-14</a>; <a href="https://thehill.com/policy/technology/6087405-white-house-accepts-clarity-act-ethics/" target="_blank" rel="noopener noreferrer">The Hill 2026-09-14</a>; <a href="https://www.theblock.co/news/regulation/2026-09-14-senate-republicans-release-final-clarity-act-draft-414575" target="_blank" rel="noopener noreferrer">The Block 2026-09-14</a></td>
       </tr>
-      <tr data-primary-source="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00234.htm">
+      <tr data-primary-source="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00234.htm" data-claim-id="cloture-row-2026-09-15" data-source-kind="primary" data-expect="September 15, 2026">
         <td class="date">2026-09-15</td>
         <td><strong>Cloture on the motion to proceed to H.R. 3633 REJECTED, 49&ndash;50</strong>, on Tuesday 2026-09-15 at 2:19 PM ET (18:19 UTC). Senate Roll Call vote #234; 3/5 majority (60 votes) was required and not reached. The bill remains at the motion-to-proceed stage on the Senate Calendar under General Orders (Cal. No. 423); no motion-to-proceed agreement, no subsequent floor vote on the bill itself.<br><br><strong>Same day, 3:01 PM ET (19:01 UTC):</strong> Sen. Tillis <strong>made a motion to reconsider</strong> H.R. 3633 (per the Senate's own daily-press record). Under Senate Rule XXII this preserves the option to bring the cloture motion back to the floor for a second vote without filing a new motion to proceed; it is a procedural hold-open, not a scheduled revote. The motion to reconsider is recorded as a Congress.gov action on the same date.</td>
         <td><a href="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00234.htm" target="_blank" rel="noopener noreferrer">Senate.gov Roll Call vote #234 (primary source)</a>; <a href="https://www.dailypress.senate.gov/tuesday-september-15-2026/" target="_blank" rel="noopener noreferrer">Senate Daily Press, Tue 2026-09-15 3:01 PM entry (primary source for the motion to reconsider)</a>; <a href="https://www.congress.gov/bill/119th-congress/house-bill/3633/all-actions" target="_blank" rel="noopener noreferrer">Congress.gov actions list for H.R. 3633</a></td>
       </tr>
-      <tr data-primary-source="https://www.sec.gov/newsroom/press-releases/2026-90-sec-issues-innovation-exemption-facilitate-trading-tokenized-nms-stock-request-comment">
+      <tr data-primary-source="https://www.sec.gov/newsroom/press-releases/2026-90-sec-issues-innovation-exemption-facilitate-trading-tokenized-nms-stock-request-comment" data-claim-id="sec-innovation-exemption-2026-09-17" data-source-kind="primary" data-expect="Innovation Exemption">
         <td class="date">2026-09-17</td>
         <td>SEC issued an <strong>"Innovation Exemption" for Tokenized NMS Stock</strong> (Release 2026-90; SEC Release No. 34-106402, File No. 4-927) &mdash; a time-limited exemption from the Exchange Act "exchange" and "dealer" definitions for the use of certain distributed-ledger trading venues to trade tokenized NMS stocks. <strong>Chain-agnostic</strong> &mdash; the release does not name a specific blockchain; venues choose. This is an SEC exemptive order alongside a request for comment, not statute; unrelated to H.R. 3633's status.</td>
         <td><a href="https://www.sec.gov/newsroom/press-releases/2026-90-sec-issues-innovation-exemption-facilitate-trading-tokenized-nms-stock-request-comment" target="_blank" rel="noopener noreferrer">SEC 2026-90 press release (primary source)</a>; <a href="https://www.sec.gov/files/rules/exorders/2026/34-106402.pdf" target="_blank" rel="noopener noreferrer">SEC Release No. 34-106402 (PDF, primary source)</a></td>
       </tr>
-      <tr data-primary-source="https://www.coindesk.com/policy/2026/09/25/u-s-sec-s-steadiest-crypto-advocate-hester-peirce-to-depart-next-week">
+      <tr data-primary-source="https://www.coindesk.com/policy/2026/09/25/u-s-sec-s-steadiest-crypto-advocate-hester-peirce-to-depart-next-week" data-claim-id="peirce-resignation-2026-09-25" data-source-kind="news">
         <td class="date">2026-09-25</td>
         <td><strong>Context, not bill status:</strong> SEC Commissioner Hester Peirce announced her resignation, effective 2026-10-02 (letter dated Sept 21, posted Sept 25). Agency-side change; H.R. 3633 status unchanged.</td>
         <td><a href="https://www.coindesk.com/policy/2026/09/25/u-s-sec-s-steadiest-crypto-advocate-hester-peirce-to-depart-next-week" target="_blank" rel="noopener noreferrer">CoinDesk 2026-09-25 (news report)</a></td>
       </tr>
-      <tr data-primary-source="https://www.coindesk.com/news-analysis/2026/09/27/how-months-of-work-on-the-clarity-act-all-fell-apart">
+      <tr data-primary-source="https://www.coindesk.com/news-analysis/2026/09/27/how-months-of-work-on-the-clarity-act-all-fell-apart" data-claim-id="coindesk-postmortem-2026-09-27" data-source-kind="news">
         <td class="date">2026-09-27</td>
         <td><strong>News analysis, not a primary source:</strong> CoinDesk's post-mortem reports that the bill saw bipartisan opposition at the Sept 15 procedural vote and describes its future as "in limbo."</td>
         <td><a href="https://www.coindesk.com/news-analysis/2026/09/27/how-months-of-work-on-the-clarity-act-all-fell-apart" target="_blank" rel="noopener noreferrer">CoinDesk 2026-09-27 (analysis)</a></td>
@@ -231,7 +231,7 @@
   <div class="not-happened">
     <h4>What has NOT happened</h4>
     <ul>
-      <li data-primary-source="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00234.htm">Cloture on the motion to proceed was <strong>rejected 49&ndash;50</strong>, with one senator not voting (Coons, D-DE), on Tuesday, Sept 15 at 2:19 PM ET (18:19 UTC), Roll Call #234. 60 votes were required to invoke and were not reached. Sen. Tillis made a motion to reconsider the vote at 3:01 PM ET the same day (per Senate Daily Press), preserving the option to bring the cloture motion back for a revote; no revote is currently scheduled.</li>
+      <li data-primary-source="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00234.htm" data-claim-id="cloture-not-happened-bullet" data-source-kind="primary" data-expect="Not Voting - 1">Cloture on the motion to proceed was <strong>rejected 49&ndash;50</strong>, with one senator not voting (Coons, D-DE), on Tuesday, Sept 15 at 2:19 PM ET (18:19 UTC), Roll Call #234. 60 votes were required to invoke and were not reached. Sen. Tillis made a motion to reconsider the vote at 3:01 PM ET the same day (per Senate Daily Press), preserving the option to bring the cloture motion back for a revote; no revote is currently scheduled.</li>
       <li>No Senate floor vote <em>on the bill itself</em> has been held. The bill remains at the motion-to-proceed stage.</li>
       <li>Under standing Senate rules, the bill needs <strong>60 votes to overcome a filibuster</strong> and reach a final passage vote. At the Sept 15 vote 49 senators voted in favor &mdash; 49 of the 53 Republicans, with Collins, Hawley, Moran and Tillis voting against &mdash; so <strong>11 more votes</strong> would be needed to reach 60, not the seven implied by assuming every Republican votes in favor.</li>
     </ul>
@@ -278,7 +278,7 @@
     <blockquote><p>"This DOJ enforcing an ethics provision? That's an unserious offer, and I wouldn't support the bill if that's the language."</p></blockquote>
   </div>
   <p>Sen. Kirsten Gillibrand (D-NY) has said the bill cannot move without an acceptable ethics provision.</p>
-  <p data-primary-source="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm">The Senate-reported text (BILLS-119hr3633rs, the latest official version) contains no state-attorneys-general enforcement provision.</p>
+  <p data-primary-source="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm" data-claim-id="state-ag-absent-5c" data-source-kind="primary" data-expect="Exempting digital commodities from State securities laws">The Senate-reported text (BILLS-119hr3633rs, the latest official version) contains no state-attorneys-general enforcement provision.</p>
   <p>
     The ethics section is <strong>reported to sunset on 2029-01-20</strong>, which some Democrats characterize as inadequate and some Republicans characterize as a reasonable review point (<a href="https://www.coindesk.com/policy/2026/07/22/new-clarity-act-emerges-that-s-a-start-on-the-final-draft-makes-ethics-rule-temporary" target="_blank" rel="noopener noreferrer">CoinDesk 2026-07-22</a>; date corroborated by Decrypt, The Block, and coindoo 2026-07-22).
   </p>
@@ -303,11 +303,11 @@
      <strong>Position against:</strong> Democrats and consumer advocates argue the preemption strips protections that don't exist at the federal level.</p>
 
   <h3>5d. State AG enforcement</h3>
-  <p data-primary-source="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm">Related to (5a) and (5c). The bill <strong>broadly preempts state laws regulating the offer or sale of digital assets for federally registered firms</strong>, with a carve-out for general antifraud statutes. The Senate-reported text (BILLS-119hr3633rs) contains no state-attorneys-general enforcement provision.</p>
+  <p data-primary-source="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm" data-claim-id="state-ag-absent-5d" data-source-kind="primary" data-expect="preempt">Related to (5a) and (5c). The bill <strong>broadly preempts state laws regulating the offer or sale of digital assets for federally registered firms</strong>, with a carve-out for general antifraud statutes. The Senate-reported text (BILLS-119hr3633rs) contains no state-attorneys-general enforcement provision.</p>
 
   <h2>6. The timing reality (calendar mechanics)</h2>
   <p>The Senate began its August recess on <strong>2026-08-10</strong> and was scheduled to return on <strong>2026-09-14</strong> (2026 Senate calendar, published November 2025). The Senate was in session on 2026-09-14 and took the cloture vote on the motion to proceed to H.R. 3633 on 2026-09-15 &mdash; <strong>rejected 49&ndash;50</strong>, Roll Call #234 (<a href="https://www.dailypress.senate.gov/monday-september-14-2026/" target="_blank" rel="noopener noreferrer">Senate Daily Press 2026-09-14</a>; <a href="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00234.htm" target="_blank" rel="noopener noreferrer">Roll Call #234</a>).</p>
-  <p data-primary-source="https://www.govinfo.gov/bulkdata/BILLSTATUS/119/hr/BILLSTATUS-119hr3633.xml"><strong>As of 2026-12-05:</strong> cloture on the motion to proceed failed on 2026-09-15; Sen. Tillis’s motion to reconsider, made the same day at 3:01 PM ET, remains pending; the official action list records <strong>no action on H.R. 3633 after 2026-09-15</strong> (<a href="https://www.govinfo.gov/bulkdata/BILLSTATUS/119/hr/BILLSTATUS-119hr3633.xml" target="_blank" rel="noopener noreferrer">govinfo BILLSTATUS</a>, updateDate 2026-12-05). We have no floor-schedule source either way on a revote. The November 2026 midterm election has passed; the 119th Congress now has until noon ET on 2027-01-03.</p>
+  <p data-primary-source="https://www.govinfo.gov/bulkdata/BILLSTATUS/119/hr/BILLSTATUS-119hr3633.xml" data-claim-id="no-action-after-2026-09-15" data-source-kind="primary" data-expect="Record Vote Number: 234"><strong>As of 2026-12-05:</strong> cloture on the motion to proceed failed on 2026-09-15; Sen. Tillis’s motion to reconsider, made the same day at 3:01 PM ET, remains pending; the official action list records <strong>no action on H.R. 3633 after 2026-09-15</strong> (<a href="https://www.govinfo.gov/bulkdata/BILLSTATUS/119/hr/BILLSTATUS-119hr3633.xml" target="_blank" rel="noopener noreferrer">govinfo BILLSTATUS</a>, updateDate 2026-12-05). We have no floor-schedule source either way on a revote. The November 2026 midterm election has passed; the 119th Congress now has until noon ET on 2027-01-03.</p>
   <p>None of that is a prediction. It's arithmetic against a published calendar.</p>
 
   <h2>7. What's verifiable regardless</h2>

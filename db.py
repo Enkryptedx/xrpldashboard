@@ -12897,3 +12897,66 @@ def write_geoip_db_blob(edition, gz_bytes, sha256, source, fetched_at=None):
         return False
 
 
+
+
+# ---------------------------------------------------------------------
+# Regulation primary-source sweep state (2026-12-08, Charlie ruling).
+#
+# Aggregate over claim_verify_samples BY run_id -- deliberately no new table
+# and no migration. The sweep walker writes one row per primary claim plus a
+# single rollup row (claim_id='__sweep__') whose verdict is PASS only when
+# every primary claim was actually read and matched. So "when did all sources
+# last verify" is just: the newest PASSing rollup.
+#
+# Fail-closed by construction: blocked (403), unreachable and JS-only all land
+# as FAIL, so they can never advance the date.
+# ---------------------------------------------------------------------
+REGULATION_SWEEP_KIND = "regulation_sweep"
+REGULATION_SWEEP_ROLLUP_ID = "__sweep__"
+
+
+def read_regulation_sweep_state():
+    """Return the sweep state the /regulation template renders.
+
+    {last_pass_date, last_attempt_date, passed, total, failed, failed_claims}
+    last_pass_date is None when no complete sweep has ever happened.
+    """
+    out = {"last_pass_date": None, "last_attempt_date": None,
+           "passed": 0, "total": 0, "failed": 0, "failed_claims": []}
+    if not pg_available():
+        return out
+    try:
+        with pg_connect() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT sample_at::date FROM claim_verify_samples "
+                "WHERE claim_kind = %s AND claim_id = %s AND verdict = 'PASS' "
+                "ORDER BY sample_at DESC LIMIT 1",
+                (REGULATION_SWEEP_KIND, REGULATION_SWEEP_ROLLUP_ID))
+            row = cur.fetchone()
+            if row:
+                out["last_pass_date"] = row[0].isoformat()
+            cur.execute(
+                "SELECT sample_at::date, verdict_detail, run_id "
+                "FROM claim_verify_samples "
+                "WHERE claim_kind = %s AND claim_id = %s "
+                "ORDER BY sample_at DESC LIMIT 1",
+                (REGULATION_SWEEP_KIND, REGULATION_SWEEP_ROLLUP_ID))
+            row = cur.fetchone()
+            if not row:
+                return out
+            out["last_attempt_date"] = row[0].isoformat()
+            detail, run_id = row[1] or "", row[2]
+            for key in ("passed", "total", "failed"):
+                m = re.search(rf"{key}=(\d+)", detail)
+                if m:
+                    out[key] = int(m.group(1))
+            cur.execute(
+                "SELECT claim_id FROM claim_verify_samples "
+                "WHERE claim_kind = %s AND run_id = %s AND claim_id <> %s "
+                "AND verdict <> 'PASS' ORDER BY claim_id",
+                (REGULATION_SWEEP_KIND, run_id, REGULATION_SWEEP_ROLLUP_ID))
+            out["failed_claims"] = [r[0] for r in cur.fetchall()]
+    except Exception as e:
+        _log_err("read_regulation_sweep_state", e)
+    return out

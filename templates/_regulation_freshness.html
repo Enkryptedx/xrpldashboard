@@ -12,10 +12,30 @@
      {{ regulation_freshness_css() }}
      {{ regulation_freshness(last_verified_iso, days_since, staleness_days=7) }}
 #}
-{% macro regulation_freshness(last_verified_iso, days_since, staleness_days=7) -%}
-<div class="reg-fresh" role="note" aria-label="last verified">
-  <span class="reg-fresh-label">Last verified:</span>
+{% macro regulation_freshness(last_verified_iso, days_since, staleness_days=7, sweep=None) -%}
+<div class="reg-fresh" role="note" aria-label="verification dates">
+  <span class="reg-fresh-label">Human-reviewed:</span>
   <span class="reg-fresh-date">{{ last_verified_iso }}</span>
+  {%- if sweep %}
+  <span class="reg-fresh-sep">&mdash;</span>
+  {%- if sweep.last_pass_date and sweep.failed == 0 %}
+  <span class="reg-fresh-label">Sources auto-checked:</span>
+  <span class="reg-fresh-date">{{ sweep.last_pass_date }}</span>
+  <span class="reg-fresh-note">&mdash; all {{ sweep.total }} primary sources read and matched</span>
+  {%- elif sweep.last_pass_date %}
+  <span class="reg-fresh-label">Sources auto-checked:</span>
+  <span class="reg-fresh-date">{{ sweep.last_pass_date }}</span>
+  <span class="reg-fresh-note">&mdash; {{ sweep.failed }} of {{ sweep.total }} primary sources unmatched since then</span>
+  {%- else %}
+  <span class="reg-fresh-label">Sources auto-checked:</span>
+  <span class="reg-fresh-date">not yet</span>
+  <span class="reg-fresh-note">
+    {%- if sweep.total %}&mdash; {{ sweep.failed }} of {{ sweep.total }} primary sources did not match
+      {%- if sweep.failed_claims %} ({{ sweep.failed_claims|join(', ') }}){% endif %}
+    {%- else %}&mdash; no sweep has completed{% endif %}
+  </span>
+  {%- endif %}
+  {%- endif %}
 </div>
 {% if days_since > staleness_days %}
 <div class="reg-stale" role="alert">
