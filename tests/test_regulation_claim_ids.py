@@ -31,9 +31,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 TEMPLATE = os.path.join(REPO, "templates", "regulation.html")
 
-# Measured on 2026-12-08 against merged main 74c7807.
-EXPECTED_TOTAL = 20
-EXPECTED_PRIMARY = 14
+# Measured on 2026-12-08 against merged main 74c7807: 20 / 14 / 6.
+#
+# Updated 2026-12-08 by the audit-cleanup branch, which ADDED six cited
+# primary claims (it did not re-baseline a failure):
+#   short-title-reported-text        — §1 reported-text short title
+#   network-token-definition         — §3 live "network token" test
+#   cbdc-in-long-title               — §4 CBDC correction
+#   ethics-absent-from-reported-text — §5a verified-absent ethics terms
+#   brca-section-604                 — §5b BRCA is section 604
+#   cftc-retail-protection-2026-12-08— new CFTC proposed rule
+# News count is unchanged: no news citation was added or removed.
+EXPECTED_TOTAL = 26
+EXPECTED_PRIMARY = 20
 EXPECTED_NEWS = 6
 VALID_KINDS = ("primary", "news")
 

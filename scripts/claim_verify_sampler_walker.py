@@ -700,6 +700,33 @@ def _sweep_already_ran_today(conn) -> bool:
         return cur.fetchone() is not None
 
 
+# Operator-facing finding for the /regulation source sweep.
+#
+# Charlie ruling 2026-12-08: the public green "sources auto-checked" badge was
+# removed from the page, so a source that stops matching its claim must reach
+# US instead of the reader. This token is what the walker_health message
+# carries; downstream alerting keys on the literal prefix.
+#
+# Pure string composition on purpose (no DB, no network) so a test can lock
+# the exact operator-visible wording at its real call site rather than
+# asserting against a copy of the f-string.
+REGULATION_UNMATCHED_TOKEN = "REGULATION_SOURCE_UNMATCHED"
+
+
+def regulation_sweep_finding(failed_claim_ids, total: int) -> str:
+    """Build the walker_health finding for the regulation source sweep.
+
+    Returns a clean marker when nothing failed, otherwise a token naming the
+    count AND the specific claim ids, because "3 sources failed" is not
+    actionable without knowing which ones.
+    """
+    ids = sorted(i for i in (failed_claim_ids or []) if i)
+    if not ids:
+        return f"regulation_sources_ok={total}"
+    return (f"{REGULATION_UNMATCHED_TOKEN}={len(ids)}/{total} "
+            f"claims={','.join(ids)}")
+
+
 def _sweep_regulation_sources(conn, run_id: str, results: list) -> None:
     """Check every primary-kind claim once per day. All-or-nothing rollup."""
     claims = _parse_regulation_claims()
@@ -731,6 +758,7 @@ def _sweep_regulation_sources(conn, run_id: str, results: list) -> None:
         return
 
     passed = failed = 0
+    failed_ids = []
     with conn.cursor() as cur:
         for c in primary:
             t0 = time.time()
@@ -741,6 +769,7 @@ def _sweep_regulation_sources(conn, run_id: str, results: list) -> None:
                 passed += 1
             else:
                 failed += 1          # fail-closed: anything not PASS is a FAIL
+                failed_ids.append(c["claim_id"])
             _record(cur, run_id, SWEEP_KIND, c["claim_id"],
                     f"{c['claim_id']}: {c['text'][:300]}", c["url"],
                     verdict, detail, int((time.time() - t0) * 1000))
@@ -751,8 +780,12 @@ def _sweep_regulation_sources(conn, run_id: str, results: list) -> None:
                 "PASS" if complete else "FAIL",
                 f"passed={passed} total={len(primary)} failed={failed}", 0)
         conn.commit()
+    # The finding travels in the results detail, so main()'s walker_health
+    # message names the unmatched claims. This is the ONLY surface now that
+    # the public badge is gone.
     results.append((SWEEP_KIND, "PASS" if complete else "FAIL",
-                    f"passed={passed}/{len(primary)}"))
+                    f"passed={passed}/{len(primary)} "
+                    f"{regulation_sweep_finding(failed_ids, len(primary))}"))
 
 
 

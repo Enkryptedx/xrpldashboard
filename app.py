@@ -664,7 +664,52 @@ def inject_site_url():
 # freshness chip AND the homepage banner both read this via the
 # inject_regulation_freshness context processor. Codified in CLAIMS.yaml
 # claim regulation_freshness_chip.
-LAST_VERIFIED_REGULATION = "2026-09-19"
+LAST_VERIFIED_REGULATION = "2026-12-08"
+
+# /regulation corrections. A DATED list: each entry renders on the page for
+# REGULATION_CORRECTION_WINDOW_DAYS after its own date and then drops off by
+# itself. The permanent record lives in git history, not on the page.
+#
+# Charlie ruling 2026-12-08: the previous single hard-coded correction block
+# was 113 days old and still displayed, which reads as a current erratum. A
+# window means nobody has to remember to remove one. The heading is hidden
+# entirely when the visible list is empty (see templates/regulation.html).
+REGULATION_CORRECTION_WINDOW_DAYS = 7
+REGULATION_CORRECTIONS = [
+    {
+        "date": "2026-12-08",
+        "text": (
+            "Re-audited every factual statement against the Senate-reported "
+            "bill text (BILLS-119hr3633rs). Four corrections: the bill "
+            "restricts central bank digital currency rather than leaving it "
+            "to separate bills; the SEC's 270-day rulemaking deadline for "
+            "blockchains that fail to mature and the provisional-registration "
+            "path exist only in the superseded House text, not the reported "
+            "Senate text; the reported text's short title drops \u201cof "
+            "2025\u201d; and claims carrying no citation have been removed."
+        ),
+    },
+]
+
+
+def _visible_regulation_corrections(today=None):
+    """Corrections whose date is within the display window.
+
+    Future-dated entries are withheld, so a typo cannot pin a correction on
+    the page forever. Unparseable dates are skipped rather than raising —
+    a malformed entry must not take the whole route down.
+    """
+    today = today or date.today()
+    out = []
+    for c in REGULATION_CORRECTIONS:
+        try:
+            d = datetime.strptime(c["date"], "%Y-%m-%d").date()
+        except Exception:
+            continue
+        age = (today - d).days
+        if 0 <= age <= REGULATION_CORRECTION_WINDOW_DAYS:
+            out.append(c)
+    return out
 
 # CLARITY Act cloture vote — Senate-scheduled date. Rendered on
 # /regulation and computed to derive its day-of-week rather than
@@ -7255,14 +7300,14 @@ def regulation():
     )
     return render_template(
         "regulation.html",
+        # ONE date for the whole page (Charlie ruling 2026-12-08). The status
+        # header, the staleness banner and the footer all read this single
+        # constant and say "Last verified". Previously the status block
+        # hard-coded its own literal date while the banner and footer rendered
+        # the constant, so the page showed three different dates at once and
+        # the rendered pair was 80 days stale.
         last_verified_iso=LAST_VERIFIED_REGULATION,
-        last_reviewed_iso=LAST_VERIFIED_REGULATION,
-        # Two-date reverify (Charlie ruling 2026-12-08). human_reviewed_iso is
-        # LAST_VERIFIED_REGULATION and moves ONLY by deliberate commit; the
-        # banner keys on it alone. sweep is machine-written by
-        # claim_verify_sampler_walker and may never silence the banner.
-        human_reviewed_iso=LAST_VERIFIED_REGULATION,
-        sweep=db.read_regulation_sweep_state(),
+        corrections=_visible_regulation_corrections(),
         days_since=days_since,
         cloture_when_full=cloture_when_full,
         cloture_date_iso=CLARITY_CLOTURE_DATE,

@@ -1,10 +1,21 @@
-{# Regulation-page freshness chip. Sibling of _freshness_badge.html —
+{# Regulation-page staleness banner. Sibling of _freshness_badge.html —
    distinct because /regulation is manually curated (no walker cadence).
-   Renders a green "Last verified: YYYY-MM-DD" pill, plus an amber
-   staleness banner if `days_since` exceeds `staleness_days` (default 7).
 
-   The route computes `days_since` and passes it in — keeps template
-   free of datetime arithmetic and Python-side control.
+   Charlie ruling 2026-12-08: the green "Human-reviewed / Sources
+   auto-checked" pill is GONE. Two reasons.
+
+   * It advertised a reassurance the reader cannot act on, and a green
+     machine-checked date sitting beside a human date invited the reading
+     that the page had been reviewed when only URLs had been fetched.
+   * The daily sweep itself KEEPS RUNNING — claim_verify_sampler_walker is
+     untouched. When a source stops matching its claim the sweep now raises
+     a walker_health finding, which is an operator alarm rather than a
+     public badge. Failures reach us, not the reader.
+
+   What survives is the amber staleness banner: the one state a reader
+   genuinely needs, because it says the page may have moved on without us.
+   It keys on `days_since`, computed in the route from the single
+   LAST_VERIFIED_REGULATION constant.
 
    Usage:
      {% from "_regulation_freshness.html" import regulation_freshness,
@@ -12,31 +23,7 @@
      {{ regulation_freshness_css() }}
      {{ regulation_freshness(last_verified_iso, days_since, staleness_days=7) }}
 #}
-{% macro regulation_freshness(last_verified_iso, days_since, staleness_days=7, sweep=None) -%}
-<div class="reg-fresh" role="note" aria-label="verification dates">
-  <span class="reg-fresh-label">Human-reviewed:</span>
-  <span class="reg-fresh-date">{{ last_verified_iso }}</span>
-  {%- if sweep %}
-  <span class="reg-fresh-sep">&mdash;</span>
-  {%- if sweep.last_pass_date and sweep.failed == 0 %}
-  <span class="reg-fresh-label">Sources auto-checked:</span>
-  <span class="reg-fresh-date">{{ sweep.last_pass_date }}</span>
-  <span class="reg-fresh-note">&mdash; all {{ sweep.total }} primary sources read and matched</span>
-  {%- elif sweep.last_pass_date %}
-  <span class="reg-fresh-label">Sources auto-checked:</span>
-  <span class="reg-fresh-date">{{ sweep.last_pass_date }}</span>
-  <span class="reg-fresh-note">&mdash; {{ sweep.failed }} of {{ sweep.total }} primary sources unmatched since then</span>
-  {%- else %}
-  <span class="reg-fresh-label">Sources auto-checked:</span>
-  <span class="reg-fresh-date">not yet</span>
-  <span class="reg-fresh-note">
-    {%- if sweep.total %}&mdash; {{ sweep.failed }} of {{ sweep.total }} primary sources did not match
-      {%- if sweep.failed_claims %} ({{ sweep.failed_claims|join(', ') }}){% endif %}
-    {%- else %}&mdash; no sweep has completed{% endif %}
-  </span>
-  {%- endif %}
-  {%- endif %}
-</div>
+{% macro regulation_freshness(last_verified_iso, days_since, staleness_days=7) -%}
 {% if days_since > staleness_days %}
 <div class="reg-stale" role="alert">
   <strong>Heads up:</strong> this page hasn't been re-verified in
@@ -48,17 +35,6 @@
 
 {% macro regulation_freshness_css() -%}
 <style>
-  .reg-fresh {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 6px 12px; border-radius: 999px;
-    background: rgba(74,222,128,0.06);
-    border: 1px solid rgba(74,222,128,0.28);
-    font-family: var(--mono); font-size: 0.78rem;
-    color: var(--green);
-    margin: 0 0 18px;
-  }
-  .reg-fresh-label { color: var(--muted); font-weight: 500; }
-  .reg-fresh-date  { color: var(--green); font-weight: 600; letter-spacing: 0.02em; }
   .reg-stale {
     background: rgba(251,191,36,0.08);
     border: 1px solid rgba(251,191,36,0.32);

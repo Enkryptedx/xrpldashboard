@@ -2205,3 +2205,16 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_regulation_claim_ids.py -q
+
+      # /regulation audit cleanup (Charlie approved 2026-12-08). Locks the
+      # removed green two-date pill and scheduling promise, the audit fixes
+      # against the Senate-reported bill text (CBDC long title, House-only
+      # 270-day/provisional/mixed/conflicts items, short title, ethics
+      # absence guard, BRCA section 604), the single-date render, the 7-day
+      # self-expiring corrections window, and the walker_health finding that
+      # replaced the public badge. Its own step so a red names this surface.
+      # Pure text + AST extraction: no DB, no network, no `import app`.
+      - name: regulation audit cleanup invariants (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_regulation_audit_cleanup.py -q
