@@ -111,20 +111,21 @@
 
   <h1>The CLARITY Act — where it stands, in plain English</h1>
 
-  {{ regulation_freshness(last_verified_iso, days_since, staleness_days=7, sweep=sweep) }}
+  {{ regulation_freshness(last_verified_iso, days_since, staleness_days=7) }}
 
   <div class="reg-status" role="note" aria-label="current CLARITY Act status">
-    <div class="label">Status &mdash; as of 2026-12-07</div>
+    <div class="label">Status &mdash; last verified {{ last_verified_iso }}</div>
     <p data-primary-source="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00234.htm" data-claim-id="cloture-result-2026-09-15" data-source-kind="primary" data-expect="Cloture on the Motion to Proceed Rejected"><strong>Result:</strong> Cloture on the motion to proceed to H.R. 3633 was <strong>rejected 49&ndash;50</strong>, with one senator not voting (Coons, D-DE), on Tuesday 2026-09-15 at 2:19 PM ET (18:19 UTC), per Senate Roll Call vote #234 (60 votes were required to invoke). Four Republicans voted against: Collins (R-ME), Hawley (R-MO), Moran (R-KS) and Tillis (R-NC). From the 49 votes recorded in favor, <strong>11 more</strong> would be needed to invoke cloture. See the 2026-09-15 timeline row below for the primary-source URL.</p>
-    <p><strong>Next Senate action:</strong> no revote is scheduled, but Sen. Tillis's motion to reconsider (made 2026-09-15 at 3:01 PM ET, ~42 minutes after the failed cloture) preserves the option to bring the cloture motion back to the floor without filing a new motion to proceed. The bill remains at the motion-to-proceed stage on the Senate Calendar under General Orders (Cal. No. 423). This page will update when the Senate schedules the reconsideration or takes further action.</p>
+    <p><strong>Next Senate action:</strong> no revote is scheduled, but Sen. Tillis's motion to reconsider (made 2026-09-15 at 3:01 PM ET, ~42 minutes after the failed cloture) preserves the option to bring the cloture motion back to the floor without filing a new motion to proceed. The bill remains at the motion-to-proceed stage on the Senate Calendar under General Orders (Cal. No. 423).</p>
     <p data-primary-source="https://www.archives.gov/founding-docs/amendments-11-27" data-claim-id="congress-expiry-2027-01-03" data-source-kind="primary" data-expect="at noon on the 3d day of January"><strong>Time pressure:</strong> H.R. 3633 dies unless both chambers pass the same text before the 119th Congress ends at <strong>noon ET on 2027-01-03</strong>. That hour is fixed by the 20th Amendment, section 1 &mdash; the terms of Senators and Representatives end &ldquo;at noon on the 3d day of January&rdquo;. A bill not passed by both chambers does not carry over to the next Congress.</p>
-    <p data-primary-source="https://www.federalregister.gov/api/v1/documents/2026-20888.json" data-claim-id="cftc-comment-close-2026-12-14" data-source-kind="primary" data-expect="2026-12-14"><strong>Related agency action:</strong> the CFTC&rsquo;s notice &ldquo;Regulation Crypto Asset Transactions and Regulation Crypto Asset Markets&rdquo; (Federal Register document 2026-20888, published 2026-10-13; docket CFTC-2026-2179-0001; RIN 3038-AF80) is open for public comment until <strong>2026-12-14</strong>. This is an agency rulemaking, separate from H.R. 3633.</p>
+    <p data-primary-source="https://www.federalregister.gov/api/v1/documents/2026-20888.json" data-claim-id="cftc-comment-close-2026-12-14" data-source-kind="primary" data-expect="2026-12-14"><strong>Related agency action:</strong> the CFTC&rsquo;s notice &ldquo;Regulation Crypto Asset Transactions and Regulation Crypto Asset Markets&rdquo; (Federal Register document 2026-20888, published 2026-10-13; RIN 3038-AF80) is open for public comment until <strong>2026-12-14</strong>. This is an agency rulemaking, separate from H.R. 3633.</p>
+    <p data-primary-source="https://www.federalregister.gov/api/v1/documents/2026-24896.json" data-claim-id="cftc-retail-protection-2026-12-08" data-source-kind="primary" data-expect="2027-02-08"><strong>Related agency action:</strong> the CFTC published a further proposed rule, &ldquo;Regulation Customer Protection &amp; Identification&rdquo; (Federal Register document 2026-24896, published 2026-12-08), open for public comment until <strong>2027-02-08</strong>. Also an agency rulemaking, separate from H.R. 3633.</p>
     <p><strong>What has NOT happened:</strong> A cloture vote on the motion to proceed was taken Tuesday, Sept 15 and rejected 49&ndash;50 (Roll Call #234); a motion to reconsider was made the same day at 3:01 PM ET and remains pending. No Senate floor vote on the bill itself has been held; the bill remains at the motion-to-proceed stage; no revote is scheduled. The House passed 294&ndash;134 on 2025-07-17 and Senate Banking reported it 15&ndash;9 on 2026-05-14; every step is verifiable from primary sources in the timeline below.</p>
     <p><strong>Pre-vote text (2026-09-13):</strong> Senate Republicans released a revised bill text with strengthened, White-House-backed ethics language addressing prior Democratic objections &mdash; see the 2026-09-13 timeline row below for citations. Not enacted; this was the draft that went to the Sept 15 cloture vote.</p>
   </div>
 
   <div class="fresh-banner">
-    This page tracks a live legislative fight. Legislative status and votes are verified against primary sources — bill text, roll call records, official statements — and dated. News reporting is cited only for draft provisions and negotiations not yet in the official record. <strong>Human-reviewed: {{ last_verified_iso }}</strong> (content). <strong>Last reviewed: {{ last_reviewed_iso }}</strong> — we re-checked every timeline row and the "what has not happened" section on this date; the Senate's cloture vote on the motion to proceed was <strong>rejected 49&ndash;50</strong> on Tuesday, Sept 15 at 2:19 PM ET (18:19 UTC), Roll Call #234 (per Senate.gov roll-call record), and a revised bill text with White-House-backed ethics language was released on Sunday, 2026-09-13 — see the timeline rows below. This page is re-verified against primary sources; the last-reviewed date above states when. This is not legal advice and it is not investment advice.
+    This page tracks a live legislative fight. Legislative status and votes are verified against primary sources — bill text, roll call records, official statements — and dated. News reporting is cited only for draft provisions and negotiations not yet in the official record. This is not legal advice and it is not investment advice.
   </div>
 
   <p class="lede">
@@ -140,9 +141,10 @@
     CLARITY is a <strong>market-structure bill</strong>. That means it sets rules for how digital assets are traded, who registers as an exchange, and which federal agency oversees which token. It is not a legalization bill (crypto is already legal in the U.S.), it does not decide which specific tokens are securities, and it does not set a price for anything.
   </p>
   <p>
-    The formal name is the <strong>Digital Asset Market Clarity Act of 2025</strong>, introduced as H.R. 3633 in the 119th Congress. It was drafted by the House Financial Services and House Agriculture Committees jointly — the pairing matters, because it's the same jurisdictional split the bill itself creates.
+    It was introduced in the House as the <strong>Digital Asset Market Clarity Act of 2025</strong> (H.R. 3633, 119th Congress). The Senate-reported text short-titles it simply the <strong>Digital Asset Market Clarity Act</strong> — the “of 2025” is not in the version now before the Senate, so both names refer to the same bill at different stages.
   </p>
-  <p>Source: <a href="https://www.congress.gov/bill/119th-congress/house-bill/3633" target="_blank" rel="noopener noreferrer">Congress.gov bill page</a></p>
+  <p data-primary-source="https://www.govinfo.gov/bulkdata/BILLSTATUS/119/hr/BILLSTATUS-119hr3633.xml" data-claim-id="house-committees-reported-2025-06-23" data-source-kind="primary" data-expect="H. Rept. 119-168">Two House committees reported it on 2025-06-23: the Committee on Financial Services and the Committee on Agriculture, each reporting an amended version under <strong>H. Rept. 119-168</strong> (Parts II and I respectively). That split matters, because it mirrors the SEC/CFTC jurisdictional division the bill itself creates.</p>
+  <p data-primary-source="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm" data-claim-id="short-title-reported-text" data-source-kind="primary" data-expect="Digital Asset Market Clarity Act">Sources: <a href="https://www.congress.gov/bill/119th-congress/house-bill/3633" target="_blank" rel="noopener noreferrer">Congress.gov bill page</a>; <a href="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm" target="_blank" rel="noopener noreferrer">Senate-reported bill text (govinfo)</a></p>
 
   <h2>2. Where it stands right now</h2>
   <p><em>(all dates verifiable against primary records)</em></p>
@@ -206,7 +208,7 @@
       </tr>
       <tr data-primary-source="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00234.htm" data-claim-id="cloture-row-2026-09-15" data-source-kind="primary" data-expect="September 15, 2026">
         <td class="date">2026-09-15</td>
-        <td><strong>Cloture on the motion to proceed to H.R. 3633 REJECTED, 49&ndash;50</strong>, on Tuesday 2026-09-15 at 2:19 PM ET (18:19 UTC). Senate Roll Call vote #234; 3/5 majority (60 votes) was required and not reached. The bill remains at the motion-to-proceed stage on the Senate Calendar under General Orders (Cal. No. 423); no motion-to-proceed agreement, no subsequent floor vote on the bill itself.<br><br><strong>Same day, 3:01 PM ET (19:01 UTC):</strong> Sen. Tillis <strong>made a motion to reconsider</strong> H.R. 3633 (per the Senate's own daily-press record). Under Senate Rule XXII this preserves the option to bring the cloture motion back to the floor for a second vote without filing a new motion to proceed; it is a procedural hold-open, not a scheduled revote. The motion to reconsider is recorded as a Congress.gov action on the same date.</td>
+        <td><strong>Cloture on the motion to proceed to H.R. 3633 REJECTED, 49&ndash;50</strong>, on Tuesday 2026-09-15 at 2:19 PM ET (18:19 UTC). Senate Roll Call vote #234; 3/5 majority (60 votes) was required and not reached. The bill remains at the motion-to-proceed stage on the Senate Calendar under General Orders (Cal. No. 423); no motion-to-proceed agreement, no subsequent floor vote on the bill itself.<br><br><strong>Same day, 3:01 PM ET (19:01 UTC):</strong> Sen. Tillis <strong>made a motion to reconsider</strong> H.R. 3633 (per the Senate's own daily-press record). Under Senate Rule XXII this preserves the option to bring the cloture motion back to the floor for a second vote without filing a new motion to proceed; it is a procedural hold-open, not a scheduled revote. The motion to reconsider is recorded as a Congress.gov action on the same date.<br><br><strong>Also the same day:</strong> a <strong>Senate amendment was submitted</strong>. The official action list records three separate entries for 2026-09-15 — the failed cloture vote, the motion to reconsider, and this amendment submission. Submission is not adoption; no vote has been held on it.</td>
         <td><a href="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00234.htm" target="_blank" rel="noopener noreferrer">Senate.gov Roll Call vote #234 (primary source)</a>; <a href="https://www.dailypress.senate.gov/tuesday-september-15-2026/" target="_blank" rel="noopener noreferrer">Senate Daily Press, Tue 2026-09-15 3:01 PM entry (primary source for the motion to reconsider)</a>; <a href="https://www.congress.gov/bill/119th-congress/house-bill/3633/all-actions" target="_blank" rel="noopener noreferrer">Congress.gov actions list for H.R. 3633</a></td>
       </tr>
       <tr data-primary-source="https://www.sec.gov/newsroom/press-releases/2026-90-sec-issues-innovation-exemption-facilitate-trading-tokenized-nms-stock-request-comment" data-claim-id="sec-innovation-exemption-2026-09-17" data-source-kind="primary" data-expect="Innovation Exemption">
@@ -240,14 +242,14 @@
   <h2>3. The core question: SEC vs CFTC</h2>
   <p>Every crypto bill for the last five years has been arguing about the same thing: <strong>which federal agency regulates which digital asset</strong>. CLARITY is Congress's answer.</p>
   <p><strong>The current situation (no CLARITY):</strong> The SEC has claimed most tokens are unregistered securities. The CFTC has claimed the biggest ones (Bitcoin, Ether) are commodities. Neither has a formal statutory line, so enforcement has run through court cases, one company at a time.</p>
-  <p><strong>Under CLARITY:</strong> the bill creates a new statutory category — <strong>"digital commodity"</strong> — that would move qualifying tokens into CFTC jurisdiction. Tokens that don't qualify would stay with the SEC as securities or fall into a narrower "ancillary asset" category the Senate Banking draft addresses separately.</p>
-  <p>The rough test (as reported): a digital asset is a "digital commodity" when it is intrinsically linked to a blockchain system and its value comes from the use of that blockchain — not from a claim on the issuer's revenue, profits, assets, or debts.</p>
+  <p><strong>Under CLARITY:</strong> the Senate-reported text is built mainly around a category it calls the <strong>&ldquo;ancillary asset&rdquo;</strong>, which is the term the reported bill uses most heavily. Alongside it, <strong>&ldquo;digital commodity&rdquo;</strong> carries the CFTC-side provisions, moving qualifying tokens into CFTC jurisdiction; tokens that behave like securities stay with the SEC.</p>
+  <p data-primary-source="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm" data-claim-id="ancillary-asset-sec-oversight" data-source-kind="primary" data-expect="means the Securities and Exchange Commission"><strong>Ancillary assets sit on the SEC side.</strong> The reported text handles them by amending the <strong>Securities Act of 1933</strong> &mdash; inserting a new section 4B, &ldquo;Requirements with respect to certain transactions involving ancillary assets&rdquo; &mdash; within a title titled &ldquo;Responsible Securities Innovation&rdquo;. The bill provides that, except where expressly provided otherwise, &ldquo;the term &lsquo;Commission&rsquo; means the Securities and Exchange Commission&rdquo;, and it is that Commission which further specifies the ancillary-asset concepts by regulation and receives the required disclosures.</p>
+  <p data-primary-source="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm" data-claim-id="network-token-definition" data-source-kind="primary" data-expect="intrinsically linked to a distributed ledger system">The reported text defines a <strong>&ldquo;network token&rdquo;</strong> as a digital commodity that is &ldquo;intrinsically linked to a distributed ledger system and that derives, or is reasonably expected to derive, its value from the use of such distributed ledger system&rdquo;. That is the operative test, and it is in the bill text itself rather than only in reporting.</p>
   <p><strong>What this changes in practice</strong> <em>(if the bill passes as-drafted)</em>:</p>
   <ul>
     <li>Exchanges trading digital commodities register with the CFTC, not the SEC.</li>
-    <li>The bill sets specific rulemaking deadlines — for example, the SEC has <strong>270 days</strong> after enactment to write rules for blockchains that fail to mature (<a href="https://www.congress.gov/crs-product/IN12583" target="_blank" rel="noopener noreferrer">CRS report IN12583</a>). Joint SEC-CFTC rules on mixed transactions, portfolio margining, and conflicts of interest are separately required, without a single unified deadline in the current text.</li>
-    <li>Tokens fundraised via securities offerings may qualify for "digital commodity" treatment through a defined process.</li>
-    <li>Provisional registration lets platforms operate while the joint rulemaking is in progress.</li>
+    <li>The bill sets rulemaking deadlines of its own. One in the reported text requires the SEC, within <strong>270 days</strong> of enactment and after consulting the CFTC, to issue rules on how customer assets are treated in an insolvency for payment stablecoins and digital commodities.</li>
+    <li>Joint SEC-CFTC work on <strong>portfolio margining</strong> is required by the reported text.</li>
   </ul>
   <p><strong>What this does NOT decide:</strong> which specific existing tokens are commodities and which are securities. That determination happens after enactment, through the joint SEC-CFTC rulemaking process.</p>
 
@@ -257,7 +259,7 @@
     <li><strong>It does not decide any token's price.</strong> No provision affects market price directly.</li>
     <li><strong>It does not "legalize crypto."</strong> Crypto is already legal in the U.S. What's contested is <em>which agency's rules apply</em> to which token.</li>
     <li><strong>It does not remove the SEC from crypto.</strong> The SEC keeps jurisdiction over tokens that behave like securities and over anti-fraud enforcement broadly.</li>
-    <li><strong>It does not create a central bank digital currency (CBDC), and it does not ban one.</strong> Those are separate bills.</li>
+    <li data-primary-source="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm" data-claim-id="cbdc-in-long-title" data-source-kind="primary" data-expect="to prohibit the use of central bank digital currency for monetary policy"><strong>It does not create a central bank digital currency (CBDC) &mdash; but it is not silent on one either.</strong> The reported bill's own long title says it would &ldquo;amend the Federal Reserve Act to prohibit the Federal reserve banks from offering certain products or services directly to an individual&rdquo; and &ldquo;prohibit the use of central bank digital currency for monetary policy&rdquo;. The House-passed version went further and carried the &ldquo;Anti-CBDC Surveillance State Act&rdquo; as a second short title. So the bill restricts a CBDC rather than creating one.</li>
     <li><strong>It does not settle whether XRP, ETH, SOL, or any other named token is a commodity or security.</strong> The bill sets the framework; individual token classifications come from the resulting rulemaking.</li>
     <li><strong>It does not immediately take effect on passage.</strong> Many of the substantive provisions require joint SEC/CFTC rulemaking within statutory deadlines before they bind anyone.</li>
   </ul>
@@ -273,25 +275,16 @@
     <div class="who">Republican position (per Sen. Lummis's release)</div>
     <blockquote><p>"This is another step in my years-long journey to ensure the U.S. leads the way on digital assets… likely the last real chance we will have for years to get this right."</p></blockquote>
   </div>
-  <div class="position">
-    <div class="who">Democratic position (per Sen. Angela Alsobrooks, D-MD)</div>
-    <blockquote><p>"This DOJ enforcing an ethics provision? That's an unserious offer, and I wouldn't support the bill if that's the language."</p></blockquote>
-  </div>
-  <p>Sen. Kirsten Gillibrand (D-NY) has said the bill cannot move without an acceptable ethics provision.</p>
+  <p data-primary-source="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm" data-claim-id="ethics-absent-from-reported-text" data-source-kind="primary" data-expect="Reported with an amendment" data-expect-absent="250,000|per day|blind trust|divest|issuing or sponsoring"><strong>None of that is in the bill before the Senate.</strong> The Senate-reported text (BILLS-119hr3633rs) contains no $250,000-per-day penalty, no divestment or blind-trust requirement, and no provision on issuing or sponsoring digital assets by the President, Vice President or members of Congress. Those terms appear nowhere in it. The ethics language above describes the July 22 discussion draft as reported in the press; it is not enacted and it is not in the reported bill.</p>
   <p data-primary-source="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm" data-claim-id="state-ag-absent-5c" data-source-kind="primary" data-expect="Reported with an amendment" data-expect-absent="attorneys general|state attorney general|attorney general of a state|attorney general of the state|attorney general of any state">The Senate-reported text (BILLS-119hr3633rs, the latest official version) contains no state-attorneys-general enforcement provision.</p>
-  <p>
-    The ethics section is <strong>reported to sunset on 2029-01-20</strong>, which some Democrats characterize as inadequate and some Republicans characterize as a reasonable review point (<a href="https://www.coindesk.com/policy/2026/07/22/new-clarity-act-emerges-that-s-a-start-on-the-final-draft-makes-ethics-rule-temporary" target="_blank" rel="noopener noreferrer">CoinDesk 2026-07-22</a>; date corroborated by Decrypt, The Block, and coindoo 2026-07-22).
-  </p>
 
   <h3>5b. DeFi and developer liability (the BRCA piece)</h3>
-  <p>The combined draft includes provisions from the <strong>Blockchain Regulatory Certainty Act (BRCA)</strong>. These clarify that non-custodial developers, node operators, and validators — parties that never take control of user funds — are not "money transmitters" and therefore not subject to that regulatory regime.</p>
-  <p><strong>Position for:</strong> developers argue the current legal ambiguity has driven talent offshore.<br>
-     <strong>Position against:</strong> some Democratic senators and consumer advocates argue the language is broader than needed and could shield actors who effectively control user funds through code.</p>
+  <p data-primary-source="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm" data-claim-id="brca-section-604" data-source-kind="primary" data-expect="Blockchain Regulatory Certainty Act">The <strong>Blockchain Regulatory Certainty Act (BRCA)</strong> is in the Senate-reported text, as <strong>section 604</strong>, under the title &ldquo;Protecting Software Developers and Software Innovation&rdquo;. It is not merely a draft proposal.</p>
+  <p>The term the bill actually uses is <strong>&ldquo;non-controlling developer or provider&rdquo;</strong> &mdash; keyed to control, not custody. A developer or provider that does not have the independent ability to control, initiate on demand, or effectuate transactions involving users' digital assets &ldquo;shall not be treated as&rdquo; a money transmitting business under 31 U.S.C. 5330, or as engaged in money transmitting under 18 U.S.C. 1960.</p>
+  <p>The section's own rules of construction limit that shelter: it does not affect whether a developer or provider is classified as a money transmitter, or as a financial institution, under other federal or state law &mdash; including anti-money-laundering and counter-terrorist-financing law &mdash; based on conduct outside the protected activity. The carve-out is narrower than &ldquo;developers are exempt&rdquo;.</p>
 
   <h3>5c. Consumer protection</h3>
-  <p>Consumer Reports opposed the House-passed bill, per Programs Director Chuck Bell:</p>
-  <blockquote><p>"This bill prioritizes regulatory certainty for the crypto industry at the expense of consumer protection."</p></blockquote>
-  <p>Their specific list of missing protections (<a href="https://advocacy.consumerreports.org/press_release/house-approves-clarity-act-without-needed-protections-for-consumers-and-investors/" target="_blank" rel="noopener noreferrer">Consumer Reports advocacy statement</a>):</p>
+  <p>Consumer Reports opposed the House-passed bill, listing these missing protections (<a href="https://advocacy.consumerreports.org/press_release/house-approves-clarity-act-without-needed-protections-for-consumers-and-investors/" target="_blank" rel="noopener noreferrer">Consumer Reports advocacy statement</a>):</p>
   <ul>
     <li>One-page plain-language risk disclosures ("nutrition label for digital assets")</li>
     <li>Stablecoin reserve, redemption, and audit requirements</li>
@@ -299,15 +292,13 @@
     <li>Concrete financial-literacy requirements (not just a study)</li>
     <li>Preservation of state-level consumer protections beyond antifraud</li>
   </ul>
-  <p><strong>Position for the bill:</strong> industry and Republican sponsors argue federal preemption is necessary to avoid a 50-state regulatory patchwork.<br>
-     <strong>Position against:</strong> Democrats and consumer advocates argue the preemption strips protections that don't exist at the federal level.</p>
 
   <h3>5d. State AG enforcement</h3>
   <p data-primary-source="https://www.govinfo.gov/content/pkg/BILLS-119hr3633rs/html/BILLS-119hr3633rs.htm" data-claim-id="state-ag-absent-5d" data-source-kind="primary" data-expect="Reported with an amendment" data-expect-absent="attorneys general|state attorney general|attorney general of a state|attorney general of the state|attorney general of any state">Related to (5a) and (5c). The bill <strong>broadly preempts state laws regulating the offer or sale of digital assets for federally registered firms</strong>, with a carve-out for general antifraud statutes. The Senate-reported text (BILLS-119hr3633rs) contains no state-attorneys-general enforcement provision.</p>
 
   <h2>6. The timing reality (calendar mechanics)</h2>
   <p>The Senate began its August recess on <strong>2026-08-10</strong> and was scheduled to return on <strong>2026-09-14</strong> (2026 Senate calendar, published November 2025). The Senate was in session on 2026-09-14 and took the cloture vote on the motion to proceed to H.R. 3633 on 2026-09-15 &mdash; <strong>rejected 49&ndash;50</strong>, Roll Call #234 (<a href="https://www.dailypress.senate.gov/monday-september-14-2026/" target="_blank" rel="noopener noreferrer">Senate Daily Press 2026-09-14</a>; <a href="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00234.htm" target="_blank" rel="noopener noreferrer">Roll Call #234</a>).</p>
-  <p data-primary-source="https://www.govinfo.gov/bulkdata/BILLSTATUS/119/hr/BILLSTATUS-119hr3633.xml" data-claim-id="no-action-after-2026-09-15" data-source-kind="primary" data-expect="Record Vote Number: 234"><strong>As of 2026-12-05:</strong> cloture on the motion to proceed failed on 2026-09-15; Sen. Tillis’s motion to reconsider, made the same day at 3:01 PM ET, remains pending; the official action list records <strong>no action on H.R. 3633 after 2026-09-15</strong> (<a href="https://www.govinfo.gov/bulkdata/BILLSTATUS/119/hr/BILLSTATUS-119hr3633.xml" target="_blank" rel="noopener noreferrer">govinfo BILLSTATUS</a>, updateDate 2026-12-05). We have no floor-schedule source either way on a revote. The November 2026 midterm election has passed; the 119th Congress now has until noon ET on 2027-01-03.</p>
+  <p data-primary-source="https://www.govinfo.gov/bulkdata/BILLSTATUS/119/hr/BILLSTATUS-119hr3633.xml" data-claim-id="no-action-after-2026-09-15" data-source-kind="primary" data-expect="Record Vote Number: 234"><strong>As of the official action list's own last update (2026-12-05):</strong> cloture on the motion to proceed failed on 2026-09-15; Sen. Tillis’s motion to reconsider, made the same day at 3:01 PM ET, remains pending; the official action list records <strong>no action on H.R. 3633 after 2026-09-15</strong> (<a href="https://www.govinfo.gov/bulkdata/BILLSTATUS/119/hr/BILLSTATUS-119hr3633.xml" target="_blank" rel="noopener noreferrer">govinfo BILLSTATUS</a>, updateDate 2026-12-05). We have no floor-schedule source either way on a revote. The November 2026 midterm election has passed; the 119th Congress now has until noon ET on 2027-01-03.</p>
   <p>None of that is a prediction. It's arithmetic against a published calendar.</p>
 
   <h2>7. What's verifiable regardless</h2>
@@ -319,15 +310,24 @@
   </ul>
   <p>Congress moves at its own pace. The ledger doesn't wait, and neither does this site's evidence trail.</p>
 
+  {# Corrections are a DATED list from app.py REGULATION_CORRECTIONS and each
+     one self-expires after REGULATION_CORRECTION_WINDOW_DAYS. The heading is
+     inside the guard, so an empty list renders nothing at all rather than a
+     bare "Corrections" header (Charlie ruling 2026-12-08). The permanent
+     record of every correction stays in git history. #}
+  {%- if corrections %}
   <h2>Corrections</h2>
+  {%- for c in corrections %}
   <div class="reg-correction" role="note" aria-label="page correction">
-    <strong>Correction &mdash; 2026-08-17:</strong> Earlier versions stated <em>"no cloture motion has been filed"</em> on H.R. 3633; corrected &mdash; Sen. Thune filed cloture on the motion to proceed on 2026-08-08 (see the 2026-08-08 timeline row and the "What has NOT happened" list above).
+    <strong>Correction &mdash; {{ c.date }}:</strong> {{ c.text }}
   </div>
+  {%- endfor %}
+  {%- endif %}
 
   <div class="footer">
     <p><strong>This page is not legal advice and is not investment advice.</strong> It is a plain-English summary of a public bill and its public legislative status, updated when the status changes. Primary sources are linked throughout.</p>
-    <p>If more than 7 days have passed since the "last verified" date above, an amber banner appears at the top.</p>
-    <p>Page last revised <strong>{{ last_verified_iso }}</strong>. Versioned in git alongside the code that ships this feature.</p>
+    <p>If more than 7 days have passed since the status date at the top, an amber banner appears there.</p>
+    <p>Last verified <strong>{{ last_verified_iso }}</strong>. Versioned in git alongside the code that ships this feature.</p>
   </div>
 
 </div>
