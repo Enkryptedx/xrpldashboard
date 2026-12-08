@@ -2189,3 +2189,19 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_anchor_preflight_tree_gate.py -q
+
+      # Regulation claim ids + expect markers (2026-12-08). The sweep that
+      # writes "sources auto-checked" must know exactly which claims it is
+      # certifying, so every data-primary-source element carries an explicit
+      # data-claim-id (ids cannot be URL-derived: three claims cite Senate
+      # roll call 234) and an explicit data-source-kind (no host guessing).
+      # Each primary claim also carries data-expect, because the old checker
+      # only asserted HTTP 200 -- it read 500KB and discarded it, so a 200
+      # with the fact deleted still passed. These tests fail on duplicate or
+      # missing ids, a missing kind, a missing marker, and on any primary
+      # claim citing congress.gov (403 to us, which fail-closed would pin at
+      # "not yet" forever). Pure text: no DB, no network.
+      - name: regulation claim ids, kinds and expect markers (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_regulation_claim_ids.py -q

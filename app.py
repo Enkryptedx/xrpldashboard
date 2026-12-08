@@ -7257,6 +7257,12 @@ def regulation():
         "regulation.html",
         last_verified_iso=LAST_VERIFIED_REGULATION,
         last_reviewed_iso=LAST_VERIFIED_REGULATION,
+        # Two-date reverify (Charlie ruling 2026-12-08). human_reviewed_iso is
+        # LAST_VERIFIED_REGULATION and moves ONLY by deliberate commit; the
+        # banner keys on it alone. sweep is machine-written by
+        # claim_verify_sampler_walker and may never silence the banner.
+        human_reviewed_iso=LAST_VERIFIED_REGULATION,
+        sweep=db.read_regulation_sweep_state(),
         days_since=days_since,
         cloture_when_full=cloture_when_full,
         cloture_date_iso=CLARITY_CLOTURE_DATE,
