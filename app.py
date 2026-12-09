@@ -385,6 +385,17 @@ except Exception as _e:
         type(_e).__name__, str(_e)[:200],
     )
 
+# NOTE (2026-12-08): page_views.had_q is deliberately NOT created at boot.
+# Charlie's rule, same as #236 and the wallet_summary deploy_sha column: this
+# process issues no ALTER TABLE. The column comes only from the owner-applied
+# migration in migrations/2026_12_08_page_views_had_q.sql, after a
+# schema-only backup of page_views.
+#
+# db.page_views_has_had_q() is a cached READ-ONLY probe, so the writer
+# tolerates the column's absence and starts recording had_q shortly after the
+# migration lands -- no restart, no DDL from here. See db.py for the
+# re-probe window and the fail-closed reasoning.
+
 # Cloudflare → Render → Flask is a two-proxy chain: Cloudflare puts the
 # visitor IP at the head of X-Forwarded-For, Render's edge appends its own
 # hop. x_for=2 strips both trusted hops so request.remote_addr is the
@@ -2470,6 +2481,38 @@ def _agent_tier_audit_header(response):
     return response
 
 
+# The /check surface whose lookup cost we are measuring, and the only paths
+# where had_q is set. /check.json is included because it is the endpoint we
+# steer machine clients to, so its lookup share needs measuring too.
+_HAD_Q_PATHS = ("/check", "/check.json")
+
+
+@app.after_request
+def _check_alternate_link(response):
+    """Advertise the machine twin from the HTML page (2026-12-08).
+
+    The Dec 2-4 fetcher drove 20,306 human pageviews at /check while making
+    exactly 4 external /check.json calls -- it was scraping the HTML because
+    nothing told it a JSON endpoint exists. A per-IP rate limit cannot reach
+    it (thousands of IPs at ~3 requests each; the existing 60/min logged one
+    429 all week), so the cheaper lever is to make the machine path
+    discoverable and let a well-behaved client move itself.
+
+    Set as a header rather than inside the route because /check has five
+    return points (two JSON, two renders, one error path) and a header belongs
+    on all of them.
+    """
+    try:
+        if request.path == "/check":
+            response.headers["Link"] = (
+                '</check.json>; rel="alternate"; type="application/json"'
+            )
+    except Exception:
+        # A missing header must never break a page render.
+        pass
+    return response
+
+
 @app.after_request
 def _log_page_view(response):
     """Best-effort page-view logger feeding /admin/stats. Inline insert
@@ -2560,6 +2603,21 @@ def _log_page_view(response):
             sec_fetch_dest=request.headers.get("Sec-Fetch-Dest"),
             live_marker=request.args.get(_poll.POLL_QUERY_MARKER),
         )
+        # had_q (2026-12-08): on the /check surface only, did this request
+        # actually carry a lookup? TRUE/FALSE there, None everywhere else so
+        # the column stays meaningful rather than mostly-FALSE noise.
+        #
+        # bool() of the stripped value -- the VALUE IS NEVER STORED, only
+        # whether one was present. /check's POST body is a hard privacy
+        # contract with /privacy section 2b and is not read here at all; this
+        # looks at the GET arg only, and keeps just the boolean.
+        #
+        # HARD RULE: had_q is NOT a bot signal. It never sets is_bot, never
+        # reduces a visitor's human status, and must never feed a bot or
+        # crawler rule -- opening /check without pasting is a reader.
+        _had_q = None
+        if path in _HAD_Q_PATHS:
+            _had_q = bool((request.args.get("q") or "").strip())
         db.log_page_view(
             path=path[:300],
             visitor_hash=_visitor_hash(ip, ua),
@@ -2572,6 +2630,7 @@ def _log_page_view(response):
             status=int(response.status_code) if response is not None else None,
             is_bot=True if _self_probe else None,
             is_poll=_poll_flag,
+            had_q=_had_q,
         )
     except Exception:
         # Logging must never break a page render.
@@ -8552,6 +8611,90 @@ def _read_signed_envelope(date_str):
         return None
 
 
+# Every sibling route under /.well-known/snapshots/ that the discovery index
+# below must advertise. tests/test_snapshots_discovery_index.py parses THIS
+# module's @app.route decorators and asserts the index names each one, so a
+# new sibling cannot ship without appearing here.
+_SNAPSHOT_INDEX_ROUTES = (
+    "/.well-known/snapshots/chain.json",
+    "/.well-known/snapshots/pubkey.pem",
+    "/.well-known/snapshots/pubkey.json",
+    "/.well-known/snapshots/receipt_pubkey.pem",
+    "/.well-known/snapshots/receipt_pubkey.json",
+)
+
+
+@app.route("/.well-known/snapshots/")
+@limiter.limit(agent_tier_limit_rate)
+def well_known_snapshots_index():
+    """Discovery index for the signed-snapshot family (2026-12-08).
+
+    Every artifact under this prefix already served 200 -- chain.json, the two
+    pubkeys, the two receipt pubkeys, and <date>.json -- but the BARE
+    directory had no route, so it 404'd. It took 254 hits in Dec 2-8 (173 of
+    them human) at a steady 17-49/day across both of that report's windows:
+    not a spike, a permanently broken entry point. Trimming a known
+    <date>.json back to the directory is exactly how a verifier explores, and
+    it was being answered with a 404.
+
+    Serves what that visitor is actually after: the chain head, where the keys
+    live, which dates exist and how to address them, and the verify URL.
+    Derived from the live chain so it cannot drift from reality.
+    """
+    chain = _read_chain_meta()
+    if chain is None:
+        abort(404)
+    leaves = chain.get("leaves") or []
+    dates = sorted(l.get("date") for l in leaves if l.get("date"))
+    body = {
+        "schema": "xrpldashboard/snapshots-index/v1",
+        "description": (
+            "Daily Ed25519-signed database snapshots, Merkle-chained. "
+            "Pin the public key, fetch a date's envelope, recompute its "
+            "canonical hash, verify the signature, then confirm the leaf "
+            "hash appears in the chain."
+        ),
+        "chain_head": {
+            "current_root": chain.get("current_root"),
+            "leaves_total": chain.get("leaves_total"),
+            "first_date": chain.get("first_date"),
+            "latest_date": dates[-1] if dates else None,
+            "schema_version": chain.get("schema_version"),
+        },
+        "dates": {
+            "first": dates[0] if dates else chain.get("first_date"),
+            "latest": dates[-1] if dates else None,
+            "count": len(dates),
+            "url_template": (
+                f"{SITE_URL}/.well-known/snapshots/" "{date}.json"
+            ),
+        },
+        "chain_url": f"{SITE_URL}/.well-known/snapshots/chain.json",
+        "public_keys": {
+            "snapshot_pem": (
+                f"{SITE_URL}/.well-known/snapshots/pubkey.pem"
+            ),
+            "snapshot_json": (
+                f"{SITE_URL}/.well-known/snapshots/pubkey.json"
+            ),
+            "receipt_pem": (
+                f"{SITE_URL}/.well-known/snapshots/receipt_pubkey.pem"
+            ),
+            "receipt_json": (
+                f"{SITE_URL}/.well-known/snapshots/receipt_pubkey.json"
+            ),
+        },
+        "verify_url": f"{SITE_URL}/snapshots/verify",
+        "methodology_url": f"{SITE_URL}/methodology",
+    }
+    resp = jsonify(body)
+    # Short cache: the chain extends daily and a verifier should pick up a new
+    # leaf promptly. Matches chain.json's own 300s rather than the immutable
+    # per-date envelopes.
+    resp.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
+    return resp
+
+
 @app.route("/.well-known/snapshots/<date>.json")
 @limiter.limit(agent_tier_limit_rate)
 def well_known_signed_snapshot(date):
@@ -12232,6 +12375,17 @@ def robots_txt():
         "Disallow: /lookup\n"
         "Disallow: /v2\n"
         "Disallow: /wallet/\n"
+        # Steer machine clients to the JSON twin (2026-12-08). The Dec 2-4
+        # fetcher took 20,306 human pageviews on the HTML /check while making
+        # 4 external /check.json calls -- it scraped HTML because nothing
+        # advertised the endpoint. robots.txt has no standard "alternate"
+        # directive, so this is a comment: crawlers ignore it, and the humans
+        # and agent authors who read robots.txt are exactly the audience.
+        # The machine-readable form is the Link header on /check and the
+        # llms.txt line.
+        "\n# Machine clients: prefer the JSON twin for address/token lookups\n"
+        f"# {SITE_URL}/check.json?q=<address|token|url> "
+        "(same signals, no HTML, signed receipt)\n"
         f"\nSitemap: {SITE_URL}/sitemap.xml\n"
     )
     return Response(body, mimetype="text/plain")
@@ -12280,7 +12434,7 @@ Catalogued claims are listed in [CLAIMS.yaml](https://github.com/Enkryptedx/xrpl
 - [/lending]({SITE_URL}/lending): LendingProtocol amendment status.
 - [/regulation]({SITE_URL}/regulation): plain-English CLARITY Act (H.R. 3633) status tracker.
 - [/observatory]({SITE_URL}/observatory): AI Web Observatory — one-week-delayed weekly view of machine traffic by crawler and page family. Public narrative on how AI answer engines and search crawlers use this site. No human visitor data appears here.
-- [/check]({SITE_URL}/check): typed triage for XRPL addresses, tokens, URLs, and pasted messages. Address/token inputs return OFAC SDN + identity + on-chain signals; URL inputs return domain-age + earliest-SSL-cert; message inputs extract and triage every subject inside. Facts-not-verdicts — every signal carries source + timestamp.
+- [/check]({SITE_URL}/check): typed triage for XRPL addresses, tokens, URLs, and pasted messages. Address/token inputs return OFAC SDN + identity + on-chain signals; URL inputs return domain-age + earliest-SSL-cert; message inputs extract and triage every subject inside. Facts-not-verdicts — every signal carries source + timestamp. **Machine clients should use the JSON twin [`{SITE_URL}/check.json?q=<address|token|url>`]({SITE_URL}/check.json) instead of scraping the HTML page** — identical signals, no markup to parse, and it returns a signed `proof.check_v09_signature` receipt. The HTML page advertises it as `Link: </check.json>; rel="alternate"; type="application/json"`.
 - [/cold-storage]({SITE_URL}/cold-storage): known cold-wallet balances.
 
 ## How this is computed

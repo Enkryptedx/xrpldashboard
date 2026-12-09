@@ -1,0 +1,64 @@
+-- page_views.had_q — did a /check request actually carry a lookup query?
+--
+-- Why (Charlie, 2026-12-08, from the Dec 2-8 traffic report):
+--
+-- The Dec 2-4 spike put 20,306 human pageviews and ~35k more bot-classified
+-- hits on /check from a rotating proxy pool (thousands of distinct ip_day_hash
+-- per day, ~2.6-3.4 requests each, 116-141 countries). We could not price it,
+-- because the two code paths behind /check differ enormously:
+--
+--   GET /check            -> template render only. `if q:` guards everything;
+--                            no Postgres read, no XRPL node call.
+--   GET /check?q=<addr>   -> check_address(): 1 Postgres read
+--                            (read_account_labels) + >=1 XRPL node call
+--                            (_query_ledger via xrpl_client.get_client).
+--
+-- `path = request.path` stores no query string, so from page_views alone the
+-- fetcher either cost ~55,690 node calls + Postgres reads over seven days, or
+-- exactly zero. That is a 55,690x uncertainty on a cost question, and it is
+-- the reason no rate-limit decision was taken.
+--
+-- This column records ONLY the boolean "was a non-empty q present", never the
+-- value. The pasted value stays unstored, exactly as today: /check's POST
+-- (message triage) is a hard privacy contract with /privacy section 2b, and
+-- the GET q value is equally not ours to keep.
+--
+-- Scope: set on the /check surface only (/check and /check.json). NULL
+-- everywhere else and on every row written before this column landed -- no
+-- history rewrite, same convention as is_bot and is_poll.
+--
+-- HAD_Q IS NOT A BOT SIGNAL. It must never imply is_bot, never reduce a
+-- visitor's human status, and never feed a bot or crawler rule. A reader who
+-- opens /check without pasting anything is still a reader.
+--
+-- Reader contract:
+--   cost of lookups:  ... WHERE path IN ('/check','/check.json')
+--                           AND had_q IS TRUE
+--   free renders:     ... AND had_q IS FALSE
+--   pre-column rows:  had_q IS NULL -- unknown, not "no"
+--
+-- APPLIED BY HAND, NOT AT BOOT (Charlie ruling 2026-12-08, same rule as #236
+-- and the wallet_summary deploy_sha column). The app issues no ALTER TABLE:
+-- there is no ensure_* helper and no startup hook for this column. Run this
+-- file deliberately, after a schema-only backup of page_views.
+--
+-- Run it OUTSIDE the 22:00 ET pg_dump window, or set a lock_timeout first:
+--
+--     SET lock_timeout = '3s';
+--     ALTER TABLE page_views ADD COLUMN IF NOT EXISTS had_q BOOLEAN;
+--
+-- ADD COLUMN takes ACCESS EXCLUSIVE and the dump holds ACCESS SHARE for its
+-- whole run; Postgres's lock queue is FIFO, so an untimed ALTER would not
+-- merely wait, it would park every reader arriving behind it and turn a
+-- metadata-only migration into an outage. Nullable BOOLEAN with no default is
+-- metadata-only, so this is otherwise safe against a large page_views on Neon
+-- -- no table rewrite.
+--
+-- Rollback is order-independent IN BOTH DIRECTIONS: db.log_page_view names
+-- had_q only once db.page_views_has_had_q() -- a cached read-only probe of
+-- information_schema -- has proven the column exists. So this migration may
+-- be applied or reverted with any version of the code deployed, and the only
+-- consequence is whether had_q is recorded. No pageview row is ever lost to a
+-- pending or reverted migration.
+
+ALTER TABLE page_views ADD COLUMN IF NOT EXISTS had_q BOOLEAN;
