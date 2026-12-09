@@ -2199,8 +2199,13 @@ jobs:
       # only asserted HTTP 200 -- it read 500KB and discarded it, so a 200
       # with the fact deleted still passed. These tests fail on duplicate or
       # missing ids, a missing kind, a missing marker, and on any primary
-      # claim citing congress.gov (403 to us, which fail-closed would pin at
-      # "not yet" forever). Pure text: no DB, no network.
+      # claim citing a blocked or fragile host, which fail-closed would pin
+      # at "not yet" forever. That list is now congress.gov (measured 403)
+      # and sec.gov (measured 200 on 2026-12-09, listed preventively: the
+      # Federal Register is the document of record for an SEC order and the
+      # FR API is stable, while sec.gov throttles automated clients). The
+      # SEC's own links stay visible in the row, which is also asserted.
+      # Pure text: no DB, no network.
       - name: regulation claim ids, kinds and expect markers (no DB, no network)
         env:
           DATABASE_URL: ""
