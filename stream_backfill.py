@@ -111,6 +111,25 @@ NOT_BACKFILLED_SERIES = (
     "ledger_entry_type witness counters",
 )
 
+# How often the durable mark is actually written to Postgres (2026-12-09,
+# Charlie's follow-up to #271).
+#
+# The mark advances in memory on every ledger, but ledgers close every ~3.86 s
+# (measured), so writing on each one is ~15.5 UPDATEs a minute, every minute,
+# forever — for a value whose only consumer is the next process start.
+# Throttling to once a minute cuts that by ~94% (15.5/min -> 1/min).
+#
+# Why the staleness it introduces is safe, and not merely tolerable: on an
+# unclean exit the mark can trail reality by up to one interval, i.e. ~15
+# ledgers. The next startup therefore replays those ~15 ledgers. The ONLY
+# sink the replay feeds is `events`, which is
+# INSERT ... ON CONFLICT (tx_hash) DO NOTHING — so re-replaying an already
+# recorded ledger inserts nothing. Trailing slightly is strictly better than
+# the alternative error: a mark written AHEAD of what was processed would
+# skip ledgers permanently, and no later run could tell.
+MARK_FLUSH_SECONDS = 60
+MARK_FLUSH_ENV = "STREAM_MARK_FLUSH_SECONDS"
+
 Plan = namedtuple("Plan", "start end count reason")
 
 # reason values
@@ -210,6 +229,40 @@ def missed_range(last_processed, current_validated, complete_ledgers,
         return Plan(None, None, count, MISSING_RANGE)
 
     return Plan(start, end, count, OK)
+
+
+def mark_flush_interval(env=None) -> int:
+    """Flush interval in seconds, from the environment, clamped.
+
+    0 means "write every time" (the pre-throttle behaviour), kept available
+    so the throttle can be turned off without a deploy. Junk falls back to
+    the default rather than disabling the write.
+    """
+    env = os.environ if env is None else env
+    try:
+        v = int(str(env.get(MARK_FLUSH_ENV, MARK_FLUSH_SECONDS)).strip())
+    except Exception:
+        return MARK_FLUSH_SECONDS
+    if v < 0:
+        return 0
+    return min(v, 3600)
+
+
+def should_flush_mark(now, last_flush_at, interval=None) -> bool:
+    """True when the durable mark is due to be written.
+
+    The FIRST flush of a session always goes through (`last_flush_at` None).
+    That matters: a session that dies young would otherwise leave no mark at
+    all, and no mark means the next startup skips the backfill entirely
+    rather than replaying the gap.
+    """
+    interval = mark_flush_interval() if interval is None else interval
+    if last_flush_at is None:
+        return True
+    try:
+        return (float(now) - float(last_flush_at)) >= float(interval)
+    except Exception:
+        return True
 
 
 def advance_mark(current_mark, ledger) -> int:

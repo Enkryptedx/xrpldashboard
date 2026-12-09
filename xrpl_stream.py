@@ -1370,8 +1370,25 @@ def run_session(state):
                     prev = state.get("progress_mark")
                     nxt = stream_backfill.advance_mark(prev, ledger)
                     if nxt != prev:
+                        # In-memory mark stays exact, every ledger.
                         state["progress_mark"] = nxt
-                        pgbridge.advance_stream_progress(_PROGRESS_WORKER, nxt)
+                        # The DB write is THROTTLED (default 60s). Ledgers
+                        # close every ~3.86s, so writing each one was ~15.5
+                        # UPDATEs/min forever for a value only the next
+                        # process start ever reads. A trailing mark is safe:
+                        # the next startup re-replays at most one interval of
+                        # ledgers (~15) and the only replayed sink is
+                        # `events`, which is ON CONFLICT (tx_hash) DO
+                        # NOTHING. Trailing is also the SAFE direction -- a
+                        # mark ahead of what was processed would skip ledgers
+                        # permanently and nothing later could detect it.
+                        now_f = time.time()
+                        if stream_backfill.should_flush_mark(
+                                now_f, state.get("mark_flushed_at")):
+                            pgbridge.advance_stream_progress(
+                                _PROGRESS_WORKER, nxt)
+                            state["mark_flushed_at"] = now_f
+                            state["mark_flushed_value"] = nxt
 
                 for handler in HANDLERS:
                     try:
