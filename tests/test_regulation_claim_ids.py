@@ -26,6 +26,7 @@ from __future__ import annotations
 import os
 import re
 from collections import Counter
+from urllib.parse import urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -138,6 +139,43 @@ def test_repointed_claims_kept_their_ids():
         )
 
 
+def test_sec_exemption_claim_repointed_to_the_federal_register():
+    """Repointed 2026-12-09; the id is deliberately unchanged.
+
+    The sweep now reads the Federal Register API rather than the SEC
+    newsroom. The FR JSON states the order's full title, its 91 FR 60168
+    citation and its docket ids ("Release No. 34-106402", "File No. 4-927"),
+    which are exactly the identifiers this row claims -- so the marker proves
+    the cited document, not merely that a page answered.
+    """
+    by_id = {e["claim_id"]: e for e in _elements()}
+    cid = "sec-innovation-exemption-2026-09-17"
+    assert cid in by_id, f"{cid} missing"
+    el = by_id[cid]
+    assert "federalregister.gov/api/v1/documents/2026-19388" in (el["url"] or ""), (
+        f"{cid} should cite the FR API for doc 2026-19388, got {el['url']}"
+    )
+    assert el["expect"] == "Order Granting Temporary Conditional Exemptive Relief", (
+        f"{cid} marker should be drawn from the FR title, got {el['expect']!r}"
+    )
+
+
+def test_sec_gov_links_stay_visible_to_readers():
+    """Charlie's constraint 2026-12-09: repointing the SWEEP's URL must not
+    remove the agency's own source from the row a human reads. The rule above
+    governs which URL the fetcher reads, not what the page shows."""
+    with open(TEMPLATE, encoding="utf-8") as fh:
+        body = fh.read()
+    for frag in (
+        "sec.gov/newsroom/press-releases/2026-90",
+        "sec.gov/files/rules/exorders/2026/34-106402.pdf",
+    ):
+        assert frag in body, (
+            f"the reader-facing SEC link {frag!r} was dropped from the row; "
+            "the repoint is about the sweep's fetch target only"
+        )
+
+
 # ------------------------------------------------- kinds
 
 def test_every_element_has_a_valid_kind():
@@ -190,15 +228,64 @@ def test_expect_markers_are_not_trivially_short():
             )
 
 
+# Hosts no PRIMARY claim may cite, with the measured reason for each. The
+# sweep is fail-closed, so a source that cannot be read -- or that may stop
+# being readable without notice -- would pin the "sources checked" stamp at
+# "not yet" indefinitely.
+#
+# Measured 2026-12-09 with the sampler's own fetcher
+# (scripts/claim_verify_sampler_walker.py, UA xrpldashboard-claim-verify/1.0):
+#   congress.gov  HTTP 403  -- hard block, reproduced since 2026-10-08
+#   sec.gov       HTTP 200  -- NOT blocked today; listed PREVENTIVELY
+#
+# Recording that honestly matters: sec.gov is on this list for two reasons
+# that do not rest on a 403 we did not observe.
+#   1. Where the SEC issues an exemptive order, the Federal Register text is
+#      the document of record, and the FR API is a stable JSON endpoint that
+#      states the title, the FR citation and the docket ids explicitly.
+#   2. The SEC fronts its estate with an edge that throttles declared
+#      automated clients, so a 200 today is not a guarantee for a daily
+#      fail-closed sweep.
+# The human-facing sec.gov links stay in the row's sources cell -- see
+# test_sec_gov_links_stay_visible_to_readers.
+BLOCKED_PRIMARY_HOSTS = ("congress.gov", "sec.gov")
+
+
+def _blocked_hosts_for(url):
+    """Match on the HOSTNAME, not the raw URL.
+
+    A substring test on the whole URL would also fire on a path or query that
+    merely mentions the host, which is the false positive that makes a guard
+    like this get weakened later.
+    """
+    host = (urlparse(url or "").hostname or "").lower()
+    return [b for b in BLOCKED_PRIMARY_HOSTS
+            if host == b or host.endswith("." + b)]
+
+
 def test_no_primary_claim_points_at_a_known_blocked_host():
-    """congress.gov serves this project 403. Under fail-closed that would
-    pin the stamp at 'not yet' forever, so no primary claim may cite it."""
-    offenders = [e["claim_id"] for e in _elements()
-                 if e["kind"] == "primary" and "congress.gov" in (e["url"] or "")]
+    offenders = [(e["claim_id"], _blocked_hosts_for(e["url"]))
+                 for e in _elements()
+                 if e["kind"] == "primary" and _blocked_hosts_for(e["url"])]
     assert not offenders, (
-        f"primary claims citing congress.gov (403 to us): {offenders}. "
-        "Repoint to govinfo BILLSTATUS, which serves us HTTP 200."
+        f"primary claims citing a blocked or fragile host: {offenders}. "
+        "Repoint congress.gov to govinfo BILLSTATUS and sec.gov to the "
+        "Federal Register API; both serve us HTTP 200. Keep the original "
+        "agency link visible in the row's sources cell instead."
     )
+
+
+def test_blocked_host_matcher_is_host_scoped():
+    """Guards the guard: the matcher must catch subdomains and ignore a
+    mention of the host in a path, or the rule above is either toothless or
+    unusable."""
+    assert _blocked_hosts_for("https://www.sec.gov/files/x.pdf") == ["sec.gov"]
+    assert _blocked_hosts_for("https://www.congress.gov/bill/1") == ["congress.gov"]
+    assert _blocked_hosts_for(
+        "https://www.federalregister.gov/api/v1/documents/2026-19388.json") == []
+    assert _blocked_hosts_for("https://www.govinfo.gov/app/details/sec.gov") == []
+    assert _blocked_hosts_for("https://notsec.gov/x") == []
+    assert _blocked_hosts_for(None) == []
 
 
 # ─────────────── negative claims: anchor + forbidden phrases ───────────────
