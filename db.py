@@ -263,6 +263,32 @@ CREATE TABLE IF NOT EXISTS worker_heartbeat (
     extra         JSONB
 );
 
+-- Durable last-processed-ledger high-water mark for the XRPL stream
+-- (2026-12-09). The startup backfill replays from THIS mark and from
+-- nothing else.
+--
+-- Why not worker_heartbeat.last_ledger: that table is fleet-shared across
+-- several workers and is upsert-one-row-per-worker with no history, and its
+-- last_ledger is a best-effort liveness detail rather than a committed
+-- progress contract. A replay driven off a value nobody guarantees is how
+-- you replay the wrong range.
+--
+-- Why not events.ledger_index: measured over 22,189 healthy ledgers, only
+-- 8.7% appear in events (it stores whale + watchlisted transactions only),
+-- with a max healthy index gap of 139 against a real outage of 80. Gaps in
+-- events are mostly sparsity, not loss, so inferring a gap from it would
+-- manufacture phantom missed ledgers.
+--
+-- The advance is monotonic (GREATEST), so a replay or a late message can
+-- never rewind the mark and cause the same range to be replayed twice.
+CREATE TABLE IF NOT EXISTS stream_ledger_progress (
+    worker                TEXT   PRIMARY KEY,
+    last_processed_ledger BIGINT NOT NULL,
+    updated_ts            BIGINT NOT NULL,
+    backfilled_through    BIGINT,
+    note                  TEXT
+);
+
 CREATE TABLE IF NOT EXISTS amm_ranked_pools (
     id             BIGSERIAL PRIMARY KEY,
     amm_account    TEXT,
@@ -3798,6 +3824,68 @@ def write_amm_pool_event(ts, amm_account, event_type, magnitude_xrp_drops=None):
             )
     except Exception as e:
         _log_err("write_amm_pool_event_failed", e)
+        _drop_writer_conn()
+
+
+def read_stream_progress(worker):
+    """Return the durable last-processed-ledger mark for `worker`, or None.
+
+    Returns None when the table does not exist yet, so the stream runs
+    normally against a database where the 2026-12-09 migration has not been
+    applied. That ordering is deliberate: the code must be safe to deploy
+    BEFORE the DDL is run, and a missing mark means "skip the backfill",
+    never "guess a starting point".
+    """
+    conn = _get_writer_conn()
+    if conn is None:
+        return None
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT last_processed_ledger FROM stream_ledger_progress "
+                "WHERE worker = %s",
+                (worker,),
+            )
+            row = cur.fetchone()
+            return int(row[0]) if row and row[0] is not None else None
+    except Exception as e:
+        # Undefined table is the expected pre-migration case; anything else
+        # is still non-fatal, because losing the mark costs us a backfill,
+        # not the stream.
+        _log_err("read_stream_progress_failed", e)
+        _drop_writer_conn()
+        return None
+
+
+def advance_stream_progress(worker, ledger, backfilled_through=None):
+    """Advance the mark monotonically. Never rewinds.
+
+    GREATEST is load-bearing, not defensive styling: if a late or replayed
+    message could lower the mark, the next startup would compute a gap it has
+    already replayed and feed those ledgers through the handlers a second
+    time.
+    """
+    conn = _get_writer_conn()
+    if conn is None:
+        return
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO stream_ledger_progress "
+                "(worker, last_processed_ledger, updated_ts, backfilled_through) "
+                "VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (worker) DO UPDATE "
+                "SET last_processed_ledger = GREATEST("
+                "        stream_ledger_progress.last_processed_ledger, "
+                "        EXCLUDED.last_processed_ledger), "
+                "    updated_ts = EXCLUDED.updated_ts, "
+                "    backfilled_through = COALESCE("
+                "        EXCLUDED.backfilled_through, "
+                "        stream_ledger_progress.backfilled_through)",
+                (worker, int(ledger), int(time.time()), backfilled_through),
+            )
+    except Exception as e:
+        _log_err("advance_stream_progress_failed", e)
         _drop_writer_conn()
 
 

@@ -29,7 +29,7 @@ Outputs (next to this script):
 """
 
 from xrpl.clients import WebsocketClient
-from xrpl.models.requests import Subscribe, StreamParameter
+from xrpl.models.requests import Subscribe, StreamParameter, ServerInfo, Ledger
 from datetime import datetime, timezone
 import certifi
 import json
@@ -42,6 +42,7 @@ import time
 
 import db as pgbridge
 import stream_watchdog
+import stream_backfill
 
 # Default to certifi's CA bundle if the env doesn't already point somewhere.
 # Without this, wss:// connections fail on stock macOS Python with a cert
@@ -1134,6 +1135,124 @@ HANDLERS = [
 ]
 
 
+# Identity of the progress row. Host-scoped like the heartbeat, so moving the
+# stream between hosts (Mac -> Lenovo, as happened 2026-11-11) starts a fresh
+# mark instead of replaying against another host's progress.
+_PROGRESS_WORKER = f"xrpl_stream:{_HOST_LABEL}"
+
+
+def _replay_handlers():
+    """Only the handlers proven safe to re-run over an already-seen ledger.
+
+    Resolved by NAME from stream_backfill.REPLAY_SAFE rather than hardcoded
+    here, so the exclusion list lives in one place next to the measured
+    reason for each exclusion -- and a test asserts the two agree.
+    """
+    by_name = {h.__name__: h for h in HANDLERS}
+    return [by_name[n] for n in stream_backfill.REPLAY_SAFE if n in by_name]
+
+
+def replay_messages_for_ledger(client, ledger_index):
+    """Fetch one historical ledger from OUR node and yield stream-shaped msgs.
+
+    The handlers were written against live `transactions` stream messages, so
+    the replayed dict has to carry the same keys they read: `transaction`,
+    `meta`, `hash`, `ledger_index`, `validated`. Feeding a differently-shaped
+    dict would silently match nothing and look like a clean backfill.
+    """
+    resp = client.request(Ledger(ledger_index=ledger_index,
+                                 transactions=True, expand=True))
+    result = getattr(resp, "result", None) or {}
+    ledger = result.get("ledger") or {}
+    for entry in ledger.get("transactions") or []:
+        if not isinstance(entry, dict):
+            continue
+        meta = entry.get("metaData") or entry.get("meta") or {}
+        tx = {k: v for k, v in entry.items() if k not in ("metaData", "meta")}
+        yield {
+            "transaction": tx,
+            "meta": meta,
+            "metaData": meta,
+            "hash": entry.get("hash") or tx.get("hash"),
+            "ledger_index": int(ledger_index),
+            "validated": True,
+            "engine_result": (meta or {}).get("TransactionResult"),
+            "type": "transaction",
+            "_replayed": True,
+        }
+
+
+def run_startup_backfill(client, state):
+    """Replay ledgers missed while this process was down, then return.
+
+    Charlie's ruling 2026-12-09: restarts stay automatic, so the code has to
+    make them harmless. The gap is taken from the durable mark only -- never
+    inferred from `events`, which holds just 8.7% of ledgers and whose
+    healthy sparsity gaps (max 139) are larger than a real outage (80).
+    """
+    mark = pgbridge.read_stream_progress(_PROGRESS_WORKER)
+    state["progress_mark"] = mark
+
+    info = (getattr(client.request(ServerInfo()), "result", None) or {})
+    sinfo = info.get("info") or {}
+    server_state = sinfo.get("server_state")
+    complete = (sinfo.get("complete_ledgers") or "")
+    validated = ((sinfo.get("validated_ledger") or {}).get("seq"))
+    # Dec 9 lesson: the stream subscribed while rippled was still syncing and
+    # got zero messages for 4 minutes. 'full'/'proposing' are the only states
+    # whose history we trust for a replay.
+    synced = server_state in ("full", "proposing", "validating")
+
+    if validated is None:
+        log("startup backfill: node reported no validated ledger; skipping")
+        return
+
+    plan = stream_backfill.missed_range(mark, validated, complete,
+                                        node_synced=synced)
+
+    if plan.reason != stream_backfill.OK:
+        log(f"startup backfill: no replay ({plan.reason}; "
+            f"mark={mark} validated={validated} gap={plan.count} "
+            f"server_state={server_state})")
+        # Establish the mark so the NEXT restart has a lower bound, even
+        # though this one could not replay.
+        if mark is None:
+            pgbridge.advance_stream_progress(_PROGRESS_WORKER, validated)
+            state["progress_mark"] = validated
+        return
+
+    handlers = _replay_handlers()
+    log(f"startup backfill: replaying ledgers {plan.start}-{plan.end} "
+        f"({plan.count}) through {[h.__name__ for h in handlers]}; "
+        f"excluded={sorted(stream_backfill.REPLAY_EXCLUDED)}")
+
+    replayed = txns = 0
+    for idx in range(plan.start, plan.end + 1):
+        try:
+            for msg in replay_messages_for_ledger(client, idx):
+                txns += 1
+                for handler in handlers:
+                    try:
+                        handler(msg, state)
+                    except Exception as e:
+                        log(f"backfill handler {handler.__name__} error: {e}")
+            replayed += 1
+        except Exception as e:
+            # Stop at the first unreadable ledger and keep the mark at the
+            # last fully-replayed one, so we never record progress over a
+            # ledger we did not actually process.
+            log(f"startup backfill: ledger {idx} failed ({e}); stopping replay")
+            break
+
+    through = plan.start + replayed - 1 if replayed else mark
+    if replayed:
+        pgbridge.advance_stream_progress(_PROGRESS_WORKER, through,
+                                         backfilled_through=through)
+        state["progress_mark"] = stream_backfill.advance_mark(mark, through)
+    log(f"startup backfill: done, {replayed}/{plan.count} ledgers, "
+        f"{txns} txns, mark now {state.get('progress_mark')}")
+
+
 def run_session(state):
     """
     One websocket session. Returns when the connection drops; caller
@@ -1157,6 +1276,16 @@ def run_session(state):
     txns_at_last_heartbeat = state.get("txns_seen", 0)
 
     with WebsocketClient(XRPL_WS_NODE) as client:
+        # Replay what we missed while down, BEFORE subscribing. Ordering is
+        # the whole point: subscribing first would start the live feed at the
+        # current ledger and the gap would be lost for good.
+        try:
+            run_startup_backfill(client, state)
+        except Exception as e:
+            # A failed backfill must never stop the stream from starting --
+            # a gap is bad, no live feed is worse.
+            log(f"startup backfill error (continuing to subscribe): {e}")
+
         client.send(Subscribe(streams=[StreamParameter.TRANSACTIONS]))
         log("subscribed to transactions stream")
 
@@ -1235,6 +1364,14 @@ def run_session(state):
                 ledger = msg.get("ledger_index") or tx.get("ledger_index")
                 if ledger:
                     state["last_ledger_index"] = ledger
+                    # Durable, monotonic mark. Advanced only when the ledger
+                    # index actually moves, so this is a handful of writes a
+                    # minute rather than one per transaction.
+                    prev = state.get("progress_mark")
+                    nxt = stream_backfill.advance_mark(prev, ledger)
+                    if nxt != prev:
+                        state["progress_mark"] = nxt
+                        pgbridge.advance_stream_progress(_PROGRESS_WORKER, nxt)
 
                 for handler in HANDLERS:
                     try:

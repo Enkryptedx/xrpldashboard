@@ -2275,3 +2275,21 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_stream_watchdog_startup_grace.py -q
+
+      # Stream startup ledger backfill (2026-12-09). Charlie's ruling: the
+      # Lenovo keeps patching and restarting itself, so restarts must become
+      # harmless rather than rarer. Two properties are load-bearing and both
+      # are asserted here. (1) The gap comes from the durable mark ONLY --
+      # measured, `events` holds just 8.7% of ledgers and its healthy
+      # sparsity gaps (max 139) exceed a real outage (80), so an
+      # events-driven detector would replay thousands of phantom ledgers.
+      # (2) No double-counting: only whale_handler/`events` is replay-safe
+      # (ON CONFLICT (tx_hash) DO NOTHING); token_volume, amm_pool_events,
+      # tx_type_counts and tx_pulse are additive or unkeyed and are
+      # explicitly excluded, each with its measured reason. Also pins that
+      # the backfill runs BEFORE Subscribe and that the mark never rewinds.
+      # Pure helper import + text assertions: no DB, no network, no `import app`.
+      - name: stream startup backfill replays from the mark, not events (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_stream_backfill.py -q
