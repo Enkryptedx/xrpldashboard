@@ -167,8 +167,99 @@ def test_loadtest_substring_risk_is_acknowledged():
     )
 
 
+# ── 2026-12-08 additions (Charlie, from the Dec 2-8 traffic report) ──────
+# Two self-declaring crawlers that were landing in the report's
+# "unlisted/behavioural" remainder. Both were ALREADY is_bot=TRUE on every
+# row all-time (stylecrawl-pilot 1,110 hits / 1 hash / 866 paths, one day
+# 2026-12-07; DataForSeoBot 8,469 hits / 48 hashes / 1,457 paths, 2026-07-31
+# to 2026-12-05), contributing 0 human pv and 0 human visitors. So this pair
+# is a LABELING fix, not a human-count fix -- the same situation as the
+# 2026-10-26 pair above. These tests pin that reasoning as well as the match.
+#
+# The stylecrawl-pilot UA carries a berkeley.edu contact address; the local
+# part is redacted here because the fragment match does not need it and the
+# repo should not carry a third party's e-mail. The matched prefix is real.
+DEC_2026_BOT_UAS = (
+    "stylecrawl-pilot/0.1 (+redacted@berkeley.edu)",
+    "Mozilla/5.0 (compatible; DataForSeoBot/1.0; "
+    "+https://dataforseo.com/dataforseo-bot)",
+)
+DEC_2026_FRAGMENTS = ("stylecrawl-pilot", "DataForSeoBot")
+
+
+def test_dec_2026_bot_fragments_are_declared():
+    for frag in DEC_2026_FRAGMENTS:
+        assert frag in paf.KNOWN_BOT_UA_FRAGMENTS, (
+            f"{frag!r} missing from KNOWN_BOT_UA_FRAGMENTS"
+        )
+
+
+def test_dec_2026_bot_uas_are_excluded_by_the_shared_clause():
+    """Asserted against the rendered clause, not a hand-written LIKE, so this
+    breaks if the clause stops covering KNOWN_BOT_UA_FRAGMENTS."""
+    clause = paf.sql_not_bot_ua_clause("p")
+    for frag in DEC_2026_FRAGMENTS:
+        assert f"NOT ILIKE '%{frag}%'" in clause, (
+            f"clause does not exclude {frag!r}"
+        )
+
+
+def test_dec_2026_bot_uas_match_their_fragment_case_insensitively():
+    """ILIKE is case-insensitive and the fragments are substrings; the real
+    observed UA strings must each be matched by at least one entry."""
+    for ua in DEC_2026_BOT_UAS:
+        hit = [f for f in paf.KNOWN_BOT_UA_FRAGMENTS
+               if f.lower() in ua.lower()]
+        assert hit, f"no KNOWN_BOT_UA_FRAGMENTS entry matches {ua!r}"
+
+
+def test_dec_2026_fragments_do_not_catch_real_browser_uas():
+    """Both fragments are long and product-specific, so the false-positive
+    risk is low -- but pin it, because the tuple is matched as a substring."""
+    real = (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+        "(KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/154.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) "
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148",
+    )
+    for ua in real:
+        for frag in DEC_2026_FRAGMENTS:
+            assert frag.lower() not in ua.lower(), (
+                f"{frag!r} would wrongly exclude real reader UA {ua!r}"
+            )
+
+
+def test_dec_2026_additions_are_documented_as_labeling_only():
+    """Pins the REASONING, not just the match.
+
+    Both UAs were already is_bot=TRUE on every row, so adding them changes no
+    published human number. A future reader must not mistake this for a fixed
+    human-count leak and go looking for a corresponding figure change.
+    """
+    src = open(os.path.join(ROOT, "public_analytics_filters.py")).read()
+    assert "stylecrawl-pilot" in src and "DataForSeoBot" in src
+    assert "labeling change only" in src, (
+        "the module must record that the 2026-12-08 pair was already "
+        "is_bot=TRUE and that this is a labeling change, not a count fix"
+    )
+
+
 TESTS = [
     ("new_bot_fragments_are_declared", test_new_bot_fragments_are_declared),
+    ("dec_2026_bot_fragments_are_declared",
+     test_dec_2026_bot_fragments_are_declared),
+    ("dec_2026_bot_uas_are_excluded_by_the_shared_clause",
+     test_dec_2026_bot_uas_are_excluded_by_the_shared_clause),
+    ("dec_2026_bot_uas_match_their_fragment_case_insensitively",
+     test_dec_2026_bot_uas_match_their_fragment_case_insensitively),
+    ("dec_2026_fragments_do_not_catch_real_browser_uas",
+     test_dec_2026_fragments_do_not_catch_real_browser_uas),
+    ("dec_2026_additions_are_documented_as_labeling_only",
+     test_dec_2026_additions_are_documented_as_labeling_only),
     ("observed_bot_uas_are_excluded_by_the_shared_clause",
      test_observed_bot_uas_are_excluded_by_the_shared_clause),
     ("observed_bot_uas_match_their_fragment_case_insensitively",
