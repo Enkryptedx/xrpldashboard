@@ -126,6 +126,24 @@ KNOWN_BOT_UA_FRAGMENTS = (
     "TalarionSearchBot",      # research crawler, self-declares a contact
                               # email in its UA string
     "ibou-search",            # declared SEO/search crawler
+    # Added 2026-12-08 (Charlie, from the Dec 2-8 vs Nov 25-Dec 1 traffic
+    # report's UNLISTED top-UA table). Same situation as the 2026-10-26 pair
+    # above: BOTH were ALREADY is_bot=TRUE on EVERY row all-time, so the
+    # human pv/visitors they contribute is 0/0 and there was NO human-count
+    # leak to fix. This is a labeling change only -- it stops a UA-fragment
+    # CASE breakdown dumping them into the "unlisted/behavioural" remainder.
+    # Both self-declare: one carries a contact address, the other a URL.
+    "stylecrawl-pilot",       # academic crawler, UA carries a berkeley.edu
+                              # contact address. All-time 1,110 hits / 1
+                              # visitor hash / 866 distinct paths, single day
+                              # 2026-12-07, every row is_bot=TRUE.
+    "DataForSeoBot",          # declared commercial SEO crawler, UA carries
+                              # its +https:// URL. All-time 8,469 hits / 48
+                              # visitor hashes / 1,457 distinct paths,
+                              # 2026-07-31 to 2026-12-05, every row
+                              # is_bot=TRUE. Matched case-insensitively as a
+                              # substring, consistent with the rest of this
+                              # tuple.
 )
 
 
