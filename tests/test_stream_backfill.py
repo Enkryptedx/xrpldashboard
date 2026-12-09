@@ -38,6 +38,9 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)
 
 from stream_backfill import (  # noqa: E402
+    MARK_FLUSH_SECONDS,
+    mark_flush_interval,
+    should_flush_mark,
     DEFAULT_REPLAY_CAP,
     MISSING_RANGE,
     NO_GAP,
@@ -222,6 +225,86 @@ def test_the_stream_replays_exactly_the_declared_safe_set():
         src.index("Subscribe(streams=[StreamParameter.TRANSACTIONS])"), (
         "the backfill must be invoked BEFORE Subscribe"
     )
+
+
+# ---------------------------------------------- the 60s mark-write throttle
+#
+# Follow-up to #271 (Charlie, 2026-12-09). The mark advances in memory every
+# ledger, but ledgers close every ~3.86 s, so writing each one was ~15.5
+# UPDATEs a minute forever for a value only the next process start reads.
+
+def test_the_default_throttle_is_one_minute():
+    assert MARK_FLUSH_SECONDS == 60
+
+
+def test_the_first_flush_of_a_session_always_goes_through():
+    """A session that dies young must still leave a mark. No mark means the
+    next startup SKIPS the backfill entirely rather than replaying the gap,
+    so withholding the first write would be the costly choice."""
+    assert should_flush_mark(1000.0, None, interval=60) is True
+
+
+def test_writes_inside_the_interval_are_suppressed():
+    assert should_flush_mark(1000.0, 1000.0, interval=60) is False
+    assert should_flush_mark(1059.0, 1000.0, interval=60) is False
+
+
+def test_the_write_happens_once_the_interval_has_elapsed():
+    assert should_flush_mark(1060.0, 1000.0, interval=60) is True
+    assert should_flush_mark(5000.0, 1000.0, interval=60) is True
+
+
+def test_a_minute_of_ledgers_collapses_to_one_write():
+    """Measured cadence 3.86 s. Over 60 s that is ~15 ledger advances; the
+    throttle must turn them into exactly one durable write."""
+    last = None
+    writes = 0
+    t = 1000.0
+    for _ in range(16):
+        if should_flush_mark(t, last, interval=60):
+            writes += 1
+            last = t
+        t += 3.86
+    assert writes == 1, f"expected 1 write across ~60s, got {writes}"
+
+
+def test_throttle_env_override_zero_restores_write_every_time():
+    """0 is an escape hatch: it turns the throttle off without a deploy."""
+    assert mark_flush_interval({"STREAM_MARK_FLUSH_SECONDS": "0"}) == 0
+    assert should_flush_mark(1000.0, 1000.0, interval=0) is True
+
+
+def test_throttle_env_override_and_junk_fallback():
+    assert mark_flush_interval({"STREAM_MARK_FLUSH_SECONDS": "120"}) == 120
+    assert mark_flush_interval({"STREAM_MARK_FLUSH_SECONDS": "junk"}) == \
+        MARK_FLUSH_SECONDS
+    assert mark_flush_interval({}) == MARK_FLUSH_SECONDS
+    assert mark_flush_interval({"STREAM_MARK_FLUSH_SECONDS": "-5"}) == 0
+    assert mark_flush_interval({"STREAM_MARK_FLUSH_SECONDS": "999999"}) <= 3600
+
+
+def test_a_garbage_timestamp_flushes_rather_than_stalling():
+    """Fail toward writing: a stuck throttle would silently stop maintaining
+    the mark, and the staleness would only surface as a lost gap."""
+    assert should_flush_mark("junk", 1000.0, interval=60) is True
+
+
+def test_the_stream_throttles_the_write_but_not_the_in_memory_mark():
+    """Locks the real call site. The exact mark must still be kept per ledger
+    (so the backfill range is right) while only the DB write is gated.
+    """
+    with open(os.path.join(REPO, "xrpl_stream.py"), encoding="utf-8") as fh:
+        src = fh.read()
+    assert "should_flush_mark" in src, "the DB write is not throttled"
+    # in-memory assignment must NOT sit behind the throttle check
+    assign = src.index('state["progress_mark"] = nxt')
+    gate = src.index("stream_backfill.should_flush_mark")
+    assert assign < gate, (
+        "the in-memory mark must be updated before/outside the flush gate, "
+        "otherwise the replay range goes stale too"
+    )
+    # the throttled write must record when it last flushed, or it fires every time
+    assert 'state["mark_flushed_at"]' in src
 
 
 def test_every_declared_handler_name_exists_in_the_stream():
