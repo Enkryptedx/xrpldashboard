@@ -2239,3 +2239,17 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_snapshots_discovery_index.py -q
+
+      # CFTC comment windows describe themselves from their own close dates
+      # (2026-12-09). Both /regulation lines typed "is open for public
+      # comment until <date>" as prose, so from 2026-12-15 the page would
+      # have invited comments on FR 2026-20888 after its window shut, with
+      # nothing scheduled to notice. The lead is now computed from
+      # comments_close_on; the close date itself still reads as open, since
+      # an FR window closes at the END of that date. The call site is
+      # asserted by AST so the route cannot drift back to prose.
+      # Pure helper import + text/AST: no DB, no network, no `import app`.
+      - name: CFTC comment-period dates are computed, not typed (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_regulation_comment_periods.py -q

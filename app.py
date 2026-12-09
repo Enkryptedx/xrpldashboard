@@ -47,6 +47,7 @@ from xrp_price import fetch_xrp_price_cached
 from total_supply import fetch_total_supply_cached, XRP_DESIGN_SUPPLY_FALLBACK
 import amendments_state
 from amendments_state import fetch_amendments_state_cached
+from regulation_comment_periods import regulation_comment_phrases
 import network_state
 from network_state import fetch_network_state_cached, build_unl_diff_view
 from credentials_state import get_credentials_state
@@ -7370,6 +7371,12 @@ def regulation():
         days_since=days_since,
         cloture_when_full=cloture_when_full,
         cloture_date_iso=CLARITY_CLOTURE_DATE,
+        # CFTC comment-window status, COMPUTED from each notice's
+        # comments_close_on rather than typed as prose (2026-12-09). Both
+        # lines used to say "is open for public comment until <date>"
+        # literally, so the day after a window closed the page kept
+        # inviting comments on a rulemaking that had stopped taking them.
+        comment_phrases=regulation_comment_phrases(),
     )
 
 
