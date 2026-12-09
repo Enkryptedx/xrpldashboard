@@ -2258,3 +2258,20 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_regulation_comment_periods.py -q
+
+      # xrpl_stream's in-process `ws-watchdog` thread killed the stream 180s
+      # after a `subscribe` ack with ZERO stream messages (2026-12-09
+      # 06:47:51Z; same 3m00s shape 2026-11-11 and twice 2026-11-14), because
+      # last_msg_at was seeded at connect and the node had not begun
+      # publishing. The kill decision is now the pure
+      # stream_watchdog.should_kill_for_idle(), with a startup grace bounded
+      # BOTH by N stream messages and by M seconds since connect. Four AST
+      # assertions lock the live thread to that helper and keep the subscribe
+      # ack from counting as a stream message, so the tests cannot pass
+      # against a dead copy of the logic; the clamp tests make a permanently
+      # disabled watchdog unconfigurable. Pure helper import + AST: no DB, no
+      # network, no socket.
+      - name: stream watchdog startup grace cannot kill or disable (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_stream_watchdog_startup_grace.py -q

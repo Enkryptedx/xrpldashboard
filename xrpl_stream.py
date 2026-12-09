@@ -41,6 +41,7 @@ import socket
 import time
 
 import db as pgbridge
+import stream_watchdog
 
 # Default to certifi's CA bundle if the env doesn't already point somewhere.
 # Without this, wss:// connections fail on stock macOS Python with a cert
@@ -53,15 +54,27 @@ RECONNECT_BACKOFF_BASE = 2.0
 RECONNECT_BACKOFF_MAX = 60.0
 HEARTBEAT_EVERY_SECONDS = 300   # write a heartbeat log line every 5 min
 STATE_SAVE_EVERY_SECONDS = 60   # persist counters to disk every minute
-IDLE_KILL_SECONDS = 180         # force-close session if no msg in this window
-                                # Raised from 90s → 180s on 2026-09-08 after
-                                # 2 benign restarts (Sep 07 18:58Z, Sep 08 13:58Z)
-                                # traced to rippled consensus-`establish` phases
-                                # legitimately quieting the tx-subscribe channel
-                                # for 100-150s. Ledger-stream subscription
-                                # (proper fix, adds ~4s heartbeat) queued for
-                                # post-freeze — see triage/WATCHDOG_V2_PLAN.md.
+# Watchdog knobs. The decision itself lives in stream_watchdog.py (pure, no
+# third-party imports) so it is testable without a socket or a node; these
+# names stay here because the rest of this file and its logs read them.
+#
+# IDLE_KILL_SECONDS was raised from 90s → 180s on 2026-09-08 after 2 benign
+# restarts (Sep 07 18:58Z, Sep 08 13:58Z) traced to rippled consensus-`establish`
+# phases legitimately quieting the tx-subscribe channel for 100-150s.
+# Ledger-stream subscription (proper fix, adds ~4s heartbeat) queued for
+# post-freeze — see triage/WATCHDOG_V2_PLAN.md.
+#
+# STARTUP grace added 2026-12-09: the watchdog exited 180s after a `subscribe`
+# ack with ZERO stream messages, because last_msg_at is seeded at connect and
+# the node had not begun publishing yet (06:47:51Z; same 3m00s shape on Nov 11
+# and twice on Nov 14). All three are env-overridable and clamped — see
+# stream_watchdog.py for the bounds and why both of them are required.
+WATCHDOG = stream_watchdog.SETTINGS
+IDLE_KILL_SECONDS = WATCHDOG.idle_kill_seconds              # default 180
+WATCHDOG_STARTUP_GRACE_SECONDS = WATCHDOG.startup_grace_seconds  # default 600
+WATCHDOG_MIN_MESSAGES = WATCHDOG.min_messages               # default 5
 WATCHDOG_TICK_SECONDS = 10      # how often the watchdog checks for idle
+WATCHDOG_GRACE_LOG_EVERY_SECONDS = 60   # throttle the "still in grace" line
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 INCREMENTAL_AMM_PATH = os.path.join(HERE, "amm_index_incremental.json")
@@ -1130,6 +1143,13 @@ def run_session(state):
     if no message arrives for IDLE_KILL_SECONDS. Without this, a silently
     dead socket can stall the iterator indefinitely (no exception raised),
     bypassing the reconnect loop entirely.
+
+    During startup the kill is held off until the stream proves itself —
+    WATCHDOG_MIN_MESSAGES stream messages, or WATCHDOG_STARTUP_GRACE_SECONDS
+    since connect, whichever comes first. The `subscribe` ack does not count:
+    it refreshes `last_msg_at` but is a 'response', not a stream message.
+    The decision is stream_watchdog.should_kill_for_idle(); this thread owns
+    no copy of it.
     """
     log(f"connecting to {XRPL_WS_NODE}")
     last_heartbeat = time.time()
@@ -1157,21 +1177,43 @@ def run_session(state):
             },
         )
 
-        last_msg_at = [time.time()]
+        connected_at = time.time()
+        last_msg_at = [connected_at]
+        # STREAM messages only — the subscribe ack is excluded on purpose.
+        stream_msgs_seen = [0]
         watchdog_stop = threading.Event()
+        log(f"watchdog: idle_kill={IDLE_KILL_SECONDS}s "
+            f"startup_grace={WATCHDOG_STARTUP_GRACE_SECONDS}s "
+            f"min_messages={WATCHDOG_MIN_MESSAGES}")
 
         def watchdog():
+            last_grace_log = [0.0]
             while not watchdog_stop.wait(WATCHDOG_TICK_SECONDS):
-                idle = time.time() - last_msg_at[0]
-                if idle > IDLE_KILL_SECONDS:
-                    log(f"watchdog: no msg in {idle:.0f}s — closing socket and exiting for launchd restart")
-                    try:
-                        client.close()
-                    except Exception as e:
-                        log(f"watchdog close error: {e}")
-                    # client.close() alone doesn't unblock the iterator on a
-                    # silently dead socket; hard-exit so launchd KeepAlive restarts.
-                    os._exit(1)
+                now = time.time()
+                idle = now - last_msg_at[0]
+                if not stream_watchdog.should_kill_for_idle(
+                    now, connected_at, last_msg_at[0], stream_msgs_seen[0],
+                    settings=WATCHDOG,
+                ):
+                    if (idle > IDLE_KILL_SECONDS
+                            and now - last_grace_log[0] >= WATCHDOG_GRACE_LOG_EVERY_SECONDS):
+                        log(f"watchdog: idle {idle:.0f}s but holding — startup grace "
+                            f"(stream msgs {stream_msgs_seen[0]}/{WATCHDOG_MIN_MESSAGES}, "
+                            f"{now - connected_at:.0f}s/{WATCHDOG_STARTUP_GRACE_SECONDS}s "
+                            f"since connect)")
+                        last_grace_log[0] = now
+                    continue
+                log(f"watchdog: no msg in {idle:.0f}s "
+                    f"(stream msgs seen {stream_msgs_seen[0]}, "
+                    f"{now - connected_at:.0f}s since connect) "
+                    f"— closing socket and exiting for launchd restart")
+                try:
+                    client.close()
+                except Exception as e:
+                    log(f"watchdog close error: {e}")
+                # client.close() alone doesn't unblock the iterator on a
+                # silently dead socket; hard-exit so launchd KeepAlive restarts.
+                os._exit(1)
 
         wd = threading.Thread(target=watchdog, daemon=True, name="ws-watchdog")
         wd.start()
@@ -1184,6 +1226,9 @@ def run_session(state):
                 if msg.get("type") == "response":
                     continue
 
+                # Releases the watchdog's startup grace once it reaches
+                # WATCHDOG_MIN_MESSAGES — proof the node is actually publishing.
+                stream_msgs_seen[0] += 1
                 state["txns_seen"] = state.get("txns_seen", 0) + 1
 
                 tx = extract_tx(msg)
