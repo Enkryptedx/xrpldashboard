@@ -2218,3 +2218,24 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_regulation_audit_cleanup.py -q
+
+      # /check lookup-cost instrumentation (page_views.had_q) + the steer to
+      # the /check.json twin (Link header, robots.txt, llms.txt). Two
+      # load-bearing properties are asserted structurally: the pasted q VALUE
+      # can never reach the DB (AST: _had_q is only ever None or bool(...)),
+      # and had_q never shares an expression with is_bot. Also pins the
+      # rollback-order property -- log_page_view omits the column until the
+      # boot probe proves it, so a pending migration cannot drop pageviews.
+      # Pure text + AST: no DB, no network, no `import app`.
+      - name: check had_q instrumentation and JSON-twin steer (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_check_hadq_and_steer.py -q
+
+      # /.well-known/snapshots/ discovery index. The completeness test is
+      # computed from this repo's own @app.route decorators, so a new sibling
+      # artifact cannot ship without being advertised in the index.
+      - name: snapshots discovery index lists every sibling (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_snapshots_discovery_index.py -q

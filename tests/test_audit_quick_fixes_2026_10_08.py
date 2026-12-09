@@ -90,7 +90,20 @@ def test_changes_signed_snapshots_link_points_at_existing_route():
     import app
     rules = {r.rule for r in app.app.url_map.iter_rules()}
     assert "/snapshots/" in rules
-    assert "/.well-known/snapshots/" not in rules
+    # 2026-12-08 (Charlie): the fourth assertion here used to be
+    #     assert "/.well-known/snapshots/" not in rules
+    # which encoded a then-true FACT rather than this test's rule. The
+    # 2026-10-08 finding was that /changes linked to /.well-known/snapshots/
+    # and got a 404, and the fix was to repoint the HUMAN link at /snapshots/.
+    # That rule is fully covered by the three assertions above, and none of
+    # them moved.
+    #
+    # /.well-known/snapshots/ now exists deliberately, as a machine-readable
+    # discovery index (chain head, pubkey URLs, date range, verify URL) --
+    # it was still 404ing 254 times in Dec 2-8, 173 of them human, at a steady
+    # 17-49/day. Asserting its absence would now block that fix while proving
+    # nothing about the link in changes.html.
+    # Guard for the index itself: tests/test_snapshots_discovery_index.py.
 
 
 def test_coverage_accountroot_seed_and_remap():

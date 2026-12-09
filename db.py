@@ -365,6 +365,19 @@ ALTER TABLE page_views ADD COLUMN IF NOT EXISTS status SMALLINT;
 -- NULL (not FALSE) on navigations and on every row written before this
 -- column landed, matching how is_bot is stored. No history rewrite.
 ALTER TABLE page_views ADD COLUMN IF NOT EXISTS is_poll BOOLEAN;
+-- had_q: on the /check surface only, TRUE when the request carried a non-empty
+-- ?q= lookup, FALSE when it did not. NEVER the value itself. Added 2026-12-08.
+-- Reason: /check without q is a template render (no PG, no node call), while
+-- /check?q=<addr> costs 1 Postgres read + >=1 XRPL node call. `path` stores no
+-- query string, so the Dec 2-4 fetcher (20,306 human pv on /check) either cost
+-- ~55,690 node calls over seven days or zero -- a 55,690x uncertainty that
+-- blocked any rate-limit decision. This boolean closes it.
+-- HAD_Q IS NOT A BOT SIGNAL: it must never imply is_bot, never reduce a
+-- visitor's human status, and never feed a bot or crawler rule. Opening /check
+-- without pasting anything is a reader, not a scraper.
+-- NULL off the /check surface and on every row written before this column
+-- landed -- unknown, not "no". No history rewrite, same as is_bot / is_poll.
+ALTER TABLE page_views ADD COLUMN IF NOT EXISTS had_q BOOLEAN;
 CREATE INDEX IF NOT EXISTS page_views_ts_idx ON page_views (ts DESC);
 CREATE INDEX IF NOT EXISTS page_views_path_ts_idx
     ON page_views (path, ts DESC);
@@ -2705,6 +2718,69 @@ def ensure_page_views_is_poll_column():
             _log_err("ensure_page_views_is_poll_column_lock_timeout", e)
         else:
             _log_err("ensure_page_views_is_poll_column_failed", e)
+        return False
+
+
+# had_q column presence.
+#
+# NO BOOT-TIME DDL (Charlie ruling 2026-12-08, same rule as #236 and the
+# wallet_summary deploy_sha column): this process NEVER issues ALTER TABLE.
+# page_views.had_q comes only from the deliberate migration in
+# migrations/2026_12_08_page_views_had_q.sql, applied by the owner, after a
+# schema-only backup.
+#
+# So the writer has to tolerate the column's absence instead. This is a cached
+# READ-ONLY probe of information_schema -- never DDL:
+#
+#   * a positive result is cached for the life of the process (the column
+#     cannot disappear while we are using it, and if it is dropped the next
+#     INSERT simply fails into log_page_view's existing except, costing that
+#     one row rather than every row);
+#   * a negative result is re-probed at most every 10 minutes, so the column
+#     starts being recorded shortly after the migration lands WITHOUT needing
+#     a deploy or a restart -- and at worst one extra cheap query per 10 min.
+#
+# That is what makes the rollback order-independent in both directions: the
+# migration may be applied or reverted with this code deployed either way, and
+# the only consequence is whether had_q is recorded. A writer that ASSUMED the
+# column would instead turn a pending or reverted migration into total loss of
+# page_views ingest.
+_HAD_Q_STATE = None        # None = never probed; True/False once known
+_HAD_Q_PROBED_AT = 0.0
+_HAD_Q_REPROBE_SECONDS = 600
+
+
+def page_views_has_had_q() -> bool:
+    """Whether page_views.had_q exists. Cached, read-only, never DDL.
+
+    Fail-closed: any uncertainty returns False, which means had_q is not
+    recorded for that row. Losing the boolean is acceptable; losing the
+    pageview is not.
+    """
+    global _HAD_Q_STATE, _HAD_Q_PROBED_AT
+    if _HAD_Q_STATE is True:
+        return True
+    if (_HAD_Q_STATE is False
+            and (time.time() - _HAD_Q_PROBED_AT) < _HAD_Q_REPROBE_SECONDS):
+        return False
+    if not pg_available():
+        return False
+    try:
+        with pg_connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_name = 'page_views' "
+                    "AND column_name = 'had_q'"
+                )
+                found = cur.fetchone() is not None
+        _HAD_Q_STATE = found
+        _HAD_Q_PROBED_AT = time.time()
+        return found
+    except Exception as e:  # noqa: BLE001 - ingest must not break on this
+        # Do NOT cache a transient failure as a negative; just decline this
+        # row and let the next call re-probe.
+        _log_err("page_views_has_had_q_probe_failed", e)
         return False
 
 
@@ -9639,7 +9715,7 @@ def _bot_filter_sql_lite(kind):
 def log_page_view(path, visitor_hash=None, referrer=None,
                   user_agent=None, country=None, utm_source=None,
                   ip_day_hash=None, region_code=None, status=None,
-                  is_bot=None, is_poll=None):
+                  is_bot=None, is_poll=None, had_q=None):
     """Insert one page-view row. Best-effort: never raises. Uses the
     cached writer connection (same pattern as worker writes) so we don't
     eat connection-setup latency on every request.
@@ -9657,16 +9733,34 @@ def log_page_view(path, visitor_hash=None, referrer=None,
         return
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO page_views "
-                "(ts, path, visitor_hash, referrer, user_agent, country, "
-                " utm_source, ip_day_hash, region_code, status, is_bot, "
-                " is_poll) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (int(time.time()), path, visitor_hash,
-                 referrer, user_agent, country, utm_source, ip_day_hash,
-                 region_code, status, is_bot, is_poll),
-            )
+            # had_q is named ONLY once the read-only probe has proven the
+            # column exists. Two statements rather than one, deliberately: a
+            # pending or reverted migration must cost us the had_q value,
+            # never the whole pageview row. No DDL is issued from here or
+            # from boot -- the column arrives via the owner-run migration.
+            if page_views_has_had_q():
+                cur.execute(
+                    "INSERT INTO page_views "
+                    "(ts, path, visitor_hash, referrer, user_agent, country, "
+                    " utm_source, ip_day_hash, region_code, status, is_bot, "
+                    " is_poll, had_q) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+                    "%s)",
+                    (int(time.time()), path, visitor_hash,
+                     referrer, user_agent, country, utm_source, ip_day_hash,
+                     region_code, status, is_bot, is_poll, had_q),
+                )
+            else:
+                cur.execute(
+                    "INSERT INTO page_views "
+                    "(ts, path, visitor_hash, referrer, user_agent, country, "
+                    " utm_source, ip_day_hash, region_code, status, is_bot, "
+                    " is_poll) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (int(time.time()), path, visitor_hash,
+                     referrer, user_agent, country, utm_source, ip_day_hash,
+                     region_code, status, is_bot, is_poll),
+                )
     except Exception as e:
         _log_err("log_page_view_failed", e)
         _drop_writer_conn()
