@@ -2488,6 +2488,43 @@ def _agent_tier_audit_header(response):
 _HAD_Q_PATHS = ("/check", "/check.json")
 
 
+# Stage 0 provenance (2026-12-10, Charlie approved). Hosts that mean "this
+# request came in through OUR Cloudflare zone". Derived from SITE_URL rather
+# than typed, so a config change cannot leave a stale literal here.
+#
+# OBSERVATION ONLY. trusted_provenance is NOT a security boundary: Host is
+# client-settable, so this measures traffic SHAPE, it authenticates nothing.
+# The real check is Stage 1's zone-injected secret header, which is
+# deliberately not built yet -- we decide after a week of this data.
+#
+# Why it is needed: measured 2026-12-10, xrpldashboard.onrender.com answers
+# 200, and the zone logged ~6.4k GETs for Dec 2-5 while the origin logged
+# 55,363 /check GETs alone. page_views had no host or cf_ray column, so that
+# ~49k gap could not be attributed per request.
+def _zone_hosts():
+    from urllib.parse import urlparse as _up
+    h = (_up(SITE_URL).hostname or "xrpldashboard.com").lower()
+    bare = h[4:] if h.startswith("www.") else h
+    return (bare, "www." + bare)
+
+
+_ZONE_HOSTS = _zone_hosts()
+
+
+def _provenance_fields():
+    """(host, cf_ray, trusted_provenance) for the current request.
+
+    The predicate itself lives in db.is_trusted_provenance so the tests
+    exercise the real rule rather than a copy: cf_ray presence alone is NOT
+    sufficient, because *.onrender.com sits behind Render's own Cloudflare
+    account and returns a cf-ray too (measured 2026-12-10).
+    """
+    host = (request.host or "").strip().lower()[:120] or None
+    cf_ray = (request.headers.get("CF-Ray") or "").strip()[:64] or None
+    trusted = db.is_trusted_provenance(host, cf_ray, _ZONE_HOSTS)
+    return host, cf_ray, trusted
+
+
 @app.after_request
 def _check_alternate_link(response):
     """Advertise the machine twin from the HTML page (2026-12-08).
@@ -2619,6 +2656,7 @@ def _log_page_view(response):
         _had_q = None
         if path in _HAD_Q_PATHS:
             _had_q = bool((request.args.get("q") or "").strip())
+        _host, _cf_ray, _trusted = _provenance_fields()
         db.log_page_view(
             path=path[:300],
             visitor_hash=_visitor_hash(ip, ua),
@@ -2632,6 +2670,9 @@ def _log_page_view(response):
             is_bot=True if _self_probe else None,
             is_poll=_poll_flag,
             had_q=_had_q,
+            host=_host,
+            cf_ray=_cf_ray,
+            trusted_provenance=_trusted,
         )
     except Exception:
         # Logging must never break a page render.

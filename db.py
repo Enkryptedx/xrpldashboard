@@ -404,6 +404,22 @@ ALTER TABLE page_views ADD COLUMN IF NOT EXISTS is_poll BOOLEAN;
 -- NULL off the /check surface and on every row written before this column
 -- landed -- unknown, not "no". No history rewrite, same as is_bot / is_poll.
 ALTER TABLE page_views ADD COLUMN IF NOT EXISTS had_q BOOLEAN;
+
+-- Stage 0 request provenance (2026-12-10, Charlie approved). OBSERVATION
+-- ONLY: these three columns exist to measure how much traffic reaches the
+-- Render origin without passing through OUR Cloudflare zone. Measured
+-- 2026-12-10: xrpldashboard.onrender.com answers 200, and your zone logged
+-- ~6.4k GETs for Dec 2-5 while the origin logged 55,363 /check GETs alone.
+-- page_views had no host or cf_ray column, so that gap could not be
+-- attributed per request -- which is the whole reason for Stage 0.
+--
+-- trusted_provenance is a HEURISTIC, NOT a security boundary. Host is
+-- client-settable, so this measures traffic shape, it does not authenticate
+-- anything. The real check is Stage 1's zone-injected secret header, which
+-- is explicitly NOT approved yet.
+ALTER TABLE page_views ADD COLUMN IF NOT EXISTS host TEXT;
+ALTER TABLE page_views ADD COLUMN IF NOT EXISTS cf_ray TEXT;
+ALTER TABLE page_views ADD COLUMN IF NOT EXISTS trusted_provenance BOOLEAN;
 CREATE INDEX IF NOT EXISTS page_views_ts_idx ON page_views (ts DESC);
 CREATE INDEX IF NOT EXISTS page_views_path_ts_idx
     ON page_views (path, ts DESC);
@@ -2775,6 +2791,20 @@ _HAD_Q_STATE = None        # None = never probed; True/False once known
 _HAD_Q_PROBED_AT = 0.0
 _HAD_Q_REPROBE_SECONDS = 600
 
+# Stage 0 provenance columns (host, cf_ray, trusted_provenance).
+#
+# A SEPARATE probe from had_q's, deliberately. The two migrations land at
+# different times, so one shared flag would be a live bug: applying the
+# had_q migration alone would flip the shared flag true, the writer would
+# then name host/cf_ray/trusted_provenance as well, and EVERY INSERT would
+# fail on the columns that do not exist yet -- turning a partial migration
+# into total pageview loss. Independent probes make the two groups
+# independently skippable.
+_PROVENANCE_STATE = None
+_PROVENANCE_PROBED_AT = 0.0
+_PROVENANCE_REPROBE_SECONDS = 600
+_PROVENANCE_COLUMNS = ("host", "cf_ray", "trusted_provenance")
+
 
 def page_views_has_had_q() -> bool:
     """Whether page_views.had_q exists. Cached, read-only, never DDL.
@@ -2807,6 +2837,109 @@ def page_views_has_had_q() -> bool:
         # Do NOT cache a transient failure as a negative; just decline this
         # row and let the next call re-probe.
         _log_err("page_views_has_had_q_probe_failed", e)
+        return False
+
+
+def is_trusted_provenance(host, cf_ray, zone_hosts) -> bool:
+    """Did this request plausibly arrive through OUR Cloudflare zone?
+
+    OBSERVATION HEURISTIC, NOT A SECURITY BOUNDARY. Host is client-settable,
+    so this measures traffic shape and authenticates nothing. Stage 1's
+    zone-injected secret header is the real check and is not built yet.
+
+    BOTH conditions are required, and that is the whole subtlety: a cf_ray
+    test alone would be WRONG, because *.onrender.com sits behind Render's
+    own Cloudflare account and returns a cf-ray too (measured 2026-12-10,
+    `cf-ray: a67e6c71ec88b4a8-IND` with `x-render-origin-server: gunicorn`).
+    A cf_ray-only rule would therefore mark exactly the origin-direct traffic
+    we are trying to find as trusted -- inverting the measurement.
+    """
+    if not cf_ray:
+        return False
+    h = (host or "").strip().lower()
+    return h in tuple(zone_hosts or ())
+
+
+# Base columns every pageview row always carries. Order is load-bearing: it
+# must match the VALUES order built alongside it.
+_PAGE_VIEW_BASE_COLUMNS = (
+    "ts", "path", "visitor_hash", "referrer", "user_agent", "country",
+    "utm_source", "ip_day_hash", "region_code", "status", "is_bot",
+    "is_poll",
+)
+
+
+def page_view_insert_shape(*, path, visitor_hash, referrer, user_agent,
+                           country, utm_source, ip_day_hash, region_code,
+                           status, is_bot, is_poll, had_q, host, cf_ray,
+                           trusted_provenance, has_had_q, has_provenance,
+                           now):
+    """Build (columns, values) for one page_views INSERT. Pure: no DB, no I/O.
+
+    Extracted so the tests exercise the REAL shape logic instead of a copy of
+    it. The two optional groups -- had_q, and the Stage 0 provenance trio --
+    are INDEPENDENT, which is the whole point: expressed as nested if/else
+    branches this would be four near-identical INSERT statements, and the
+    2026-12-10 migration would have had to touch all four.
+
+    Column names come only from module constants here, never from request
+    data, so joining them into the statement cannot carry user input. The
+    VALUES are still bound parameters.
+    """
+    cols = list(_PAGE_VIEW_BASE_COLUMNS)
+    vals = [now, path, visitor_hash, referrer, user_agent, country,
+            utm_source, ip_day_hash, region_code, status, is_bot, is_poll]
+    if has_had_q:
+        cols.append("had_q")
+        vals.append(had_q)
+    if has_provenance:
+        cols.extend(_PROVENANCE_COLUMNS)
+        vals.extend([host, cf_ray, trusted_provenance])
+    return cols, vals
+
+
+def page_views_has_provenance() -> bool:
+    """Whether ALL THREE Stage 0 provenance columns exist. Read-only, cached.
+
+    All-or-nothing on purpose: the writer names the three together, so a
+    half-applied migration must read as absent rather than have the writer
+    name a column that is still missing.
+
+    Same cache shape as page_views_has_had_q: a positive is cached for the
+    life of the process, a negative is re-probed at most every 10 minutes, so
+    the columns start being recorded shortly after the owner-run migration
+    with no deploy or restart. A transient DB error is NOT cached as a
+    negative -- it declines this row only.
+
+    Fail-closed: any uncertainty returns False, which costs the three
+    observation fields for that row. Losing them is acceptable; losing the
+    pageview is not.
+    """
+    global _PROVENANCE_STATE, _PROVENANCE_PROBED_AT
+    if _PROVENANCE_STATE is True:
+        return True
+    if (_PROVENANCE_STATE is False
+            and (time.time() - _PROVENANCE_PROBED_AT)
+            < _PROVENANCE_REPROBE_SECONDS):
+        return False
+    if not pg_available():
+        return False
+    try:
+        with pg_connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT count(*) FROM information_schema.columns "
+                    "WHERE table_name = 'page_views' "
+                    "AND column_name = ANY(%s)",
+                    (list(_PROVENANCE_COLUMNS),),
+                )
+                row = cur.fetchone()
+                found = bool(row) and row[0] == len(_PROVENANCE_COLUMNS)
+        _PROVENANCE_STATE = found
+        _PROVENANCE_PROBED_AT = time.time()
+        return found
+    except Exception as e:  # noqa: BLE001 - ingest must not break on this
+        _log_err("page_views_has_provenance_probe_failed", e)
         return False
 
 
@@ -9803,7 +9936,8 @@ def _bot_filter_sql_lite(kind):
 def log_page_view(path, visitor_hash=None, referrer=None,
                   user_agent=None, country=None, utm_source=None,
                   ip_day_hash=None, region_code=None, status=None,
-                  is_bot=None, is_poll=None, had_q=None):
+                  is_bot=None, is_poll=None, had_q=None,
+                  host=None, cf_ray=None, trusted_provenance=None):
     """Insert one page-view row. Best-effort: never raises. Uses the
     cached writer connection (same pattern as worker writes) so we don't
     eat connection-setup latency on every request.
@@ -9815,40 +9949,32 @@ def log_page_view(path, visitor_hash=None, referrer=None,
     when public_analytics_filters.is_self_probe(ua, path) says the hit is
     our own monitor/canary traffic (UA fragment OR monitor path such as
     /health), so it never counts as human even before the is_bot_writer
-    pass. None (default) leaves the writer to classify."""
+    pass. None (default) leaves the writer to classify.
+
+    `host` / `cf_ray` / `trusted_provenance`: Stage 0 observation fields
+    (2026-12-10). Named only once page_views_has_provenance() proves all
+    three columns exist, independently of had_q.
+    """
     conn = _get_writer_conn()
     if conn is None:
         return
+    cols, vals = page_view_insert_shape(
+        path=path, visitor_hash=visitor_hash, referrer=referrer,
+        user_agent=user_agent, country=country, utm_source=utm_source,
+        ip_day_hash=ip_day_hash, region_code=region_code, status=status,
+        is_bot=is_bot, is_poll=is_poll, had_q=had_q, host=host,
+        cf_ray=cf_ray, trusted_provenance=trusted_provenance,
+        has_had_q=page_views_has_had_q(),
+        has_provenance=page_views_has_provenance(),
+        now=int(time.time()),
+    )
     try:
         with conn.cursor() as cur:
-            # had_q is named ONLY once the read-only probe has proven the
-            # column exists. Two statements rather than one, deliberately: a
-            # pending or reverted migration must cost us the had_q value,
-            # never the whole pageview row. No DDL is issued from here or
-            # from boot -- the column arrives via the owner-run migration.
-            if page_views_has_had_q():
-                cur.execute(
-                    "INSERT INTO page_views "
-                    "(ts, path, visitor_hash, referrer, user_agent, country, "
-                    " utm_source, ip_day_hash, region_code, status, is_bot, "
-                    " is_poll, had_q) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-                    "%s)",
-                    (int(time.time()), path, visitor_hash,
-                     referrer, user_agent, country, utm_source, ip_day_hash,
-                     region_code, status, is_bot, is_poll, had_q),
-                )
-            else:
-                cur.execute(
-                    "INSERT INTO page_views "
-                    "(ts, path, visitor_hash, referrer, user_agent, country, "
-                    " utm_source, ip_day_hash, region_code, status, is_bot, "
-                    " is_poll) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                    (int(time.time()), path, visitor_hash,
-                     referrer, user_agent, country, utm_source, ip_day_hash,
-                     region_code, status, is_bot, is_poll),
-                )
+            cur.execute(
+                "INSERT INTO page_views (" + ", ".join(cols) + ") "
+                "VALUES (" + ", ".join(["%s"] * len(cols)) + ")",
+                tuple(vals),
+            )
     except Exception as e:
         _log_err("log_page_view_failed", e)
         _drop_writer_conn()
