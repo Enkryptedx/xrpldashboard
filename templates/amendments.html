@@ -1213,12 +1213,34 @@
        date cited elsewhere may differ from the live projection. #}
     <p class="dim" style="font-size: 0.92rem;">
       {{ _('Each amendment\'s majority window, as recorded from the ledger. If validator support drops to 80 percent of the validators heard or below, the majority is removed and the 14-day countdown restarts from the next time it is regained — which moves the projected activation date.') }}
-    </p>
-    {# Correction note (JJ, source-disclosure microcopy per Charlie ruling
-       2026-09-25 19:16 ET). Dated; stays on the page. #}
-    <p class="dim maj-correction" style="font-size: 0.8rem; color: var(--amber, #c90);">
-      {{ _('Correction 2026-09-25:') }}
-      {{ _('this page previously described 28 of 35 as the number of yes votes a majority needs. rippled\'s rule is strictly more than its 80 percent threshold (28), so a majority needs 29 yes votes and 28 loses it — confirmed against PermissionDelegationV1_1, which sat at 28 of 35 and lost its majority at flag ledger 107181569 on 2026-09-23. Vote counts below now read "yes · needs N".') }}
+      {# The MAJORITY RULE as a plain standing sentence (Charlie 2026-12-10),
+         replacing the dated "Correction 2026-09-25" block that had been on
+         the page for 76 days and read as a current erratum. The rule is
+         permanent; the correction about it was not.
+
+         NUMBERS ARE TEMPLATED, never typed. A literal "29 of 35" rots the
+         moment the UNL size changes — the same failure class as the CLARITY
+         "Monday" bug. Source is roll_call (already in this route's context,
+         app.py:7793): `seen` = validators we actually HEARD and
+         `needed_heard` = votes_needed(seen), i.e. heard*80//100 + 1. Heard,
+         not the full published UNL, per Charlie 2026-10-10 — quoting
+         "29 of 35" while only 34 were heard overstates the bar.
+
+         No %-interpolation inside _(): a stray % in a gettext string is a
+         render-killer on this codebase, so the values are emitted as
+         separate expressions the way the rows below already do it.
+
+         FALLBACK: when roll_call is absent or a round has not been recorded,
+         print the number-free form rather than a stale denominator. #}
+      {%- set _heard = roll_call.seen if roll_call else None %}
+      {%- set _needed = roll_call.needed_heard if roll_call else None %}
+      {% if _heard and _needed %}
+      {{ _('A majority needs more than 80 percent of the validators heard —') }}
+      {{ _needed }} {{ _('of') }} {{ _heard }} {{ _('today;') }}
+      {{ _needed - 1 }} {{ _('is not enough.') }}
+      {% else %}
+      {{ _('A majority needs more than 80 percent of the validators heard, not exactly 80 percent.') }}
+      {% endif %}
     </p>
     {% for mh in majority_history %}
       <div class="maj-history-row{{ ' regained' if not mh.active and false else '' }}"

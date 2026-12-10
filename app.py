@@ -686,6 +686,20 @@ LAST_VERIFIED_REGULATION = "2026-12-08"
 # was 113 days old and still displayed, which reads as a current erratum. A
 # window means nobody has to remember to remove one. The heading is hidden
 # entirely when the visible list is empty (see templates/regulation.html).
+# The filtering now lives in page_corrections so EVERY page shares one rule
+# instead of a per-page copy (Charlie 2026-12-10). Imported beside its use
+# rather than at the top of this 14k-line module.
+from page_corrections import visible_note_text  # noqa: E402
+
+# DELIBERATELY A LITERAL 7, not an alias for page_corrections.
+# CORRECTION_WINDOW_DAYS. tests/test_regulation_audit_cleanup.py reads this
+# value by AST-extracting ONLY these two assignments plus the helper below
+# and exec'ing them in a bare namespace (it refuses to `import app`, which
+# makes live RPC calls). An imported name is unresolvable in that subset, so
+# aliasing turned four passing guards into NameErrors. The literal keeps that
+# audit working and readable from source; drift against the shared constant is
+# caught by test_page_corrections.py::
+# test_regulation_window_matches_the_shared_constant instead.
 REGULATION_CORRECTION_WINDOW_DAYS = 7
 REGULATION_CORRECTIONS = [
     {
@@ -707,21 +721,18 @@ REGULATION_CORRECTIONS = [
 def _visible_regulation_corrections(today=None):
     """Corrections whose date is within the display window.
 
-    Future-dated entries are withheld, so a typo cannot pin a correction on
-    the page forever. Unparseable dates are skipped rather than raising —
-    a malformed entry must not take the whole route down.
+    Thin wrapper over the shared site-wide helper, kept as a name because the
+    /regulation route and its tests call it. Behaviour is unchanged: future
+    entries withheld, malformed dates skipped rather than raising.
+
+    The import is FUNCTION-LOCAL on purpose: the audit test exec's this
+    function body out of a bare AST subset of app.py, where a module-level
+    import is not in scope. Importing at call time resolves normally there
+    and keeps that guard passing without editing it.
     """
-    today = today or date.today()
-    out = []
-    for c in REGULATION_CORRECTIONS:
-        try:
-            d = datetime.strptime(c["date"], "%Y-%m-%d").date()
-        except Exception:
-            continue
-        age = (today - d).days
-        if 0 <= age <= REGULATION_CORRECTION_WINDOW_DAYS:
-            out.append(c)
-    return out
+    from page_corrections import visible_corrections
+    return visible_corrections(REGULATION_CORRECTIONS, today,
+                               REGULATION_CORRECTION_WINDOW_DAYS)
 
 # CLARITY Act cloture vote — Senate-scheduled date. Rendered on
 # /regulation and computed to derive its day-of-week rather than
@@ -8084,7 +8095,15 @@ def _load_amendment_majority_history():
                     "first_seen_close_iso": _xrpl_close_to_iso_or_none(r[9]),
                     "removed_seen_ledger": r[10],
                     "removed_close_iso": _xrpl_close_to_iso_or_none(r[11]),
-                    "correction_note": r[12],
+                    # 7-day window, site-wide rule (Charlie 2026-12-10).
+                    # The DB row is NEVER modified -- the text stays exactly
+                    # as written and only the RENDERING expires. These notes
+                    # carry no date column, so visible_note_text reads an ISO
+                    # date out of the text itself and hides the note when it
+                    # cannot establish one. The two 2026-09-25 rows say
+                    # "Corrected Sep 25" with no year, so they stop
+                    # rendering here while remaining fully intact in Postgres.
+                    "correction_note": visible_note_text(r[12]),
                     # Audit #1 (2026-09-27): first_seen_ledger is the flag
                     # ledger where the window began ONLY when it sits within
                     # one flag interval (256 ledgers, ~15-17 min) of the

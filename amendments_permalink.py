@@ -21,6 +21,8 @@ import datetime as dt
 import os
 import sys
 
+from page_corrections import visible_note_text
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
@@ -284,7 +286,12 @@ def majority_events_for_day(rows: list[dict], date_str: str) -> list[dict]:
                 "activation_eta_iso": r.get("activation_eta_iso"),
                 "vote_count_at_first": r.get("vote_count_at_first"),
                 "unl_threshold": r.get("unl_threshold"),
-                "correction_note": r.get("correction_note"),
+                # 7-day window (Charlie 2026-12-10). Same DB rows as
+                # /amendments -- this is the SECOND surface that renders
+                # them, so it needs the same gate or a note hidden on one
+                # page would still be live on the other. The row is never
+                # modified; only the rendering expires.
+                "correction_note": visible_note_text(r.get("correction_note")),
             })
         if _utc_day_of(r.get("removed_close_iso") or r.get("removed_iso")) == date_str:
             events.append({
@@ -295,7 +302,7 @@ def majority_events_for_day(rows: list[dict], date_str: str) -> list[dict]:
                 "activation_eta_iso": None,
                 "vote_count_at_first": None,
                 "unl_threshold": r.get("unl_threshold"),
-                "correction_note": r.get("correction_note"),
+                "correction_note": visible_note_text(r.get("correction_note")),
             })
         # 2026-10-07: the third transition. The walker stamps enabled_* when
         # the hash left Majorities AND is in the ledger's Amendments array.
@@ -308,7 +315,7 @@ def majority_events_for_day(rows: list[dict], date_str: str) -> list[dict]:
                 "activation_eta_iso": None,
                 "vote_count_at_first": None,
                 "unl_threshold": r.get("unl_threshold"),
-                "correction_note": r.get("correction_note"),
+                "correction_note": visible_note_text(r.get("correction_note")),
             })
     events.sort(key=lambda e: (e.get("close_iso") or "", e.get("name") or ""))
     return events
