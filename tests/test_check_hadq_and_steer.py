@@ -179,20 +179,55 @@ def test_writer_omits_had_q_until_the_column_is_proven():
     A writer that assumed the column would turn a pending or reverted
     migration into total loss of page_views ingest.
     """
+    # REWRITTEN 2026-12-10 (Stage 0 provenance PR). This test previously
+    # asserted the SHAPE of log_page_view: the literal
+    # `if page_views_has_had_q():`, two separate `INSERT INTO page_views`
+    # statements, and no `had_q` in the else-branch. Stage 0 added a SECOND
+    # independent optional column group (host, cf_ray, trusted_provenance),
+    # and as nested if/else that shape becomes four near-identical INSERT
+    # statements -- which every future migration then has to edit four
+    # times. The statement is now assembled by the pure helper
+    # db.page_view_insert_shape().
+    #
+    # The PROPERTY this test exists to protect is unchanged and is now
+    # asserted directly rather than via the shape, which makes it stronger:
+    # previously a writer could have named had_q unconditionally inside the
+    # gated branch and still passed. Here we check the actual output.
     src = _read(DB)
     i = src.index("def log_page_view(")
     body = src[i:i + 4000]
-    assert "if page_views_has_had_q():" in body, (
-        "log_page_view must gate the had_q column on the presence probe"
+    assert "page_views_has_had_q()" in body, (
+        "log_page_view must consult the had_q presence probe"
     )
-    # Both INSERT shapes must exist: with and without had_q.
-    assert body.count("INSERT INTO page_views") >= 2, (
-        "expected a had_q INSERT and a fallback INSERT without it"
+
+    import db as _db
+
+    def _cols(has_had_q, has_provenance):
+        cols, _ = _db.page_view_insert_shape(
+            path="/check", visitor_hash=None, referrer=None, user_agent=None,
+            country=None, utm_source=None, ip_day_hash=None,
+            region_code=None, status=200, is_bot=None, is_poll=None,
+            had_q=True, host="h", cf_ray="r", trusted_provenance=True,
+            has_had_q=has_had_q, has_provenance=has_provenance, now=0,
+        )
+        return cols
+
+    # The rollback-order property: column unproven -> never named.
+    assert "had_q" not in _cols(False, False), (
+        "had_q must not be named when the probe has not proven the column"
     )
-    without = body.split("if page_views_has_had_q():")[1].split("else:")[1]
-    assert "had_q" not in without, (
-        "the fallback INSERT must not reference had_q at all"
+    assert "had_q" not in _cols(False, True), (
+        "had_q must not be named just because the provenance columns exist"
     )
+    assert "had_q" in _cols(True, False), (
+        "had_q must be named once the probe proves the column"
+    )
+    # And the same guarantee for the Stage 0 group, in both directions.
+    for c in ("host", "cf_ray", "trusted_provenance"):
+        assert c not in _cols(True, False), (
+            f"{c} must not be named while its migration is pending"
+        )
+        assert c in _cols(True, True)
 
 
 def test_log_page_view_accepts_had_q():

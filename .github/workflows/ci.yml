@@ -2293,3 +2293,23 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_stream_backfill.py -q
+
+      # Stage 0 request provenance on page_views (Charlie approved
+      # 2026-12-10). Observation only: measures how much traffic reaches the
+      # Render origin without passing through OUR Cloudflare zone, after the
+      # zone showed ~6.4k GETs for Dec 2-5 against 55,363 /check GETs in
+      # route_status_log over Dec 2-4 alone (all GET, so a GET-only zone
+      # counter does not explain it). Two properties are load-bearing and
+      # both are asserted. (1) A cf_ray-only trust test would INVERT the
+      # measurement: *.onrender.com sits behind Render's own Cloudflare and
+      # returns a cf-ray too, so host AND cf_ray are both required.
+      # (2) The had_q group and the provenance group must be independently
+      # skippable -- a shared "columns exist" flag would name the Stage 0
+      # columns while they are still missing and fail EVERY insert, turning
+      # a partial migration into total pageview loss.
+      # Pure: imports db (no connection) + text/AST on app.py. No DB, no
+      # network, no `import app`.
+      - name: page_views provenance columns tolerate a pending migration (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_page_views_provenance.py -q
