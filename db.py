@@ -9968,11 +9968,29 @@ def log_page_view(path, visitor_hash=None, referrer=None,
         has_provenance=page_views_has_provenance(),
         now=int(time.time()),
     )
+    # The BASE columns and their placeholders are written out literally here,
+    # not joined from the constant. That is deliberate and load-bearing:
+    # tests/test_poll_detection.py reads this source file and asserts the
+    # column list and the placeholder count out of it, and so would anyone
+    # auditing which columns a pageview writes. Joining everything turned
+    # that guard vacuous (it failed in CI on 2026-12-10). Only the OPTIONAL
+    # groups are appended dynamically.
+    #
+    # test_inline_base_columns_match_the_constant guards the duplication: if
+    # this literal list ever drifts from _PAGE_VIEW_BASE_COLUMNS, that test
+    # fails rather than silently shifting every row's values.
+    extra_cols = cols[len(_PAGE_VIEW_BASE_COLUMNS):]
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO page_views (" + ", ".join(cols) + ") "
-                "VALUES (" + ", ".join(["%s"] * len(cols)) + ")",
+                "INSERT INTO page_views "
+                "(ts, path, visitor_hash, referrer, user_agent, country, "
+                " utm_source, ip_day_hash, region_code, status, is_bot, "
+                " is_poll"
+                + "".join(", " + c for c in extra_cols)
+                + ") VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s"
+                + ", %s" * len(extra_cols)
+                + ")",
                 tuple(vals),
             )
     except Exception as e:

@@ -154,6 +154,54 @@ def test_values_track_their_columns():
     assert m["had_q"] is True
 
 
+def test_inline_base_columns_match_the_constant():
+    """Guards a deliberate duplication.
+
+    log_page_view writes the BASE column list and its 12 placeholders out
+    literally, so that source-reading guards (tests/test_poll_detection.py)
+    and a human auditor can still see which columns a pageview writes.
+    Joining them from the constant made that guard vacuous -- it passed
+    locally and failed in CI on 2026-12-10.
+
+    The cost of that choice is two places holding the same list. This test
+    is the price: if they drift, every row's values shift silently against
+    their column names, which is far worse than a red test.
+    """
+    with open(os.path.join(REPO, "db.py"), encoding="utf-8") as fh:
+        src = fh.read()
+    i = src.index("def log_page_view(")
+    region = src[src.index("INSERT INTO page_views", i):]
+    # Deliberately positional rather than parsed. Two earlier attempts tried
+    # to extract the paren-delimited list and both mis-parsed: the appended
+    # group contains `for c in extra_cols)`, so the first `)` is inside that
+    # expression, and starting the scan mid-string offsets every quote pair
+    # so a literal-matching regex captures the GAPS between literals. The
+    # column list spans several adjacent string literals, so there is no
+    # single token to parse. Presence plus ordering catches the drift this
+    # guard exists for -- a dropped, renamed or reordered base column --
+    # without pretending to parse Python.
+    head = region[:region.index("VALUES")]
+    positions = []
+    for col in db._PAGE_VIEW_BASE_COLUMNS:
+        assert col in head, (
+            f"base column {col!r} is missing from log_page_view's inline "
+            f"column list; it has drifted from _PAGE_VIEW_BASE_COLUMNS"
+        )
+        positions.append(head.index(col))
+    assert positions == sorted(positions), (
+        "inline base columns are not in _PAGE_VIEW_BASE_COLUMNS order; the "
+        "values would be written against the wrong column names"
+    )
+    # At least one literal placeholder per base column, or the appended
+    # optional ones land on the wrong positions.
+    #
+    # Deliberately `>=`, not `==`: the window unavoidably also contains the
+    # `", %s" * len(extra_cols)` multiplier, so an exact count is off by one
+    # against correct code -- which is how this assertion first failed.
+    # test_poll_detection.py uses the same `>=` convention.
+    assert region[:600].count("%s") >= len(db._PAGE_VIEW_BASE_COLUMNS)
+
+
 # ---------------------------------------------- probe independence
 
 def test_the_two_probes_are_separate_functions_with_separate_state():
