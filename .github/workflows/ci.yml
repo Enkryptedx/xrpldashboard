@@ -2326,3 +2326,14 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_page_corrections.py -q
+
+      # Layer 1 nightly site audit (Charlie approved 2026-12-10). Also pins
+      # that #247's owner-name allowlist now lives in content_policy.py as a
+      # SINGLE SOURCE OF TRUTH and that the audit can never write, commit or
+      # open a PR.
+      # Pure: imports content_policy + page_corrections + the audit module.
+      # No DB, no network, no `import app`.
+      - name: layer 1 site audit checks + one-source-of-truth policy (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_site_audit_layer1.py -q

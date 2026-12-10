@@ -28,41 +28,20 @@ _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
 
-OWNER_PATTERNS = re.compile(r"Charlie|\bJJ\b|owner ruling", re.I)
-
-# The ONLY permitted occurrences. Each is a deliberate authorship signature.
-AUTHORSHIP_MARKERS = (
-    "person-charlie",                      # JSON-LD @id, about.html
-    '"name": "Charlie Bruce"',             # JSON-LD Person name
-    "Charlie Bruce is the developer",      # about.html bio
-    "operated by Charlie Bruce",           # terms.html ownership
-    '"curator": "Charlie Bruce"',          # receipt_pubkey.json
-    "Primary curator:</strong> Charlie Bruce",   # /registry/taxonomy rendered
-    "Primary curator:** Charlie Bruce",          # same, raw markdown
-    "Charlie Bruce",                       # bare byline inside the above blocks
+# ONE SOURCE OF TRUTH (Charlie 2026-12-10). These constants moved to
+# content_policy.py verbatim so the nightly Layer 1 audit and this CI guard
+# cannot drift to different policies. Every assertion below is unchanged --
+# only the storage location of the constants moved.
+from content_policy import (  # noqa: E402
+    AUTHORSHIP_MARKERS,
+    OWNER_PATTERNS,
+    PUBLIC_ROUTES,
+    STATIC_TEXT_SUFFIXES,
+    owner_name_leaks as _leaks,
 )
 
-PUBLIC_ROUTES = [
-    "/", "/amendments", "/contact", "/about", "/terms", "/tokens", "/wallet",
-    "/whales", "/pools", "/rwa", "/regulation", "/methodology", "/coverage",
-    "/network", "/learn", "/credentials", "/registry/taxonomy", "/robots.txt",
-    "/agents.json", "/llms.txt", "/openapi.json", "/check.json",
-    "/.well-known/snapshots/receipt_pubkey.json",
-    "/.well-known/verified-tokens.json",
-]
-
-STATIC_TEXT_SUFFIXES = (".js", ".css", ".txt", ".json", ".svg", ".xml", ".md")
-
-
-def _leaks(body: str) -> list[str]:
-    """Occurrences that are NOT one of the agreed authorship markers."""
-    out = []
-    for m in OWNER_PATTERNS.finditer(body):
-        window = body[max(0, m.start() - 90): m.end() + 90]
-        if any(a in window for a in AUTHORSHIP_MARKERS):
-            continue
-        out.append(window.replace("\n", " ").strip()[:150])
-    return out
+__all__ = ["AUTHORSHIP_MARKERS", "OWNER_PATTERNS", "PUBLIC_ROUTES",
+           "STATIC_TEXT_SUFFIXES"]
 
 
 @pytest.fixture(scope="module")
