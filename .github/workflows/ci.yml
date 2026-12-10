@@ -2313,3 +2313,16 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_page_views_provenance.py -q
+
+      # Site-wide 7-day correction window (Charlie ruling 2026-12-10),
+      # generalising the /regulation mechanism. Also pins that the two
+      # 2026-09-25 "Corrected Sep 25" DB notes stop RENDERING while the rows
+      # stay intact, and that the replacement majority-rule sentence templates
+      # its numbers instead of typing "29 of 35".
+      # Pure: imports page_corrections + text/AST on app.py,
+      # amendments_permalink.py, templates/amendments.html. No DB, no network,
+      # no `import app` (which makes live RPC calls at import).
+      - name: correction notes expire after 7 days site-wide (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_page_corrections.py -q
