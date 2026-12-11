@@ -73,7 +73,22 @@ EXPECTED = {
 # risk. NOTE: this whole-file census is also pinned in
 # tests/test_curation_walker_9.py::test_suppressed_total, so every
 # curation pass must bump BOTH. Worth consolidating to one home.
-CENSUS = 278
+#
+# 278 -> 290 on 2026-12-11, +12, measured as the suppressed-key delta
+# against origin/main: the first batch ruled under the Nov 21 "Option A"
+# rule (unreviewed names stay VISIBLE with their source label; only
+# imitators are hidden). 24 walker-discovered entries arrived, 12 were
+# decided HIDDEN and 12 left rendering. Counted, not re-baselined: a
+# control run of this file at origin/main passed 8/8, so the only thing
+# that moved is this total, by exactly those 12 decisions. The per-entry
+# `EXPECTED` assertions below are untouched -- the 12 new keys are not in
+# EXPECTED and none of the four destroyed issuances was re-classed.
+#
+# And the NOTE above is why this commit exists at all: the curation commit
+# bumped only the other home, the targeted test runs passed, and only the
+# full chain caught this one. Grep the old value over tests/ before
+# changing a census, rather than trusting a per-file run.
+CENSUS = 290
 
 
 @pytest.fixture(scope="module")
