@@ -1,8 +1,11 @@
 """Layer 1 nightly site audit (Charlie approved 2026-12-10).
 
 Pure: imports content_policy + page_corrections + the audit module. No DB, no
-network, no `import app` (which makes live RPC calls at import on this
-codebase). Every check is exercised against text fixtures.
+network, and no `import app` -- not because importing app would reach the
+network (measured 2026-12-11: `import app` makes ZERO network calls on this
+tree; the live RPC calls are ROUTE-time), but because this audit layer is
+meant to stand on content_policy alone. Every check is exercised against
+text fixtures.
 """
 
 import importlib.util

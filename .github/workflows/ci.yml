@@ -2352,3 +2352,25 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_no_owner_name_leak.py -q
+
+      # Impostor-vs-canonical pool banner wording (Charlie ruling
+      # 2026-09-20; in CI from 2026-12-11). The banner on a ticker-collision
+      # /token page must read the ISSUER'S possessive ("Ripple's RLUSD"),
+      # never the token BRAND ("Ripple USD's RLUSD"). The test was named by
+      # no job and could not have passed anywhere: with no DB the pools list
+      # is empty, so _canonical_pool_comparison returned None, the template
+      # gated the whole box away, and the page rendered 200 with no banner --
+      # it failed identically on unmodified main. It also drove the route
+      # against the live node (8x POST s1.ripple.com:51234 per run).
+      # Hermetic by stubbing the function's INPUTS per call site
+      # (token_data._amm_pools_holding + _amm_reserves_cached) with a canned
+      # impostor/canonical pool shape, so the REAL comparison builder and
+      # the REAL template render and the test locks the actual call site
+      # rather than a copy of the f-string. The four node/UNL call sites get
+      # their total-failure shapes, with a fail-closed socket sentinel (and
+      # its own positive control) behind them. Verified discriminating:
+      # reverting the template to canonical_brand reds it.
+      - name: impostor pool-comparison banner uses issuer possessive (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_pool_comparison_banner_wording.py -q

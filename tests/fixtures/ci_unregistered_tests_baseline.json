@@ -2,7 +2,7 @@
   "_warning": "Baseline of tests/test_*.py files that NO ci.yml step names, so they never run in CI. This list is an acknowledged debt, not an approval -- it must only ever SHRINK. Do not add a file here to silence a failure: register it in ci.yml instead. A failure from this fixture is the guard doing its job.",
   "_refresh": "UPDATE_CI_REGISTRATION_BASELINE=1 pytest tests/test_ci_registers_every_test_file.py -q",
   "_generated_against": "ci.yml at the commit that last changed this file",
-  "count": 108,
+  "count": 107,
   "unregistered": [
     "test_ai_crawler_hits.py",
     "test_amendments_page_changes.py",
@@ -72,7 +72,6 @@
     "test_oom_fixes_2026_09_24.py",
     "test_openapi.py",
     "test_path_type_classification.py",
-    "test_pool_comparison_banner_wording.py",
     "test_pytest_no_bare_collect.py",
     "test_rank_amms_lock.py",
     "test_report_sql_placeholders.py",
