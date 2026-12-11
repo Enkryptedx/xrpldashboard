@@ -2337,3 +2337,18 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_site_audit_layer1.py -q
+
+      # Owner-name leak guard across EVERY served surface (#247, written
+      # 2026-12-06, in CI from 2026-12-10). It was passing only by hand
+      # until now, because driving its 24 routes reached the live XRPL node.
+      # Hermetic via PER-CALL-SITE stubs on the only two call sites those
+      # routes reach (sovereign_tunnel_client._try_public/_try_tunnel and
+      # network_state._fetch_unl), measured with a socket probe at e8103b7,
+      # plus a fail-closed socket sentinel so a NEW call site fails loudly
+      # instead of quietly reaching the internet. This step DOES `import
+      # app` -- proven network-free at import on this tree, unlike the
+      # stale note that claimed six s1.ripple.com POSTs at import time.
+      - name: owner-name leak guard, all 24 served surfaces (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_no_owner_name_leak.py -q

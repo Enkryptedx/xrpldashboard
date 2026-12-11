@@ -32,11 +32,23 @@ AUTHORSHIP_MARKERS = (
     "Charlie Bruce",                       # bare byline inside the above blocks
 )
 
+# TWO ENTRIES WERE NOT SERVED PATHS (found 2026-12-10 when this list was
+# first driven with status assertions instead of a skip-on-404):
+#   "/agents.json" -> 404 on prod AND locally; the served path is
+#       "/.well-known/agents.json" (app.py:1200). The agents.json surface --
+#       17.9 KB of prose -- had therefore NEVER been leak-checked.
+#   "/wallet"      -> 404; the route is "/wallet/<address>" (app.py:10219),
+#       so the 147 KB wallet page had never been checked either. Pinned to a
+#       well-known stable address (Bitstamp cold wallet, same fixture value
+#       tests/conftest.py already uses) so the page really renders.
+# Both previously resolved to the 404 error page and were silently skipped,
+# which is why the old route-level skip was replaced by a pinned status.
 PUBLIC_ROUTES = [
-    "/", "/amendments", "/contact", "/about", "/terms", "/tokens", "/wallet",
+    "/", "/amendments", "/contact", "/about", "/terms", "/tokens",
+    "/wallet/rEhxGqkqPPSxQ3P25J66ft5TwpzV14k2de",
     "/whales", "/pools", "/rwa", "/regulation", "/methodology", "/coverage",
     "/network", "/learn", "/credentials", "/registry/taxonomy", "/robots.txt",
-    "/agents.json", "/llms.txt", "/openapi.json", "/check.json",
+    "/.well-known/agents.json", "/llms.txt", "/openapi.json", "/check.json",
     "/.well-known/snapshots/receipt_pubkey.json",
     "/.well-known/verified-tokens.json",
 ]
@@ -83,22 +95,34 @@ VERIFIED_TWO_WAY_MARKERS = (
     "#attestation",                      # link to the methodology anchor
 )
 
-# AMBIGUOUS, AWAITING A RULING (flagged, not silently allowed or banned).
-# These use the word "verified" for mechanisms that are NOT the two-way
-# domain proof, so Charlie's exception does not plainly cover them:
-#   - /check's finding tier pill ("All findings verified") = every checkable
-#     item has a first-party identity claim on file; a different test
-#     entirely, and the page itself says verified does NOT mean safe to send.
-#   - the permalink's leaf verdict (VERIFIED) = the signed snapshot's
-#     signature verifies; a cryptographic statement about our own leaf.
-# Layer 1 reports these at severity "review" so the first run produces a
-# decision list instead of either noise or a silent exemption.
+# SIGNATURE-VERIFICATION SENSE -- ALLOWED OUTRIGHT (Charlie ruling
+# 2026-12-10 18:27 ET, resolving the question Layer 1 raised on arrival).
+# This is the permalink's leaf verdict: a cryptographic statement that the
+# signed snapshot's signature verifies. "Verified" is literally what
+# happened and it is checkable by anyone, so it is correct usage.
+VERIFIED_SIGNATURE_MARKERS = (
+    "VERIFICATION FAILED",        # the negative arm of the same verdict
+    "chain link unproven",        # the partial arm
+    "still verifies",             # leaf-unchanged note
+    "re-verified by anyone",      # permalink intro, independent verifiability
+    "signed snapshot",
+    "leaf",                       # within +-90 chars of "verified" on the
+                                  # permalink this reliably means the leaf
+                                  # verdict, not an issuer identity claim
+)
+
+# AWAITING A REWORD, kept at severity "review" (Charlie 2026-12-10: "keep
+# /check's 'All findings verified' at review; I'll reword it myself later").
+# That pill means every checkable item has a first-party identity claim on
+# file -- NOT the two-way domain proof and NOT a signature check. The page
+# itself has to add that verified does not mean safe to send money, which is
+# the tell that the word is carrying more weight than it earns. Reported at
+# "review" so it stays on the list until he rewords it, rather than being
+# silently exempted and then forgotten.
 VERIFIED_PENDING_RULING = (
     "status-pill--verified",
     "All findings verified",
-    "verdict.verified",
     "tier == 'verified'",
-    "VERIFICATION FAILED",
 )
 
 
@@ -123,7 +147,9 @@ def banned_word_hits(body: str, window: int = MARKER_WINDOW) -> list[dict]:
         for m in re.finditer(rf"\b{re.escape(word)}\w*", text, re.I):
             ctx = text[max(0, m.start() - window): m.end() + window]
             if any(a in ctx for a in VERIFIED_TWO_WAY_MARKERS):
-                continue                      # correct tier label
+                continue                      # correct two-way-proof label
+            if any(a in ctx for a in VERIFIED_SIGNATURE_MARKERS):
+                continue                      # correct signature statement
             sev = ("review"
                    if any(a in ctx for a in VERIFIED_PENDING_RULING)
                    else "error")
