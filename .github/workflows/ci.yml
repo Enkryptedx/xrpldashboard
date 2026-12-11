@@ -1158,7 +1158,12 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_lp_token_tier_exempt.py -q
 
-      - name: no #231 canvas debug hooks in production code (no DB, no network)
+      # The label is QUOTED because it contains a '#': unquoted, YAML treats
+      # "#231 canvas debug hooks in production code (no DB, no network)" as a
+      # trailing comment, so this step's name was literally "no" -- which
+      # also parses as the boolean False. The run: line was never affected,
+      # so the gate worked; only the label a reader sees was wrong.
+      - name: "no #231 canvas debug hooks in production code (no DB, no network)"
         env:
           DATABASE_URL: ""
         run: pytest tests/test_no_canvas_debug_hooks.py -q
