@@ -495,7 +495,26 @@ class TestFileInvariants:
         #
         # The 7 entries decided VISIBLE carry `suppressed: False`, which is
         # falsy and so deliberately absent from this count.
-        assert n == 278
+        #
+        # 278 -> 290 on 2026-12-11, +12, measured as the suppressed-key delta
+        # against origin/main (added 24 walker-discovered entries, 12 decided
+        # HIDDEN and 12 decided VISIBLE). This is the first batch ruled under
+        # the Nov 21 "Option A" rule -- unreviewed names stay VISIBLE carrying
+        # their source label, and only imitators are hidden -- so the 12 left
+        # rendering are deliberate and carry no `suppressed` key at all:
+        # ADEF/AEMX/AENG/ASEM, Beef/Bread/Butter/Water, ZIOU, XA3, XTO, M2N.
+        # The 12 hidden: Apple (real-world trademark), XAUa/XPTa (ISO 4217
+        # commodity-code lookalikes asserting metal backing), ANDX/ASPX
+        # (trademarked index-tracking claims), NSWT01/NSWR01 (issuer-cluster
+        # siblings of SWT01/SWR01, same basis as anchor #16), and
+        # AERO04/BFD02/NTS15/NTS16/NTS17 (the undomained bulk serial minter
+        # already suppressed 77x at that issuer).
+        #
+        # Counted, not re-baselined: the control run of this file at
+        # origin/main passed 17/17, so the only thing that moved is this
+        # total, by exactly the 12 decisions. The per-entry suppression
+        # assertions below are unchanged and still pass.
+        assert n == 290
 
     def test_review_markers_still_three(self, raw):
         """This PR must not disturb the XRP NFT / XRP+ / XRP3D hold."""

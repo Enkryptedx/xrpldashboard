@@ -11710,5 +11710,228 @@
     "verified_via": "https://wellbian.io/.well-known/xrp-ledger.toml",
     "desc": "WLBN is the reward and utility currency of the Weather XRPL DePIN air-quality network, hosted by Wellbian Labs with its data partner KWeather. A fixed daily budget is distributed to sensor nodes by quality-weighted share; license-NFT holders claim rewards on the XRPL. Planned policy: revenue-linked buyback burns (10% of device sales, 10% of access pass sales, 50% of data revenue). No buyback burn has been executed yet; executed burns are listed at wellbian.io/token/transparency.",
     "suppressed": false
+  },
+  "05FAD73B561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FAD73B561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "AERO04",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "AERO04",
+    "issuer_name": "Natan Securiti",
+    "suppressed": "bulk_serial_mint_unreviewed: machine-numbered issuance from the undomained bulk serial minter already suppressed 77x at this issuer; name equals ticker, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-11."
+  },
+  "05FAD87F561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FAD87F561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "BFD02",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "BFD02",
+    "issuer_name": "BFO Securitiza",
+    "suppressed": "bulk_serial_mint_unreviewed: machine-numbered issuance from the undomained bulk serial minter already suppressed 77x at this issuer; name equals ticker, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-11."
+  },
+  "05FAD77F561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FAD77F561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "NTS16",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "NTS16",
+    "issuer_name": "Natan Securiti",
+    "suppressed": "bulk_serial_mint_unreviewed: machine-numbered NTS serial from the undomained bulk serial minter already suppressed 77x at this issuer; name equals ticker, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-11."
+  },
+  "05FAD77A561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FAD77A561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "NTS15",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "NTS15",
+    "issuer_name": "Natan Securiti",
+    "suppressed": "bulk_serial_mint_unreviewed: machine-numbered NTS serial from the undomained bulk serial minter already suppressed 77x at this issuer; name equals ticker, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-11."
+  },
+  "05FAD788561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FAD788561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "NTS17",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "NTS17",
+    "issuer_name": "Natan Securiti",
+    "suppressed": "bulk_serial_mint_unreviewed: machine-numbered NTS serial from the undomained bulk serial minter already suppressed 77x at this issuer; name equals ticker, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-11."
+  },
+  "06740258EBCC79C30A893B4C657A80EC2570CC6381A7CCFE:r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7": {
+    "currency_hex": "06740258EBCC79C30A893B4C657A80EC2570CC6381A7CCFE",
+    "currency_display": "NSWR01",
+    "issuer": "r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "Recebível do lease BRM-01",
+    "desc": "208 parcelas semanais de US$ 699.",
+    "issuer_name": "NOVO - Strada Way LLC",
+    "suppressed": "issuer-cluster: sibling of the SWT01/SWR01 cluster at the same issuer (r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7), held on the same basis as anchor #16; distinctly named lease instrument resting on no first-party source; owner decision 2026-12-11."
+  },
+  "06740257EBCC79C30A893B4C657A80EC2570CC6381A7CCFE:r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7": {
+    "currency_hex": "06740257EBCC79C30A893B4C657A80EC2570CC6381A7CCFE",
+    "currency_display": "NSWT01",
+    "issuer": "r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "Caminhão do lease BRM-01",
+    "desc": "Caminhão em lease to own da Strada Way, rastreado pela Brummel.",
+    "issuer_name": "NOVO - Strada Way LLC",
+    "suppressed": "issuer-cluster: sibling of the SWT01/SWR01 cluster at the same issuer (r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7), held on the same basis as anchor #16; distinctly named lease instrument resting on no first-party source; owner decision 2026-12-11."
+  },
+  "067C194E5D7B70B5A7A9F8A35FA1CAEC51C3CB8A4E99161B:r9XH5czxZ4SpJVv1VGQkGm3Xp5xRJ7JB5N": {
+    "currency_hex": "067C194E5D7B70B5A7A9F8A35FA1CAEC51C3CB8A4E99161B",
+    "currency_display": "ZIOU",
+    "issuer": "r9XH5czxZ4SpJVv1VGQkGm3Xp5xRJ7JB5N",
+    "source": "mpt_metadata",
+    "category": "other",
+    "name": "ZIOU",
+    "desc": "XRPL Mainnet claim against XRP collateral held by a trusted Zhytomyr Gate 10 coordinator. Not XRP and not trustless."
+  },
+  "XA3:rnZL3Tbx3vXEH71Hz8zH3L732pRcNk7nm8": {
+    "currency_hex": "XA3",
+    "currency_display": "XA3",
+    "issuer": "rnZL3Tbx3vXEH71Hz8zH3L732pRcNk7nm8",
+    "source": "toml",
+    "verified_via": "https://felpazzurra.github.io/.well-known/xrp-ledger.toml"
+  },
+  "4265656600000000000000000000000000000000:rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor": {
+    "currency_hex": "4265656600000000000000000000000000000000",
+    "currency_display": "Beef",
+    "issuer": "rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor",
+    "source": "toml",
+    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml"
+  },
+  "5761746572000000000000000000000000000000:rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor": {
+    "currency_hex": "5761746572000000000000000000000000000000",
+    "currency_display": "Water",
+    "issuer": "rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor",
+    "source": "toml",
+    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml"
+  },
+  "4275747465720000000000000000000000000000:rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor": {
+    "currency_hex": "4275747465720000000000000000000000000000",
+    "currency_display": "Butter",
+    "issuer": "rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor",
+    "source": "toml",
+    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml"
+  },
+  "4170706C65000000000000000000000000000000:rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor": {
+    "currency_hex": "4170706C65000000000000000000000000000000",
+    "currency_display": "Apple",
+    "issuer": "rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor",
+    "source": "toml",
+    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml",
+    "suppressed": "brand_imitation: bare display 'Apple' collides with a major real-world trademark. The issuer TOML at sustenance.xrplmemecoin.com proves domain control only, which is not entitlement to the name; owner decision 2026-12-11 (anchor #19 cycle)."
+  },
+  "4272656164000000000000000000000000000000:rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor": {
+    "currency_hex": "4272656164000000000000000000000000000000",
+    "currency_display": "Bread",
+    "issuer": "rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor",
+    "source": "toml",
+    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml"
+  },
+  "5841556100000000000000000000000000000000:rJanYBNcgXZFRqTNcaY5AoPdSEgveJofGw": {
+    "currency_hex": "5841556100000000000000000000000000000000",
+    "currency_display": "XAUa",
+    "issuer": "rJanYBNcgXZFRqTNcaY5AoPdSEgveJofGw",
+    "source": "toml",
+    "verified_via": "https://gold.assetiko.com/.well-known/xrp-ledger.toml",
+    "name": "Assetiko Gold",
+    "desc": "XAUa is Assetiko Gold, issued natively on XRPL and Stellar under one consolidated reserve framework. 1 XAUa represents one troy ounce of gold exposure supported by a diversified reserve portfolio that may include allocated physical gold, gold ETFs, gold certificates, cash and cash-equivalent assets. XAUa may be digitally redeemable by eligible holders, and physical delivery may be requested from 400 XAUa in supported jurisdictions subject to the Product Terms.",
+    "issuer_name": "Assetiko",
+    "suppressed": "commodity_code_imitation: 'XAUa' imitates ISO 4217 code XAU (gold) and the name asserts metal backing that no first-party source we can read substantiates. Two-way TOML at gold.assetiko.com proves domain control, not reserves; owner decision 2026-12-11."
+  },
+  "XTO:rXToZNbdmsPvYdcgJWCXHrfEDcLi8kVvt": {
+    "currency_hex": "XTO",
+    "currency_display": "XTO",
+    "issuer": "rXToZNbdmsPvYdcgJWCXHrfEDcLi8kVvt",
+    "source": "toml",
+    "verified_via": "https://token.xrpltoken.com/.well-known/xrp-ledger.toml"
+  },
+  "5850546100000000000000000000000000000000:rGE4oF6VCDPj48ghZYb9uEQwGQ1beqoTJo": {
+    "currency_hex": "5850546100000000000000000000000000000000",
+    "currency_display": "XPTa",
+    "issuer": "rGE4oF6VCDPj48ghZYb9uEQwGQ1beqoTJo",
+    "source": "toml",
+    "verified_via": "https://platinum.assetiko.com/.well-known/xrp-ledger.toml",
+    "name": "Assetiko Platinum",
+    "desc": "XPTa is Assetiko Platinum, a tokenized platinum product issued on the XRP Ledger. Each XPTa represents one fine troy ounce of platinum exposure supported by physical platinum reserves under a published 101.45% reserve coverage framework.",
+    "issuer_name": "Assetiko",
+    "suppressed": "commodity_code_imitation: 'XPTa' imitates ISO 4217 code XPT (platinum) and the name asserts metal backing that no first-party source we can read substantiates. Two-way TOML at platinum.assetiko.com proves domain control, not reserves; owner decision 2026-12-11."
+  },
+  "41454E4700000000000000000000000000000000:r368W5E4Bc8FKvq6hNCGU5dTJ2mkoMMCaw": {
+    "currency_hex": "41454E4700000000000000000000000000000000",
+    "currency_display": "AENG",
+    "issuer": "r368W5E4Bc8FKvq6hNCGU5dTJ2mkoMMCaw",
+    "source": "toml",
+    "verified_via": "https://aeng.assetiko.com/.well-known/xrp-ledger.toml",
+    "name": "Assetiko Energy Tracker",
+    "desc": "AENG is an Assetiko Index Tracker designed to reference the S&P 500 Energy Sector Reference Methodology through an on-chain tracker framework.",
+    "issuer_name": "Assetiko"
+  },
+  "41454D5800000000000000000000000000000000:rsE5j8AzAMi2Z7dPsi9NM7dTqBBamvXYnP": {
+    "currency_hex": "41454D5800000000000000000000000000000000",
+    "currency_display": "AEMX",
+    "issuer": "rsE5j8AzAMi2Z7dPsi9NM7dTqBBamvXYnP",
+    "source": "toml",
+    "verified_via": "https://aemx.assetiko.com/.well-known/xrp-ledger.toml",
+    "name": "Assetiko Emerging Markets Tracker",
+    "desc": "AEMX is an Assetiko Index Tracker designed to reference an MSCI Emerging Markets IMI net return methodology through an on-chain tracker framework.",
+    "issuer_name": "Assetiko"
+  },
+  "4153454D00000000000000000000000000000000:rG8nNXFhBHKu3PUReMrkPtQMYSb9iWWDc7": {
+    "currency_hex": "4153454D00000000000000000000000000000000",
+    "currency_display": "ASEM",
+    "issuer": "rG8nNXFhBHKu3PUReMrkPtQMYSb9iWWDc7",
+    "source": "toml",
+    "verified_via": "https://asem.assetiko.com/.well-known/xrp-ledger.toml",
+    "name": "Assetiko Semiconductor Tracker",
+    "desc": "ASEM is an Assetiko Index Tracker designed to reference the PHLX Semiconductor Sector Index Reference Methodology through an on-chain tracker framework.",
+    "issuer_name": "Assetiko"
+  },
+  "4153505800000000000000000000000000000000:rE63VEywx9eX2mWgfLWNRBf7JDdKtTS27R": {
+    "currency_hex": "4153505800000000000000000000000000000000",
+    "currency_display": "ASPX",
+    "issuer": "rE63VEywx9eX2mWgfLWNRBf7JDdKtTS27R",
+    "source": "toml",
+    "verified_via": "https://aspx.assetiko.com/.well-known/xrp-ledger.toml",
+    "name": "Assetiko SPX Tracker",
+    "desc": "ASPX is an Assetiko Index Tracker designed to reference an S&P 500 Net Total Return methodology through an on-chain tracker framework. ASPX is not an ETF, not a mutual fund, not an index fund, not a share in any company, and does not provide direct ownership of any S&P 500 constituent securities. The tracker is designed for index-referenced exposure only, subject to Assetiko product terms, risk disclosures, pricing methodology, transfer conditions, and applicable restrictions.",
+    "suppressed": "index_claim_imitation: name 'Assetiko SPX Tracker' asserts tracking of a trademarked third-party index, implying an index-tracking financial product we cannot verify. TOML at aspx.assetiko.com proves domain control only; owner decision 2026-12-11."
+  },
+  "4144454600000000000000000000000000000000:raLiXSY1AsAqD4tz3SNEY1iTn81ULUrPqo": {
+    "currency_hex": "4144454600000000000000000000000000000000",
+    "currency_display": "ADEF",
+    "issuer": "raLiXSY1AsAqD4tz3SNEY1iTn81ULUrPqo",
+    "source": "toml",
+    "verified_via": "https://adef.assetiko.com/.well-known/xrp-ledger.toml",
+    "name": "Assetiko Defense Tracker",
+    "desc": "ADEF is an Assetiko Index Tracker designed to reference the S&P Aerospace & Defense Select Industry Reference Methodology through an on-chain tracker framework.",
+    "issuer_name": "Assetiko"
+  },
+  "414E445800000000000000000000000000000000:rsAqnjvsTUxvQQw9f5ehoYkQJwsfEiqXwc": {
+    "currency_hex": "414E445800000000000000000000000000000000",
+    "currency_display": "ANDX",
+    "issuer": "rsAqnjvsTUxvQQw9f5ehoYkQJwsfEiqXwc",
+    "source": "toml",
+    "verified_via": "https://andx.assetiko.com/.well-known/xrp-ledger.toml",
+    "name": "Assetiko Nasdaq 100 Tracker",
+    "desc": "ANDX is an Assetiko Index Tracker designed to reference a Nasdaq 100 accumulating methodology through an on-chain tracker framework.",
+    "issuer_name": "Assetiko",
+    "suppressed": "index_claim_imitation: name 'Assetiko Nasdaq 100 Tracker' asserts tracking of a trademarked third-party index, implying an index-tracking financial product we cannot verify. TOML at andx.assetiko.com proves domain control only; owner decision 2026-12-11."
+  },
+  "M2N:rJWC1VtyonPsTPJS1U8MZkszx6xypSYxwY": {
+    "currency_hex": "M2N",
+    "currency_display": "M2N",
+    "issuer": "rJWC1VtyonPsTPJS1U8MZkszx6xypSYxwY",
+    "source": "toml",
+    "verified_via": "https://cbt123bot.github.io/.well-known/xrp-ledger.toml",
+    "name": "Mickel Nickel",
+    "desc": "Mickel Nickel (M2N), the CB&H Trading Co. token on the XRP Ledger. Match your pair. Spin for a nickel."
   }
 }
