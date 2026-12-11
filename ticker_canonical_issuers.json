@@ -2,14 +2,14 @@
   "ADA": {
     "brand": "Cardano",
     "canonical_issuers": [],
-    "citation": "Cardano is a separate L1; IOHK/Cardano Foundation does not operate an XRPL issuer. Any XRPL ADA is impostor. Reference: https://cardano.org.",
+    "citation": "Cardano is a separate L1; IOHK/Cardano Foundation does not operate an XRPL issuer. No XRPL ADA is issued by Cardano — no first-party relationship. Reference: https://cardano.org.",
     "no_official_xrpl_issuer": true,
     "note": "not native Cardano"
   },
   "BNB": {
     "brand": "Binance BNB",
     "canonical_issuers": [],
-    "citation": "BNB is native to BNB Chain (formerly Binance Smart Chain). Binance does not issue XRPL representations of BNB. Any XRPL BNB is community-issued impostor. Reference: https://www.bnbchain.org.",
+    "citation": "BNB is native to BNB Chain (formerly Binance Smart Chain). Binance does not issue XRPL representations of BNB. No XRPL BNB is issued by Binance — no first-party relationship; XRPL BNB tickers are community-issued. Reference: https://www.bnbchain.org.",
     "no_official_xrpl_issuer": true,
     "note": "not native BNB"
   },
@@ -23,14 +23,14 @@
   "BTC": {
     "brand": "Bitcoin",
     "canonical_issuers": [],
-    "citation": "Bitcoin is native to the Bitcoin blockchain; there is no Bitcoin Foundation / Bitcoin Core organization that issues XRPL representations. The legitimate XRPL 'BTC' rails are custodial IOUs from long-standing gateways \u2014 GateHub (whitelisted below) and Bitstamp (whitelisted below). Any BTC ticker on a non-gateway issuer is impostor. Reference: https://bitcoin.org (Bitcoin's canonical protocol page \u2014 no XRPL issuance).",
+    "citation": "Bitcoin is native to the Bitcoin blockchain; there is no Bitcoin Foundation / Bitcoin Core organization that issues XRPL representations. The legitimate XRPL 'BTC' rails are custodial IOUs from long-standing gateways \u2014 GateHub (whitelisted below) and Bitstamp (whitelisted below). A BTC ticker on a non-gateway issuer has no first-party relationship to Bitcoin. Reference: https://bitcoin.org (Bitcoin's canonical protocol page \u2014 no XRPL issuance).",
     "no_official_xrpl_issuer": true,
     "note": "not native Bitcoin"
   },
   "DAI": {
     "brand": "MakerDAO DAI",
     "canonical_issuers": [],
-    "citation": "DAI is Sky/MakerDAO's stablecoin on Ethereum (with wrapped presences on other L2s via Sky Protocol). Sky does not operate an XRPL issuer. Any XRPL DAI is impostor. Reference: https://sky.money (chain support does not include XRPL).",
+    "citation": "DAI is Sky/MakerDAO's stablecoin on Ethereum (with wrapped presences on other L2s via Sky Protocol). Sky does not operate an XRPL issuer. No XRPL DAI is issued by Sky/MakerDAO — no first-party relationship. Reference: https://sky.money (chain support does not include XRPL).",
     "no_official_xrpl_issuer": true,
     "note": "not MakerDAO DAI"
   },
@@ -45,28 +45,28 @@
   "ETH": {
     "brand": "Ethereum",
     "canonical_issuers": [],
-    "citation": "Ethereum is native to its own L1 blockchain; there is no Ethereum Foundation XRPL issuer. Legitimate XRPL 'ETH' rails are custodial gateway IOUs (GateHub \u2014 whitelisted below) or wrapped-bridge representations (Midas/Axelar \u2014 whitelisted in bridges). Any bare ETH on a non-gateway non-bridge issuer is impostor. Reference: https://ethereum.foundation (Ethereum Foundation site \u2014 no XRPL issuance).",
+    "citation": "Ethereum is native to its own L1 blockchain; there is no Ethereum Foundation XRPL issuer. Legitimate XRPL 'ETH' rails are custodial gateway IOUs (GateHub \u2014 whitelisted below) or wrapped-bridge representations (Midas/Axelar \u2014 whitelisted in bridges). Bare ETH on a non-gateway, non-bridge issuer has no first-party relationship to the Ethereum Foundation. Reference: https://ethereum.foundation (Ethereum Foundation site \u2014 no XRPL issuance).",
     "no_official_xrpl_issuer": true,
     "note": "not native Ethereum"
   },
   "LINK": {
     "brand": "Chainlink",
     "canonical_issuers": [],
-    "citation": "LINK is Chainlink's Ethereum-native token with CCIP-bridged presences on multiple chains \u2014 XRPL is not on Chainlink's supported chains list. Any XRPL LINK is impostor. Reference: https://chain.link/",
+    "citation": "LINK is Chainlink's Ethereum-native token with CCIP-bridged presences on multiple chains \u2014 XRPL is not on Chainlink's supported chains list. No XRPL LINK is issued by Chainlink — no first-party relationship. Reference: https://chain.link/",
     "no_official_xrpl_issuer": true,
     "note": "not native Chainlink"
   },
   "LTC": {
     "brand": "Litecoin",
     "canonical_issuers": [],
-    "citation": "Litecoin is native to its own blockchain; the Litecoin Foundation does not issue XRPL representations. Legitimate XRPL LTC rails are custodial gateway IOUs (GateHub \u2014 whitelisted below). Bare LTC from non-gateway issuers is impostor. Reference: https://litecoin.org.",
+    "citation": "Litecoin is native to its own blockchain; the Litecoin Foundation does not issue XRPL representations. Legitimate XRPL LTC rails are custodial gateway IOUs (GateHub \u2014 whitelisted below). Bare LTC from a non-gateway issuer has no first-party relationship to the Litecoin Foundation. Reference: https://litecoin.org.",
     "no_official_xrpl_issuer": true,
     "note": "not native Litecoin"
   },
   "MATIC": {
     "brand": "Polygon",
     "canonical_issuers": [],
-    "citation": "MATIC / POL is native to Polygon PoS; Polygon Labs does not issue an XRPL representation. Any XRPL MATIC is impostor. Reference: https://polygon.technology.",
+    "citation": "MATIC / POL is native to Polygon PoS; Polygon Labs does not issue an XRPL representation. No XRPL MATIC is issued by Polygon Labs — no first-party relationship. Reference: https://polygon.technology.",
     "no_official_xrpl_issuer": true,
     "note": "not native Polygon"
   },
@@ -96,7 +96,7 @@
   "SOL": {
     "brand": "Solana",
     "canonical_issuers": [],
-    "citation": "Solana is native to its own L1 blockchain; the Solana Foundation does not issue an XRPL representation. Legitimate XRPL SOL rails are bridge-issued via Midas/Axelar (whitelisted in bridges section). Bare SOL from non-bridge issuers is impostor. Reference: https://solana.com/ (no XRPL bridge listed).",
+    "citation": "Solana is native to its own L1 blockchain; the Solana Foundation does not issue an XRPL representation. Legitimate XRPL SOL rails are bridge-issued via Midas/Axelar (whitelisted in bridges section). Bare SOL from a non-bridge issuer has no first-party relationship to the Solana Foundation. Reference: https://solana.com/ (no XRPL bridge listed).",
     "no_official_xrpl_issuer": true,
     "note": "not native Solana"
   },
@@ -110,7 +110,7 @@
   "TRX": {
     "brand": "Tron",
     "canonical_issuers": [],
-    "citation": "TRX is native to the Tron blockchain; the Tron Foundation does not issue an XRPL representation. Any XRPL TRX is impostor. Reference: https://tron.network.",
+    "citation": "TRX is native to the Tron blockchain; the Tron Foundation does not issue an XRPL representation. No XRPL TRX is issued by the Tron Foundation — no first-party relationship. Reference: https://tron.network.",
     "no_official_xrpl_issuer": true,
     "note": "not native Tron"
   },
@@ -142,14 +142,14 @@
   "WBTC": {
     "brand": "Wrapped Bitcoin",
     "canonical_issuers": [],
-    "citation": "WBTC is BitGo's Ethereum-native wrapped-BTC token. The legitimate XRPL wrapped-BTC representation is Midas/Axelar's WBTC (whitelisted in bridges section) \u2014 a bridge product, not the original WBTC. Bare WBTC from non-bridge issuers is impostor. Reference: https://wbtc.network (no XRPL issuance).",
+    "citation": "WBTC is BitGo's Ethereum-native wrapped-BTC token. The legitimate XRPL wrapped-BTC representation is Midas/Axelar's WBTC (whitelisted in bridges section) \u2014 a bridge product, not the original WBTC. Bare WBTC from a non-bridge issuer has no first-party relationship to BitGo. Reference: https://wbtc.network (no XRPL issuance).",
     "no_official_xrpl_issuer": true,
     "note": "not the mainstream WBTC"
   },
   "XLM": {
     "brand": "Stellar",
     "canonical_issuers": [],
-    "citation": "Stellar is a separate L1 blockchain; the Stellar Development Foundation does not operate an XRPL bridge or issue XLM on XRPL. Legitimate XRPL XLM rails are custodial gateway IOUs (RippleFox \u2014 whitelisted below). Bare XLM from non-gateway issuers is impostor. Reference: https://stellar.org (no XRPL bridge listed).",
+    "citation": "Stellar is a separate L1 blockchain; the Stellar Development Foundation does not operate an XRPL bridge or issue XLM on XRPL. Legitimate XRPL XLM rails are custodial gateway IOUs (RippleFox \u2014 whitelisted below). Bare XLM from a non-gateway issuer has no first-party relationship to the Stellar Development Foundation. Reference: https://stellar.org (no XRPL bridge listed).",
     "no_official_xrpl_issuer": true,
     "note": "not native Stellar"
   },
@@ -184,7 +184,7 @@
     "umbrella": true
   },
   "gateways": {
-    "_disputed_vanity_addresses": "The addresses rBASE5KtDVqaWCTpQatezWfc4cZV7eDuyB (domain www.coinbase.com), rCoinzYTFiFMJ5qyPPXSieGYbLACw9tnM (domain https://www.coinbase.com/), rKRAKzWfCB1SA1Pz24HGUVJ8reMEeCsMEG (domain https://www.kraken.com) all use vanity-address prefixes but Kraken/Coinbase don't publicly operate XRPL gateway issuance. They look like impostor vanity registrations claiming brand affiliation. NOT whitelisted \u2014 will remain in curator_review_queue with the ticker_collision flag set.",
+    "_disputed_vanity_addresses": "The addresses rBASE5KtDVqaWCTpQatezWfc4cZV7eDuyB (domain www.coinbase.com), rCoinzYTFiFMJ5qyPPXSieGYbLACw9tnM (domain https://www.coinbase.com/), rKRAKzWfCB1SA1Pz24HGUVJ8reMEeCsMEG (domain https://www.kraken.com) all use vanity-address prefixes but Kraken/Coinbase don't publicly operate XRPL gateway issuance. Kraken and Coinbase do not list these addresses as their own — no first-party relationship. NOT whitelisted \u2014 will remain in curator_review_queue with the ticker_collision flag set.",
     "bitstamp": {
       "category": "stablecoin_gateway",
       "citation": "AccountRoot Domain field = 'bitstamp.net' (issuer_facts snapshot 2026-09-08); long-standing public address (see https://xrpscan.com/account/rvYAfWj5gh67oV6fW32ZzP3Aw4Eubs59B). Bitstamp deprecated new XRPL-side issuance around 2018 but the outstanding tokens remain tradeable; USD IOU shows 10,962 trades in trailing 30d, BTC shows 5,487 \u2014 clearly still-in-use custodial-gateway rails. Two-way toml proof pending \u2014 add when the walker runs against this issuer.",
@@ -192,7 +192,7 @@
         "rvYAfWj5gh67oV6fW32ZzP3Aw4Eubs59B"
       ],
       "name": "Bitstamp \u2014 historic XRPL fiat/crypto gateway",
-      "note": "Historic gateway. USD + EUR are fiat-backed custodial rails; BTC + ETH are the gateway's issuance of those tickers (not native, not collisions in the impostor sense).",
+      "note": "Historic gateway. USD + EUR are fiat-backed custodial rails; BTC + ETH are the gateway's issuance of those tickers (not native, not collisions in that sense).",
       "tickers": [
         "USD",
         "EUR",
