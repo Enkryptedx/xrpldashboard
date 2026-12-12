@@ -2403,3 +2403,22 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_source_labels_pools_and_token_page.py -q
+
+      # Bot-hashes re-stamp runs with work_mem raised, inside a real txn
+      # (2026-12-12). The re-stamp UPDATE ran ~0.4s for months, then timed
+      # out on 40 consecutive ticks from 01:38 ET: autoanalyze on
+      # page_view_bot_hashes at 01:33:31 gave the planner true row counts
+      # (visitor 161,819), and at the 4MB work_mem default the VISITOR
+      # subplan no longer fit a hash table -- demoted to Materialize +
+      # per-row Seq Scan over 1.45M rows. EXPLAIN: 4MB -> cost 2,899,741,860
+      # vs 32MB -> 84,683, both subplans hashed.
+      #
+      # The conn.transaction() wrapper is load-bearing: the connection is
+      # autocommit=True, so a bare SET LOCAL expires with its own implicit
+      # transaction and is a SILENT NO-OP. Structural test, because a live
+      # SHOW work_mem assertion cannot run in this no-DB chain and would
+      # pass vacuously; the live measurement is quoted in the PR.
+      - name: bot-hashes re-stamp work_mem is scoped and applied (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_restamp_work_mem_scoped.py -q

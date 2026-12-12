@@ -341,21 +341,60 @@ def run():
                     (last_bot_hashes_v or "<empty>")[:12],
                     current_bot_hashes_v[:12],
                 )
-                with conn.cursor() as cur:
-                    cur.execute(
-                        "UPDATE page_views p SET is_bot = TRUE "
-                        "WHERE ("
-                        "  (p.visitor_hash IS NOT NULL AND p.visitor_hash IN ("
-                        "    SELECT hash FROM page_view_bot_hashes "
-                        "    WHERE hash_type = 'visitor'))"
-                        "  OR (p.ip_day_hash IS NOT NULL AND p.ip_day_hash IN ("
-                        "    SELECT hash FROM page_view_bot_hashes "
-                        "    WHERE hash_type = 'ip_day'))"
-                        ") "
-                        "AND (p.is_bot IS NULL OR p.is_bot = FALSE)"
-                    )
-                    count = cur.rowcount
-                conn.commit()
+                # WHY THIS IS WRAPPED IN conn.transaction() (2026-12-12).
+                #
+                # This UPDATE started timing out at 01:38 ET on 2026-12-12
+                # after running in ~0.4s for months. Cause: autoanalyze on
+                # page_view_bot_hashes at 01:33:31 ET gave the planner
+                # accurate row counts (visitor 161,819 / ip_day 124,097), and
+                # a hashed subplan is only chosen when the estimated hash
+                # table fits work_mem. At the 4MB default the VISITOR subplan
+                # no longer fit, so it was demoted from `hashed SubPlan` to
+                # `Materialize` + Seq Scan -- a per-row linear re-scan of
+                # 161,819 hashes across 1.45M rows. Measured with EXPLAIN:
+                #
+                #   4MB  work_mem: cost 2,899,741,860  (SubPlan 1 Materialize)
+                #   32MB work_mem: cost        84,683  (both subplans hashed)
+                #
+                # 32MB (not 64MB) because parallel workers each get their own
+                # work_mem; max_parallel_workers_per_gather = 0 removes the
+                # Gather node entirely, so peak stays one allocation.
+                #
+                # conn.transaction() is LOAD-BEARING, not decoration.
+                # rpc_loop_safe_pg_connect() opens the connection with
+                # autocommit=True, and an autocommit connection never issues
+                # BEGIN -- so a bare `SET LOCAL` would expire with the SET
+                # statement's own implicit transaction and be a SILENT NO-OP
+                # before the UPDATE ran. Measured 2026-12-12: bare SET LOCAL
+                # left work_mem at 4MB; inside BEGIN it read 32MB and reverted
+                # to 4MB after COMMIT. db.py's pytest write guard documents the
+                # same autocommit trap. psycopg3 emits BEGIN unconditionally
+                # here (transaction.py -> _get_tx_start_command -> b"BEGIN"),
+                # with no autocommit branch, which is what makes SET LOCAL
+                # effective. SET LOCAL is preferred over plain SET because it
+                # reverts at block exit even on an exception path, so the
+                # setting cannot leak to the rest of this long-lived loop.
+                #
+                # Pinned by tests/test_restamp_work_mem_scoped.py.
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute("SET LOCAL work_mem = '32MB'")
+                        cur.execute(
+                            "SET LOCAL max_parallel_workers_per_gather = 0"
+                        )
+                        cur.execute(
+                            "UPDATE page_views p SET is_bot = TRUE "
+                            "WHERE ("
+                            "  (p.visitor_hash IS NOT NULL AND p.visitor_hash IN ("
+                            "    SELECT hash FROM page_view_bot_hashes "
+                            "    WHERE hash_type = 'visitor'))"
+                            "  OR (p.ip_day_hash IS NOT NULL AND p.ip_day_hash IN ("
+                            "    SELECT hash FROM page_view_bot_hashes "
+                            "    WHERE hash_type = 'ip_day'))"
+                            ") "
+                            "AND (p.is_bot IS NULL OR p.is_bot = FALSE)"
+                        )
+                        count = cur.rowcount
                 _fire_ms = int((time.monotonic() - _fire_start) * 1000)
                 log.info(
                     "bot_hashes-resync (TRUE-only): rows=%d duration_ms=%d",
