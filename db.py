@@ -9154,8 +9154,149 @@ def set_classification_meta(updates):
 _SYNC_CHUNK = 10000
 
 
+# ── per-statement timing for refresh_bot_hash_tables (2026-12-12) ──────────
+# WHY THIS EXISTS. The refresh costs ~23-27s of every 5-minute is_bot_writer
+# tick: 21s measured at 06:43 ET and 23.9-27.9s across the eight catch-up ticks
+# at 08:05-08:44, against ~0.6s of re-stamp work and ~2s of actual forward-pass
+# classification. Read-only EXPLAIN ANALYZE accounts for only ~4.7s of it
+# (growth arm 549ms, contact 3,583ms, claims 355ms, combos 235ms at the 4MB
+# default). The remaining ~16s is in the diff/sync WRITE path, which EXPLAIN
+# cannot see -- it plans, it does not execute -- and which there is no test
+# database to reproduce on. So the attribution has to come from production
+# itself, which means timing every statement where it actually runs.
+#
+# This is deliberately a MEASUREMENT, not a fix. No query changes shape here.
+# The first tick after deploy prints the breakdown, and the real fix follows
+# from whatever it names rather than from a guess.
+
+#: Verb prefixes, longest-first where they share a stem, for step labels.
+_STEP_LABEL_VERBS = (
+    ("CREATE TEMP TABLE", "create_temp"),
+    ("CREATE TABLE", "create_table"),
+    ("CREATE INDEX", "create_index"),
+    ("CREATE UNIQUE INDEX", "create_index"),
+    ("ALTER TABLE", "alter"),
+    ("INSERT INTO", "insert"),
+    ("DELETE FROM", "delete"),
+    ("UPDATE ", "update"),
+    ("TRUNCATE", "truncate"),
+    ("SELECT", "select"),
+    ("SET ", "set"),
+)
+
+
+def _derive_step_label(sql):
+    """Short, stable label for a statement: verb plus the first table named.
+
+    Derived rather than hand-written so a statement added later is labelled
+    without anyone remembering to name it. Collisions are fine and expected
+    (the two pattern arms both read `insert.page_view_bot_hashes`); the
+    sequence number _StepTimer prefixes keeps them distinguishable in order.
+    """
+    flat = " ".join(str(sql).split())
+    upper = flat.upper()
+    verb = "stmt"
+    for prefix, name in _STEP_LABEL_VERBS:
+        if upper.startswith(prefix):
+            verb = name
+            break
+    m = re.search(
+        r"\b(?:INTO|FROM|UPDATE|TABLE(?: IF NOT EXISTS)?)\s+"
+        r"([A-Za-z_][A-Za-z0-9_]*)", upper)
+    target = m.group(1).lower() if m else ""
+    return f"{verb}.{target}" if target else verb
+
+
+class _StepTimer:
+    """Per-statement wall-clock for one labelled block of work.
+
+    Emits one line per statement as it finishes, then a summary on exit.
+    `unmeasured_ms` in that summary is the whole point: wall-clock inside the
+    block that NO statement accounted for -- client-side set building, the
+    Python-side diff, round trips between statements. That is precisely the
+    part EXPLAIN cannot show, and the part the 2026-12-12 investigation could
+    only call "the remaining ~16s".
+    """
+
+    def __init__(self, label):
+        self.label = label
+        self.steps = []
+        self._seq = 0
+        self._t0 = None
+
+    def __enter__(self):
+        self._t0 = time.monotonic()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        wall = int((time.monotonic() - self._t0) * 1000)
+        measured = sum(ms for _n, ms in self.steps)
+        slowest = " ".join(
+            f"{n}={ms}" for n, ms in
+            sorted(self.steps, key=lambda s: -s[1])[:6])
+        print(
+            f"[db] {self.label}_steps statements={len(self.steps)} "
+            f"wall_ms={wall} measured_ms={measured} "
+            f"unmeasured_ms={wall - measured} slowest: {slowest}",
+            file=sys.stderr,
+        )
+        return False  # never swallow an exception from the timed block
+
+    @contextmanager
+    def step(self, name):
+        self._seq += 1
+        seq = self._seq
+        t0 = time.monotonic()
+        try:
+            yield
+        finally:
+            ms = int((time.monotonic() - t0) * 1000)
+            self.steps.append((f"{seq:02d}.{name}", ms))
+            print(f"[db] {self.label}_step {seq:02d} {name} ms={ms}",
+                  file=sys.stderr)
+
+
+class _TimedCursor:
+    """Cursor proxy that times EVERY execute() through a _StepTimer.
+
+    Wrapping the CURSOR rather than hand-wrapping each statement is what makes
+    the coverage total instead of aspirational: a statement added to the
+    refresh later is timed because it cannot reach the database any other way.
+    That property is what tests/test_refresh_step_timers.py asserts.
+
+    Everything except execute() is delegated, so rowcount / fetchone /
+    fetchall / description and the context-manager protocol behave exactly as
+    the raw cursor did. `step=` overrides the derived label where a caller
+    wants a specific name.
+    """
+
+    def __init__(self, cur, timer):
+        self._cur = cur
+        self._timer = timer
+
+    def execute(self, sql, params=None, *, step=None):
+        with self._timer.step(step or _derive_step_label(sql)):
+            if params is None:
+                return self._cur.execute(sql)
+            return self._cur.execute(sql, params)
+
+    def __getattr__(self, name):
+        return getattr(self._cur, name)
+
+    def __enter__(self):
+        self._cur.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        return self._cur.__exit__(*exc)
+
+
 def _sync_key_table(cur, table, cols, desired):
     """Make `table` hold exactly `desired`, writing ONLY the difference.
+
+    `cur` may be a _TimedCursor; this function deliberately never opens a
+    cursor of its own, so its SELECT/INSERT/DELETE arms are timed by whatever
+    the caller passed in without this code knowing about the timer.
 
     `cols` is the (col_a, col_b) pair forming the table's full primary key;
     `desired` is a set of 2-tuples. Returns (added, removed) counts.
@@ -9284,8 +9425,14 @@ def refresh_bot_hash_tables():
     row_params = list(BOT_PATH_PATTERNS) + list(BOT_UA_PATTERNS)
     scanner_ts = int(time.time()) - 7 * 86400
     try:
-        with pg_connect() as conn:
-            with conn.cursor() as cur:
+        with pg_connect() as conn, _StepTimer("bot_hash_refresh") as _timer:
+            with conn.cursor() as _raw_cur:
+                # EVERY statement below is timed, because `cur` is a proxy
+                # (see _TimedCursor) rather than the raw cursor. _sync_key_table
+                # is handed this same proxy, so its three arms and the
+                # auto-ratchet upsert are timed without either knowing about
+                # the timer. The raw cursor is intentionally not used again.
+                cur = _TimedCursor(_raw_cur, _timer)
                 # Create tables idempotently
                 cur.execute(
                     "CREATE TABLE IF NOT EXISTS page_view_bot_hashes ("

@@ -2479,3 +2479,27 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_restamp_trigger_ledgers.py -q
+
+      # Per-statement timing across refresh_bot_hash_tables (2026-12-12).
+      # The refresh costs ~23-27s of every 5-minute is_bot_writer tick (21s
+      # at 06:43 ET, 23.9-27.9s across the eight 08:05-08:44 catch-up ticks)
+      # against ~0.6s of re-stamp work and ~2s of real classification.
+      # Read-only EXPLAIN ANALYZE accounts for only ~4.7s (growth 549ms,
+      # contact 3,583ms, claims 355ms, combos 235ms); the other ~16s is in
+      # the diff/sync WRITE path, which EXPLAIN cannot see and which has no
+      # test database to reproduce on -- so every statement is timed where
+      # it actually runs, and the next tick after deploy attributes it.
+      #
+      # Locks the property that makes the coverage total rather than
+      # aspirational: the refresh executes ONLY through a _TimedCursor proxy
+      # and _sync_key_table opens no cursor of its own, so a statement added
+      # later is timed because it cannot reach the DB any other way. That is
+      # the same class of gap that let section 5c's siblings go unprotected
+      # through #285/#286 -- fixed at one site with nothing asserting the class.
+      #
+      # Hermetic: AST read of db.py plus a fake cursor. No DB, no network,
+      # and no statement is ever executed.
+      - name: no statement in the bot-hash refresh escapes a timer (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_refresh_step_timers.py -q
