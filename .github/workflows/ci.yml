@@ -2451,3 +2451,31 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_restamp_progress_ledger.py -q
+
+      # All three re-stamp triggers are plan-scoped, ledgered and independent
+      # (2026-12-12, after the 06:43 ET resume failed). #285 and #286 fixed
+      # the plan and the retry loop at ONE call site; tick 1 of the resume
+      # then died at 46.7s in the section 5 COHORT re-stamp
+      # (_restamp_true_only), which had neither fix, aborted the tick so the
+      # forward pass never ran, and left last_cohort_version unwritten so the
+      # next tick would rebuild the identical statement.
+      #
+      # Read-only EXPLAIN, cohort window 2026-05-12..2026-12-11 / 1,449,747
+      # rows: 4MB cost 6,870,818,498 (1 Materialize, 1 of 4 subplans hashed)
+      # vs 32MB cost 12,896,671 (0 Materialize, all 4 hashed).
+      #
+      # Locks the CLASS, not one statement: every TRUE-only re-stamp UPDATE
+      # sits inside a conn.transaction() with both SET LOCALs before it (a
+      # fourth trigger added without the wrapper fails here), each trigger
+      # keeps its own ledger keys so one sick trigger neither mutes nor backs
+      # off a healthy one, no trigger's failure aborts the tick, no version
+      # marker advances on failure, walker_health names every failing or
+      # deferred trigger, and the cohort window covers only the cohort-days
+      # that actually advanced with a conservative fallback to the full range.
+      #
+      # Hermetic: run() driven against a fake db module and a fake connection
+      # that records every statement in order. No DB, no network.
+      - name: re-stamp triggers are scoped, ledgered and independent (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_restamp_trigger_ledgers.py -q
