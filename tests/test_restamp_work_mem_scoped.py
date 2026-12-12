@@ -94,20 +94,37 @@ def _execute_literals(node):
 
 
 def _restamp_block():
-    """The transaction block containing the TRUE-only re-stamp UPDATE."""
+    """The transaction block containing the BOT-HASHES TRUE-only re-stamp.
+
+    LOCATOR NARROWED 2026-12-12 (PR C), assertions unchanged. This used to
+    take the first `conn.transaction():` block whose statements began with
+    "UPDATE page_views p SET is_bot = TRUE". PR C gave the same treatment to
+    the other two re-stamp triggers (section 5 cohort via _restamp_true_only,
+    section 5b scanner combos), so THREE blocks now match that prefix and
+    `ast.walk` returned whichever came first -- the cohort one, whose
+    predicate is appended with an f-string, so the literal ends at "AND " and
+    test_the_update_predicate_is_unchanged read a statement it was never
+    written about.
+
+    Keying on page_view_bot_hashes pins this file to section 5c, the block it
+    has always been about. The sibling blocks are covered by
+    tests/test_restamp_trigger_ledgers.py, which asserts the same wrapper
+    invariant for ALL re-stamp statements, so a fourth unprotected trigger
+    still fails somewhere.
+    """
     for node in ast.walk(_tree()):
         if not _is_transaction_with(node):
             continue
         stmts = _execute_literals(node)
         if any(s.startswith("UPDATE page_views p SET is_bot = TRUE")
-               for s in stmts):
+               and "page_view_bot_hashes" in s for s in stmts):
             return node, stmts
     raise AssertionError(
         "no `with conn.transaction():` block containing the TRUE-only "
-        "re-stamp UPDATE was found in scripts/is_bot_writer.py. The wrapper "
-        "is load-bearing: without it SET LOCAL is a silent no-op on the "
-        "autocommit connection and the UPDATE reverts to the 4MB plan that "
-        "timed out on 2026-12-12."
+        "bot-hashes re-stamp UPDATE was found in scripts/is_bot_writer.py. "
+        "The wrapper is load-bearing: without it SET LOCAL is a silent no-op "
+        "on the autocommit connection and the UPDATE reverts to the 4MB plan "
+        "that timed out on 2026-12-12."
     )
 
 

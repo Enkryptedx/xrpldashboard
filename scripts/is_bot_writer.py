@@ -106,14 +106,33 @@ def _restamp_backoff_secs(fail_streak):
     return min(RESTAMP_BACKOFF_BASE_SECS * (2 ** (n - 1)), RESTAMP_BACKOFF_MAX_SECS)
 
 
-#: Meta keys holding the ledger. Cleared as a set on success so a stale
-#: deferral can never outlive the failure that created it.
-RESTAMP_LEDGER_CLEAR = {
-    "bot_hashes_restamp_fail_streak": 0,
-    "bot_hashes_restamp_next_attempt_ts": 0,
-    "bot_hashes_restamp_attempt_version": "",
-    "bot_hashes_restamp_attempt_started_at": 0,
-}
+#: The three reconciliation triggers that re-stamp page_views (sections 5,
+#: 5b, 5c). Each keeps its OWN ledger, because they fail independently: on
+#: 2026-12-12 06:43 the cohort trigger timed out while the bot_hashes one
+#: would have succeeded, and a shared counter would have backed off a healthy
+#: trigger on a sick one's behalf.
+RESTAMP_TRIGGERS = ("cohort", "scanner", "bot_hashes")
+
+
+def _ledger_keys(trigger):
+    """Meta keys holding one trigger's attempt ledger.
+
+    For trigger "bot_hashes" these are exactly the keys PR #286 shipped, so
+    the live ledger carries over rather than orphaning and restarting at 0.
+    """
+    return {
+        "streak": f"{trigger}_restamp_fail_streak",
+        "next": f"{trigger}_restamp_next_attempt_ts",
+        "version": f"{trigger}_restamp_attempt_version",
+        "started": f"{trigger}_restamp_attempt_started_at",
+    }
+
+
+def _ledger_clear(trigger):
+    """Cleared as a set on success so a stale deferral can never outlive the
+    failure that created it."""
+    k = _ledger_keys(trigger)
+    return {k["streak"]: 0, k["next"]: 0, k["version"]: "", k["started"]: 0}
 
 
 def _meta_int(meta, key):
@@ -122,6 +141,109 @@ def _meta_int(meta, key):
         return int(meta.get(key, "0") or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def _attempt_restamp(trigger, version_key, meta, now, current_v, last_v, work):
+    """Run one trigger's re-stamp at most once per backoff window.
+
+    Returns "" when the trigger is healthy or owes nothing, else a one-line
+    degraded banner for walker_health.
+
+    THE ORDER OF OPERATIONS IS THE WHOLE POINT (2026-12-12). `work()` is a
+    slow UPDATE that can hit the 25s statement_timeout, and the old shape
+    recorded progress only by writing `version_key` AFTER it committed. A
+    timeout therefore left no trace: the next tick read the same `from`
+    marker, rebuilt the same statement, and died the same way -- 40 ticks on
+    section 5c (01:38-05:24 ET), then the same shape again on section 5's
+    cohort trigger at 06:43 ET, which also aborted the whole tick so the
+    forward pass never ran.
+
+    So the ledger is written BEFORE `work()` is called, through
+    set_classification_meta's own connection, which commits immediately. It
+    survives a statement_timeout, an exception, and a hard kill mid-UPDATE
+    where no `except` branch ever runs.
+
+    `version_key` is NEVER advanced on failure: those rows are still
+    unstamped, and advancing it to escape the loop would silently drop bot
+    coverage. The ledger breaks the loop; a pretended success would hide it.
+
+    The backoff is keyed on the consecutive-failure STREAK, never on the
+    content fingerprint -- page_view_bot_hashes is day-scoped, so the `to`
+    fingerprint moves nearly every cycle and a per-fingerprint counter would
+    reset to 1 every tick and back off never.
+    """
+    keys = _ledger_keys(trigger)
+    streak = _meta_int(meta, keys["streak"])
+    next_ts = _meta_int(meta, keys["next"])
+
+    def _record(updates):
+        db.set_classification_meta(updates)
+        # Keep the in-tick view consistent with what was just committed.
+        meta.update({k: str(v) for k, v in updates.items()})
+
+    if not current_v or current_v == last_v:
+        if streak or next_ts:
+            log.info(
+                "%s re-stamp no longer owed — clearing ledger "
+                "(was fail_streak=%d)", trigger, streak,
+            )
+            _record(_ledger_clear(trigger))
+        return ""
+
+    if now < next_ts:
+        # A recorded attempt has not yet earned another try. Skip the work and
+        # let the rest of the tick run: coverage is deferred, never dropped,
+        # because version_key is untouched and the work stays owed.
+        log.warning(
+            "%s re-stamp deferred: fail_streak=%d retry_in=%ds (pending %s→%s)",
+            trigger, streak, next_ts - now,
+            (last_v or "<empty>")[:12], current_v[:12],
+        )
+        return (f"{trigger}_restamp DEFERRED fail_streak={streak} "
+                f"retry_in={next_ts - now}s")
+
+    attempt_n = streak + 1
+    next_attempt_ts = now + _restamp_backoff_secs(attempt_n)
+    _record({
+        keys["streak"]: attempt_n,
+        keys["next"]: next_attempt_ts,
+        keys["version"]: current_v,
+        keys["started"]: now,
+    })
+
+    log.info(
+        "%s advanced (%s→%s) — TRUE-only re-stamp "
+        "(attempt %d, next attempt >= %d)",
+        trigger, (last_v or "<empty>")[:12], current_v[:12],
+        attempt_n, next_attempt_ts,
+    )
+    _start = time.monotonic()
+    try:
+        count = work()
+    except Exception as exc:
+        # Contained on purpose: before this, one slow trigger killed the whole
+        # tick, so the forward pass never ran and last_classified_ts froze.
+        # Each UPDATE runs inside conn.transaction(), so it is already rolled
+        # back here and its SET LOCALs reverted with it; if the socket itself
+        # is gone, the forward pass raises and the outer handler reports it.
+        _ms = int((time.monotonic() - _start) * 1000)
+        log.exception(
+            "%s-resync FAILED (attempt %d, %dms): %s — backing off %ds; "
+            "version NOT advanced, work still owed",
+            trigger, attempt_n, _ms, exc, next_attempt_ts - now,
+        )
+        return (f"{trigger}_restamp FAILED attempt={attempt_n} after {_ms}ms: "
+                f"{exc}; next attempt >= {next_attempt_ts} "
+                f"(backoff {next_attempt_ts - now}s)")
+
+    _ms = int((time.monotonic() - _start) * 1000)
+    log.info(
+        "%s-resync (TRUE-only): rows=%s duration_ms=%d", trigger, count, _ms,
+    )
+    updates = {version_key: current_v}
+    updates.update(_ledger_clear(trigger))
+    _record(updates)
+    return ""
 
 
 def _bot_pred_sql():
@@ -214,16 +336,39 @@ def _restamp_true_only(conn, ts_start, ts_end, label="window"):
     WARNING in run() and docs/IS_BOT_SCANNER_MEMORY_FIX_2026-07-26.md §3).
     """
     pred, params = _bot_pred_sql()
-    with conn.cursor() as cur:
-        cur.execute(
-            f"UPDATE page_views p SET is_bot = TRUE "
-            f"WHERE p.ts >= %s AND p.ts <= %s "
-            f"AND (p.is_bot IS NULL OR p.is_bot = FALSE) "
-            f"AND {pred}",
-            [int(ts_start), int(ts_end)] + params,
-        )
-        count = cur.rowcount
-    conn.commit()
+    # work_mem/parallelism are raised INSIDE a real transaction, for the same
+    # reason as the section 5c UPDATE (PR #285) and proven necessary here by
+    # the 06:43 ET timeout on 2026-12-12: this statement carries FOUR IN/EXISTS
+    # subplans, and at the 4MB default the visitor arm does not fit a hash
+    # table, so the planner demotes it to Materialize + per-row Seq Scan.
+    # Read-only EXPLAIN against production, cohort window 2026-05-12→2026-12-11
+    # over 1,449,747 rows:
+    #
+    #   4MB  work_mem: cost 6,870,818,498  (1 Materialize, 1 subplan hashed)
+    #   32MB work_mem: cost    12,896,671  (0 Materialize, all 4 hashed)
+    #
+    # conn.transaction() is LOAD-BEARING: rpc_loop_safe_pg_connect() sets
+    # autocommit=True, and an autocommit connection never issues BEGIN, so a
+    # bare SET LOCAL would expire with its own implicit transaction and be a
+    # SILENT NO-OP before the UPDATE ran. It also replaces the explicit
+    # conn.commit() this function used to do, and rolls the statement back on
+    # the exception path so nothing leaks into the rest of the tick.
+    #
+    # Pinned by tests/test_restamp_trigger_ledgers.py.
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL work_mem = '32MB'")
+            cur.execute(
+                "SET LOCAL max_parallel_workers_per_gather = 0"
+            )
+            cur.execute(
+                f"UPDATE page_views p SET is_bot = TRUE "
+                f"WHERE p.ts >= %s AND p.ts <= %s "
+                f"AND (p.is_bot IS NULL OR p.is_bot = FALSE) "
+                f"AND {pred}",
+                [int(ts_start), int(ts_end)] + params,
+            )
+            count = cur.rowcount
     log.info(
         "re-stamped %s (TRUE-only): ts=[%d,%d] rows=%d",
         label, ts_start, ts_end, count,
@@ -257,18 +402,13 @@ def run():
         last_bot_hashes_v = meta.get("last_bot_hashes_version", "")
         backfill_complete = meta.get("backfill_complete", "false") == "true"
 
-        # Re-stamp attempt ledger — see RESTAMP_BACKOFF_BASE_SECS above.
-        bh_fail_streak = _meta_int(meta, "bot_hashes_restamp_fail_streak")
-        bh_next_attempt_ts = _meta_int(meta, "bot_hashes_restamp_next_attempt_ts")
-
         now = int(time.time())
 
-        # Degraded-state banner for walker_health. Non-empty means this tick
-        # did not complete the re-stamp, so the run reports ok=False even
-        # though the forward pass went through: a deferral must stay as loud
-        # as the crash it replaced, or 40 hot failures just become 40 quiet
-        # green ticks.
-        restamp_state = ""
+        # Degraded-state banners for walker_health, one per trigger that did
+        # not complete. Any entry means the run reports ok=False even though
+        # the forward pass went through: a deferral must stay as loud as the
+        # crash it replaced, or 40 hot failures become 40 quiet green ticks.
+        restamp_states = []
         forward_state = ""
 
         with db.rpc_loop_safe_pg_connect() as conn:
@@ -311,33 +451,58 @@ def run():
                 row = cur.fetchone()
                 current_cohort_v = (row[0] or "") if row else ""
 
-            if current_cohort_v and current_cohort_v != last_cohort_v:
-                log.info(
-                    "burst_cohort_days advanced (%s→%s) — TRUE-only re-stamp of affected dates",
-                    last_cohort_v,
-                    current_cohort_v,
-                )
+            def _work_cohort():
+                # WINDOW IS THE COHORT-DAYS THAT ACTUALLY ADVANCED, not
+                # MIN..MAX of the whole table (2026-12-12). The old window
+                # re-stamped every cohort-day on record on every advance:
+                # 2026-05-12→2026-12-11, 284 cohort-days, which is what blew
+                # the 25s statement_timeout at 06:43 ET. Rows for days that
+                # did not move were stamped by earlier runs, so re-stamping
+                # them is pure cost. Read-only EXPLAIN at 32MB work_mem:
+                # whole table cost 12,896,671 vs advanced-only (156 days)
+                # 10,402,312.
+                #
+                # Falls back to MIN..MAX when there is no last version yet
+                # (first run), or if the narrow query returns nothing while
+                # the max still moved — conservative, because missing a
+                # cohort-day leaves real bot rows unstamped.
                 with conn.cursor() as cur:
-                    cur.execute(
-                        "SELECT MIN(burst_day), MAX(burst_day) FROM burst_cohort_days"
-                    )
-                    row = cur.fetchone()
-                if row and row[0]:
-                    import datetime
-                    cohort_start = int(
-                        datetime.datetime.combine(
-                            row[0], datetime.time.min
-                        ).timestamp()
-                    )
-                    cohort_end = int(
-                        datetime.datetime.combine(
-                            row[1], datetime.time.max
-                        ).timestamp()
-                    )
-                    _restamp_true_only(
-                        conn, cohort_start, cohort_end, label="cohort-resync"
-                    )
-                db.set_classification_meta({"last_cohort_version": current_cohort_v})
+                    row = None
+                    if last_cohort_v:
+                        cur.execute(
+                            "SELECT MIN(burst_day), MAX(burst_day) "
+                            "  FROM burst_cohort_days "
+                            " WHERE classified_at > %s::timestamptz",
+                            [last_cohort_v],
+                        )
+                        row = cur.fetchone()
+                    if not row or not row[0]:
+                        cur.execute(
+                            "SELECT MIN(burst_day), MAX(burst_day) "
+                            "FROM burst_cohort_days"
+                        )
+                        row = cur.fetchone()
+                if not row or not row[0]:
+                    return 0
+                import datetime
+                cohort_start = int(
+                    datetime.datetime.combine(
+                        row[0], datetime.time.min
+                    ).timestamp()
+                )
+                cohort_end = int(
+                    datetime.datetime.combine(
+                        row[1], datetime.time.max
+                    ).timestamp()
+                )
+                return _restamp_true_only(
+                    conn, cohort_start, cohort_end, label="cohort-resync"
+                )
+
+            restamp_states.append(_attempt_restamp(
+                "cohort", "last_cohort_version", meta, now,
+                current_cohort_v, last_cohort_v, _work_cohort,
+            ))
 
             # ── 5b. Check page_view_scanner_combos_confirmed advance ───────
             # Sibling trigger to cohort-resync. The auto-ratchet block in
@@ -357,26 +522,36 @@ def run():
                 row = cur.fetchone()
                 current_scanner_v = (row[0] or "") if row else ""
 
-            if current_scanner_v and current_scanner_v != last_scanner_v:
-                log.info(
-                    "scanner_combos_confirmed advanced (%s→%s) — TRUE-only combo re-stamp",
-                    last_scanner_v,
-                    current_scanner_v,
-                )
-                with conn.cursor() as cur:
-                    cur.execute(
-                        "UPDATE page_views p SET is_bot = TRUE "
-                        "WHERE p.user_agent IS NOT NULL "
-                        "AND (p.path, p.user_agent) IN ("
-                        "  SELECT path, user_agent "
-                        "  FROM page_view_scanner_combos_confirmed"
-                        ") "
-                        "AND (p.is_bot IS NULL OR p.is_bot = FALSE)"
-                    )
-                    count = cur.rowcount
-                conn.commit()
-                log.info("scanner-resync (TRUE-only): rows=%d", count)
-                db.set_classification_meta({"last_scanner_version": current_scanner_v})
+            def _work_scanner():
+                # Same transaction + SET LOCAL treatment as its two siblings.
+                # Read-only EXPLAIN 2026-12-12 shows this one planning as a
+                # Hash Join either way (cost 64,322 at 4MB and at 32MB), so
+                # unlike sections 5 and 5c there is no measured gain today — it is
+                # applied because the planner's choice here is stats-dependent
+                # and this is the same class of statement over the same table,
+                # and because a uniform shape is what the structural test can
+                # enforce for a future fourth trigger.
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute("SET LOCAL work_mem = '32MB'")
+                        cur.execute(
+                            "SET LOCAL max_parallel_workers_per_gather = 0"
+                        )
+                        cur.execute(
+                            "UPDATE page_views p SET is_bot = TRUE "
+                            "WHERE p.user_agent IS NOT NULL "
+                            "AND (p.path, p.user_agent) IN ("
+                            "  SELECT path, user_agent "
+                            "  FROM page_view_scanner_combos_confirmed"
+                            ") "
+                            "AND (p.is_bot IS NULL OR p.is_bot = FALSE)"
+                        )
+                        return cur.rowcount
+
+            restamp_states.append(_attempt_restamp(
+                "scanner", "last_scanner_version", meta, now,
+                current_scanner_v, last_scanner_v, _work_scanner,
+            ))
 
             # ── 5c. Check page_view_bot_hashes content advance ─────────────
             # Third sibling in the reconciliation-surface class (see
@@ -411,174 +586,79 @@ def run():
                 row = cur.fetchone()
                 current_bot_hashes_v = (row[0] or "") if row else ""
 
-            if current_bot_hashes_v and current_bot_hashes_v != last_bot_hashes_v:
-                if now < bh_next_attempt_ts:
-                    # A recorded attempt has not yet earned another try. Skip
-                    # the UPDATE entirely and let the rest of the tick run —
-                    # the forward pass keeps classifying new rows while the
-                    # re-stamp waits. Coverage is deferred, never dropped:
-                    # last_bot_hashes_version is untouched, so the work is
-                    # still owed and will fire on the first tick past the
-                    # window.
-                    restamp_state = (
-                        "bot_hashes_restamp DEFERRED "
-                        f"fail_streak={bh_fail_streak} "
-                        f"retry_in={bh_next_attempt_ts - now}s"
-                    )
-                    log.warning(
-                        "bot_hashes re-stamp deferred: fail_streak=%d retry_in=%ds "
-                        "(pending %s→%s)",
-                        bh_fail_streak,
-                        bh_next_attempt_ts - now,
-                        (last_bot_hashes_v or "<empty>")[:12],
-                        current_bot_hashes_v[:12],
-                    )
-                else:
-                    attempt_n = bh_fail_streak + 1
-                    next_attempt_ts = now + _restamp_backoff_secs(attempt_n)
+            def _work_bot_hashes():
+                # WHY THIS IS WRAPPED IN conn.transaction()
+                # (2026-12-12, PR #285 — kept verbatim through the
+                # rebase onto it).
+                #
+                # This UPDATE started timing out at 01:38 ET on
+                # 2026-12-12 after running in ~0.4s for months. Cause:
+                # autoanalyze on page_view_bot_hashes at 01:33:31 ET
+                # gave the planner accurate row counts (visitor 161,819
+                # / ip_day 124,097), and a hashed subplan is only chosen
+                # when the estimated hash table fits work_mem. At the 4MB
+                # default the VISITOR subplan no longer fit, so it was
+                # demoted from `hashed SubPlan` to `Materialize` + Seq
+                # Scan -- a per-row linear re-scan of 161,819 hashes
+                # across 1.45M rows. Measured with EXPLAIN:
+                #
+                #   4MB  work_mem: cost 2,899,741,860 (SubPlan 1
+                #                                      Materialize)
+                #   32MB work_mem: cost        84,683 (both subplans
+                #                                      hashed)
+                #
+                # 32MB (not 64MB) because parallel workers each get
+                # their own work_mem; max_parallel_workers_per_gather = 0
+                # removes the Gather node entirely, so peak stays one
+                # allocation.
+                #
+                # conn.transaction() is LOAD-BEARING, not decoration.
+                # rpc_loop_safe_pg_connect() opens the connection with
+                # autocommit=True, and an autocommit connection never
+                # issues BEGIN -- so a bare `SET LOCAL` would expire with
+                # the SET statement's own implicit transaction and be a
+                # SILENT NO-OP before the UPDATE ran. Measured
+                # 2026-12-12: bare SET LOCAL left work_mem at 4MB;
+                # inside BEGIN it read 32MB and reverted to 4MB after
+                # COMMIT. db.py's pytest write guard documents the same
+                # autocommit trap. psycopg3 emits BEGIN unconditionally
+                # here (transaction.py -> _get_tx_start_command ->
+                # b"BEGIN"), with no autocommit branch, which is what
+                # makes SET LOCAL effective. SET LOCAL is preferred over
+                # plain SET because it reverts at block exit even on an
+                # exception path, so the setting cannot leak to the rest
+                # of this long-lived loop.
+                #
+                # The txn also replaces the old explicit conn.commit():
+                # leaving the block commits, and an exception rolls back
+                # before _attempt_restamp records the failure.
+                #
+                # Pinned by tests/test_restamp_work_mem_scoped.py.
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute("SET LOCAL work_mem = '32MB'")
+                        cur.execute(
+                            "SET LOCAL max_parallel_workers_per_gather = 0"
+                        )
+                        cur.execute(
+                            "UPDATE page_views p SET is_bot = TRUE "
+                            "WHERE ("
+                            "  (p.visitor_hash IS NOT NULL AND p.visitor_hash IN ("
+                            "    SELECT hash FROM page_view_bot_hashes "
+                            "    WHERE hash_type = 'visitor'))"
+                            "  OR (p.ip_day_hash IS NOT NULL AND p.ip_day_hash IN ("
+                            "    SELECT hash FROM page_view_bot_hashes "
+                            "    WHERE hash_type = 'ip_day'))"
+                            ") "
+                            "AND (p.is_bot IS NULL OR p.is_bot = FALSE)"
+                        )
+                        return cur.rowcount
 
-                    # ── PROGRESS IS RECORDED BEFORE THE WORK, NOT AFTER ────
-                    # This commits on its own connection
-                    # (set_classification_meta → pg_connect → commit) before
-                    # the UPDATE is issued, which is the whole point: a
-                    # statement_timeout, an exception, or a hard kill mid-
-                    # UPDATE all leave this row behind. The next tick reads a
-                    # streak and a next_attempt_ts instead of an untouched
-                    # meta table, so it backs off instead of re-running the
-                    # identical statement at full cadence. Writing it after
-                    # the UPDATE — the shape that caused the 40-tick loop —
-                    # records nothing in exactly the case that needs it.
-                    db.set_classification_meta({
-                        "bot_hashes_restamp_fail_streak": attempt_n,
-                        "bot_hashes_restamp_next_attempt_ts": next_attempt_ts,
-                        "bot_hashes_restamp_attempt_version": current_bot_hashes_v,
-                        "bot_hashes_restamp_attempt_started_at": now,
-                    })
-
-                    _fire_start = time.monotonic()
-                    log.info(
-                        "page_view_bot_hashes advanced (%s→%s) — TRUE-only hash "
-                        "re-stamp (attempt %d, next attempt >= %d)",
-                        (last_bot_hashes_v or "<empty>")[:12],
-                        current_bot_hashes_v[:12],
-                        attempt_n,
-                        next_attempt_ts,
-                    )
-                    # WHY THIS IS WRAPPED IN conn.transaction()
-                    # (2026-12-12, PR #285 — kept verbatim through the
-                    # rebase onto it).
-                    #
-                    # This UPDATE started timing out at 01:38 ET on
-                    # 2026-12-12 after running in ~0.4s for months. Cause:
-                    # autoanalyze on page_view_bot_hashes at 01:33:31 ET
-                    # gave the planner accurate row counts (visitor 161,819
-                    # / ip_day 124,097), and a hashed subplan is only chosen
-                    # when the estimated hash table fits work_mem. At the 4MB
-                    # default the VISITOR subplan no longer fit, so it was
-                    # demoted from `hashed SubPlan` to `Materialize` + Seq
-                    # Scan -- a per-row linear re-scan of 161,819 hashes
-                    # across 1.45M rows. Measured with EXPLAIN:
-                    #
-                    #   4MB  work_mem: cost 2,899,741,860 (SubPlan 1
-                    #                                      Materialize)
-                    #   32MB work_mem: cost        84,683 (both subplans
-                    #                                      hashed)
-                    #
-                    # 32MB (not 64MB) because parallel workers each get
-                    # their own work_mem; max_parallel_workers_per_gather = 0
-                    # removes the Gather node entirely, so peak stays one
-                    # allocation.
-                    #
-                    # conn.transaction() is LOAD-BEARING, not decoration.
-                    # rpc_loop_safe_pg_connect() opens the connection with
-                    # autocommit=True, and an autocommit connection never
-                    # issues BEGIN -- so a bare `SET LOCAL` would expire with
-                    # the SET statement's own implicit transaction and be a
-                    # SILENT NO-OP before the UPDATE ran. Measured
-                    # 2026-12-12: bare SET LOCAL left work_mem at 4MB;
-                    # inside BEGIN it read 32MB and reverted to 4MB after
-                    # COMMIT. db.py's pytest write guard documents the same
-                    # autocommit trap. psycopg3 emits BEGIN unconditionally
-                    # here (transaction.py -> _get_tx_start_command ->
-                    # b"BEGIN"), with no autocommit branch, which is what
-                    # makes SET LOCAL effective. SET LOCAL is preferred over
-                    # plain SET because it reverts at block exit even on an
-                    # exception path, so the setting cannot leak to the rest
-                    # of this long-lived loop.
-                    #
-                    # The txn also replaces the old explicit conn.commit():
-                    # leaving the block commits, and an exception rolls back
-                    # before the handler below records the failure.
-                    #
-                    # Pinned by tests/test_restamp_work_mem_scoped.py.
-                    try:
-                        with conn.transaction():
-                            with conn.cursor() as cur:
-                                cur.execute("SET LOCAL work_mem = '32MB'")
-                                cur.execute(
-                                    "SET LOCAL max_parallel_workers_per_gather = 0"
-                                )
-                                cur.execute(
-                                    "UPDATE page_views p SET is_bot = TRUE "
-                                    "WHERE ("
-                                    "  (p.visitor_hash IS NOT NULL AND p.visitor_hash IN ("
-                                    "    SELECT hash FROM page_view_bot_hashes "
-                                    "    WHERE hash_type = 'visitor'))"
-                                    "  OR (p.ip_day_hash IS NOT NULL AND p.ip_day_hash IN ("
-                                    "    SELECT hash FROM page_view_bot_hashes "
-                                    "    WHERE hash_type = 'ip_day'))"
-                                    ") "
-                                    "AND (p.is_bot IS NULL OR p.is_bot = FALSE)"
-                                )
-                                count = cur.rowcount
-                    except Exception as exc:
-                        # Contained on purpose. Before this, the re-stamp
-                        # raised through run() and killed the whole tick, so
-                        # the forward pass never ran and last_classified_ts
-                        # froze — the walker made NO progress of any kind for
-                        # 40 ticks. conn.transaction() has already rolled the
-                        # statement back by the time this runs, and SET LOCAL
-                        # reverted with it, so nothing leaks into the rest of
-                        # the tick; if the socket is genuinely gone, the
-                        # forward pass below raises and the outer handler
-                        # reports it.
-                        _fire_ms = int((time.monotonic() - _fire_start) * 1000)
-                        restamp_state = (
-                            f"bot_hashes_restamp FAILED attempt={attempt_n} "
-                            f"after {_fire_ms}ms: {exc}; "
-                            f"next attempt >= {next_attempt_ts} "
-                            f"(backoff {next_attempt_ts - now}s)"
-                        )
-                        log.exception(
-                            "bot_hashes-resync FAILED (attempt %d, %dms): %s — "
-                            "backing off %ds; version NOT advanced, work still owed",
-                            attempt_n, _fire_ms, exc, next_attempt_ts - now,
-                        )
-                        # last_bot_hashes_version is deliberately NOT advanced:
-                        # the rows this fingerprint would have stamped are
-                        # still unstamped, and skipping them to escape the loop
-                        # would silently drop bot coverage. The ledger, not the
-                        # version, is what breaks the loop.
-                    else:
-                        _fire_ms = int((time.monotonic() - _fire_start) * 1000)
-                        log.info(
-                            "bot_hashes-resync (TRUE-only): rows=%d duration_ms=%d",
-                            count, _fire_ms,
-                        )
-                        updates = {"last_bot_hashes_version": current_bot_hashes_v}
-                        updates.update(RESTAMP_LEDGER_CLEAR)
-                        db.set_classification_meta(updates)
-                        bh_fail_streak, bh_next_attempt_ts = 0, 0
-            elif bh_fail_streak or bh_next_attempt_ts:
-                # Nothing owed any more (the table's content came back to the
-                # fingerprint already stamped, or it emptied), so a deferral
-                # from an earlier failure must not keep gating future ticks.
-                log.info(
-                    "bot_hashes re-stamp no longer owed — clearing ledger "
-                    "(was fail_streak=%d)", bh_fail_streak,
-                )
-                db.set_classification_meta(dict(RESTAMP_LEDGER_CLEAR))
-                bh_fail_streak, bh_next_attempt_ts = 0, 0
+            restamp_states.append(_attempt_restamp(
+                "bot_hashes", "last_bot_hashes_version", meta, now,
+                current_bot_hashes_v, last_bot_hashes_v,
+                _work_bot_hashes,
+            ))
 
             # ── 6. Forward incremental pass ────────────────────────────────
             # LANDMINE WARNING (do not widen this window without the confirmed
@@ -663,7 +743,10 @@ def run():
         # A contained re-stamp failure or an active deferral is still a
         # failure of this walker's job: report ok=False so walker_health and
         # the pager see it for as long as the condition lasts. The forward
-        # pass's progress is already committed either way.
+        # pass's progress is already committed either way. Every trigger that
+        # is failing or deferred names itself, because "one of them is sick"
+        # is not actionable at 3am.
+        restamp_state = "; ".join(s for s in restamp_states if s)
         if restamp_state:
             ok = False
             msg = f"{restamp_state}; {msg}"
