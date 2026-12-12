@@ -269,7 +269,28 @@ def test_tier_census_is_exact(names):
           if isinstance(v, dict) and v.get("tier") == tl.DOMAIN_FALLBACK}
     dl = {k for k, v in names.items()
           if isinstance(v, dict) and v.get("tier") == tl.DOMAIN_LISTED}
-    assert len(toml_tier) == 69, f"toml tier drifted: {sorted(toml_tier)}"
+    # 2026-12-11 (second curation pass of the day): toml 69 -> 79, +10.
+    # The 15 `toml-cited` SOURCE-LABEL entries were measured with a
+    # four-table TOML parse ([[ACCOUNTS]]/[[CURRENCIES]] spec plus
+    # [[ISSUERS]]/[[TOKENS]] non-spec), not a substring match: 14
+    # currency-level, 0 issuer-level-only, 1 fetch-fail (aixrp, aigent.run
+    # 404). The reverse leg was read from our own node and matched the cited
+    # host 15 of 15, with Domain normalised.
+    #
+    # Ten of the 14 earned `toml` here per the Nov 22 rule that
+    # currency-level evidence is what the tier requires: ASC, RPR, WLBN,
+    # XA3, XTO, M2N, Beef, Water, Butter, Bread. domain_fallback is
+    # deliberately unmoved at 10 -- none of these was issuer-level.
+    #
+    # The other four currency-level names (ADEF/AEMX/AENG/ASEM) were HIDDEN
+    # instead, not tiered: currency-level attestation proves the operator's
+    # domain names that exact token and proves nothing about an
+    # index-tracking claim, same basis as ANDX/ASPX. aixrp stays untiered.
+    #
+    # Counted, not re-baselined: a control run of this file at origin/main
+    # passed 30/30, so the only thing that moved is this total, by exactly
+    # the ten tierings.
+    assert len(toml_tier) == 79, f"toml tier drifted: {sorted(toml_tier)}"
     # 2026-11-22 (brands made explicit): domain_fallback 3 -> 9. The six
     # issuer-level passes held that morning (Opulence, DEV, XPN, Xspence,
     # HVI Spike Te, THE Y PASS) are now tiered. They were held because

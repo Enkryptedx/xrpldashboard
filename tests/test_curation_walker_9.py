@@ -514,7 +514,30 @@ class TestFileInvariants:
         # origin/main passed 17/17, so the only thing that moved is this
         # total, by exactly the 12 decisions. The per-entry suppression
         # assertions below are unchanged and still pass.
-        assert n == 290
+        #
+        # 290 -> 294 on 2026-12-11, +4, measured as the suppressed-key delta
+        # against origin/main. Second pass of the same day's curation, after
+        # the exact currency-level vs issuer-level split was run over the 15
+        # `toml-cited` names (four-table TOML parse, not a substring match):
+        # 14 currency-level, 0 issuer-level-only, 1 fetch-fail (aixrp,
+        # aigent.run 404).
+        #
+        # Of those 14, TEN were TIERED `toml` per the Nov 22 rule, the same
+        # treatment the other 69 toml-tier entries already carry -- ASC, RPR,
+        # WLBN, XA3, XTO, M2N, Beef, Water, Butter, Bread. Tiering does not
+        # touch this census: a tier is not a suppression. It does remove their
+        # source label, because source_bucket() returns None for a tiered
+        # entry so its tier speaks for it instead.
+        #
+        # The +4 is ADEF/AEMX/AENG/ASEM, hidden as `index_claim_imitation` on
+        # the same basis as ANDX/ASPX: currency-level two-way attestation
+        # proves the operator's domain names that exact token, and proves
+        # nothing about an index-tracking claim we cannot verify.
+        #
+        # aixrp is deliberately left alone -- untiered, unhidden, still
+        # labelled `source cited - could not confirm`, which is the one entry
+        # that wording is actually true of.
+        assert n == 294
 
     def test_review_markers_still_three(self, raw):
         """This PR must not disturb the XRP NFT / XRP+ / XRP3D hold."""

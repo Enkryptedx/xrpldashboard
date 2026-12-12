@@ -4821,7 +4821,8 @@
     "brand_protected": true,
     "brand_allowlist": [
       "r3qWgpz2ry3BhcRJ8JE6rxM8esrfhuKp4R"
-    ]
+    ],
+    "tier": "toml"
   },
   "ATM:raDZ4t8WPXkmDfJWMLBcNZmmSHmBC523NZ": {
     "category": "unlabeled",
@@ -5050,7 +5051,8 @@
     "brand_protected": true,
     "brand_allowlist": [
       "r3qWgpz2ry3BhcRJ8JE6rxM8esrfhuKp4R"
-    ]
+    ],
+    "tier": "toml"
   },
   "STX:rSTAYKxF2K77ZLZ8GoAwTqPGaphAqMyXV": {
     "category": "dex_utility",
@@ -11709,7 +11711,8 @@
     "source": "toml",
     "verified_via": "https://wellbian.io/.well-known/xrp-ledger.toml",
     "desc": "WLBN is the reward and utility currency of the Weather XRPL DePIN air-quality network, hosted by Wellbian Labs with its data partner KWeather. A fixed daily budget is distributed to sensor nodes by quality-weighted share; license-NFT holders claim rewards on the XRPL. Planned policy: revenue-linked buyback burns (10% of device sales, 10% of access pass sales, 50% of data revenue). No buyback burn has been executed yet; executed burns are listed at wellbian.io/token/transparency.",
-    "suppressed": false
+    "suppressed": false,
+    "tier": "toml"
   },
   "05FAD73B561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
     "currency_hex": "05FAD73B561E39FA605779B829BB5974E82B40AF173D6AF3",
@@ -11797,28 +11800,32 @@
     "currency_display": "XA3",
     "issuer": "rnZL3Tbx3vXEH71Hz8zH3L732pRcNk7nm8",
     "source": "toml",
-    "verified_via": "https://felpazzurra.github.io/.well-known/xrp-ledger.toml"
+    "verified_via": "https://felpazzurra.github.io/.well-known/xrp-ledger.toml",
+    "tier": "toml"
   },
   "4265656600000000000000000000000000000000:rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor": {
     "currency_hex": "4265656600000000000000000000000000000000",
     "currency_display": "Beef",
     "issuer": "rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor",
     "source": "toml",
-    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml"
+    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml",
+    "tier": "toml"
   },
   "5761746572000000000000000000000000000000:rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor": {
     "currency_hex": "5761746572000000000000000000000000000000",
     "currency_display": "Water",
     "issuer": "rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor",
     "source": "toml",
-    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml"
+    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml",
+    "tier": "toml"
   },
   "4275747465720000000000000000000000000000:rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor": {
     "currency_hex": "4275747465720000000000000000000000000000",
     "currency_display": "Butter",
     "issuer": "rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor",
     "source": "toml",
-    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml"
+    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml",
+    "tier": "toml"
   },
   "4170706C65000000000000000000000000000000:rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor": {
     "currency_hex": "4170706C65000000000000000000000000000000",
@@ -11833,7 +11840,8 @@
     "currency_display": "Bread",
     "issuer": "rfUvwxFcXG6GSE4rYbcjko23SEUMHawCor",
     "source": "toml",
-    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml"
+    "verified_via": "https://sustenance.xrplmemecoin.com/.well-known/xrp-ledger.toml",
+    "tier": "toml"
   },
   "5841556100000000000000000000000000000000:rJanYBNcgXZFRqTNcaY5AoPdSEgveJofGw": {
     "currency_hex": "5841556100000000000000000000000000000000",
@@ -11851,7 +11859,8 @@
     "currency_display": "XTO",
     "issuer": "rXToZNbdmsPvYdcgJWCXHrfEDcLi8kVvt",
     "source": "toml",
-    "verified_via": "https://token.xrpltoken.com/.well-known/xrp-ledger.toml"
+    "verified_via": "https://token.xrpltoken.com/.well-known/xrp-ledger.toml",
+    "tier": "toml"
   },
   "5850546100000000000000000000000000000000:rGE4oF6VCDPj48ghZYb9uEQwGQ1beqoTJo": {
     "currency_hex": "5850546100000000000000000000000000000000",
@@ -11872,7 +11881,8 @@
     "verified_via": "https://aeng.assetiko.com/.well-known/xrp-ledger.toml",
     "name": "Assetiko Energy Tracker",
     "desc": "AENG is an Assetiko Index Tracker designed to reference the S&P 500 Energy Sector Reference Methodology through an on-chain tracker framework.",
-    "issuer_name": "Assetiko"
+    "issuer_name": "Assetiko",
+    "suppressed": "index_claim_imitation: name 'Assetiko Energy Tracker' asserts tracking of a third-party index/sector, implying an index-tracking financial product we cannot verify. Currency-level two-way TOML attestation at aeng.assetiko.com proves domain control only, not the claim -- same basis as ANDX/ASPX; owner decision 2026-12-11."
   },
   "41454D5800000000000000000000000000000000:rsE5j8AzAMi2Z7dPsi9NM7dTqBBamvXYnP": {
     "currency_hex": "41454D5800000000000000000000000000000000",
@@ -11882,7 +11892,8 @@
     "verified_via": "https://aemx.assetiko.com/.well-known/xrp-ledger.toml",
     "name": "Assetiko Emerging Markets Tracker",
     "desc": "AEMX is an Assetiko Index Tracker designed to reference an MSCI Emerging Markets IMI net return methodology through an on-chain tracker framework.",
-    "issuer_name": "Assetiko"
+    "issuer_name": "Assetiko",
+    "suppressed": "index_claim_imitation: name 'Assetiko Emerging Markets Tracker' asserts tracking of a third-party index/sector, implying an index-tracking financial product we cannot verify. Currency-level two-way TOML attestation at aemx.assetiko.com proves domain control only, not the claim -- same basis as ANDX/ASPX; owner decision 2026-12-11."
   },
   "4153454D00000000000000000000000000000000:rG8nNXFhBHKu3PUReMrkPtQMYSb9iWWDc7": {
     "currency_hex": "4153454D00000000000000000000000000000000",
@@ -11892,7 +11903,8 @@
     "verified_via": "https://asem.assetiko.com/.well-known/xrp-ledger.toml",
     "name": "Assetiko Semiconductor Tracker",
     "desc": "ASEM is an Assetiko Index Tracker designed to reference the PHLX Semiconductor Sector Index Reference Methodology through an on-chain tracker framework.",
-    "issuer_name": "Assetiko"
+    "issuer_name": "Assetiko",
+    "suppressed": "index_claim_imitation: name 'Assetiko Semiconductor Tracker' asserts tracking of a third-party index/sector, implying an index-tracking financial product we cannot verify. Currency-level two-way TOML attestation at asem.assetiko.com proves domain control only, not the claim -- same basis as ANDX/ASPX; owner decision 2026-12-11."
   },
   "4153505800000000000000000000000000000000:rE63VEywx9eX2mWgfLWNRBf7JDdKtTS27R": {
     "currency_hex": "4153505800000000000000000000000000000000",
@@ -11912,7 +11924,8 @@
     "verified_via": "https://adef.assetiko.com/.well-known/xrp-ledger.toml",
     "name": "Assetiko Defense Tracker",
     "desc": "ADEF is an Assetiko Index Tracker designed to reference the S&P Aerospace & Defense Select Industry Reference Methodology through an on-chain tracker framework.",
-    "issuer_name": "Assetiko"
+    "issuer_name": "Assetiko",
+    "suppressed": "index_claim_imitation: name 'Assetiko Defense Tracker' asserts tracking of a third-party index/sector, implying an index-tracking financial product we cannot verify. Currency-level two-way TOML attestation at adef.assetiko.com proves domain control only, not the claim -- same basis as ANDX/ASPX; owner decision 2026-12-11."
   },
   "414E445800000000000000000000000000000000:rsAqnjvsTUxvQQw9f5ehoYkQJwsfEiqXwc": {
     "currency_hex": "414E445800000000000000000000000000000000",
@@ -11932,6 +11945,7 @@
     "source": "toml",
     "verified_via": "https://cbt123bot.github.io/.well-known/xrp-ledger.toml",
     "name": "Mickel Nickel",
-    "desc": "Mickel Nickel (M2N), the CB&H Trading Co. token on the XRP Ledger. Match your pair. Spin for a nickel."
+    "desc": "Mickel Nickel (M2N), the CB&H Trading Co. token on the XRP Ledger. Match your pair. Spin for a nickel.",
+    "tier": "toml"
   }
 }
