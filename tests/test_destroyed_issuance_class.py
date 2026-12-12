@@ -88,7 +88,15 @@ EXPECTED = {
 # bumped only the other home, the targeted test runs passed, and only the
 # full chain caught this one. Grep the old value over tests/ before
 # changing a census, rather than trusting a per-file run.
-CENSUS = 290
+# 290 -> 294 on 2026-12-11, +4, measured as the suppressed-key delta against
+# origin/main: ADEF/AEMX/AENG/ASEM hidden as `index_claim_imitation`, same
+# basis as ANDX/ASPX. The same change TIERED ten currency-level names `toml`
+# (ASC, RPR, WLBN, XA3, XTO, M2N, Beef, Water, Butter, Bread), which does NOT
+# move this count -- a tier is not a suppression. Bumped here as well as in
+# tests/test_curation_walker_9.py because the NOTE above is load-bearing: the
+# 2026-12-11 curation pass bumped only the other home and the full chain was
+# the only thing that caught it.
+CENSUS = 294
 
 
 @pytest.fixture(scope="module")
