@@ -2503,3 +2503,32 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_refresh_step_timers.py -q
+
+      # Windowed arms hourly, and their diff never runs without them
+      # (2026-12-12). Per-statement timers (#288) measured the 11:11 ET tick:
+      # the three windowed arms plus the diff they feed were 16,540 of the
+      # 17,454 ms the refresh took -- contact arm (400d) alone 12,481 ms.
+      # Their inputs are 30/400-day windows, so a 5-minute cadence re-derives
+      # a verdict that cannot have changed for anyone inactive since the last
+      # run. Hourly gives back ~16.5s on 11 of every 12 ticks.
+      #
+      # THE DANGEROUS PART this pins: the diff's UPDATE and DELETE are scoped
+      # by NOT EXISTS against _desired_bot_hashes, so an empty desired set
+      # reads as "nothing is desired any more", not "nothing changed". If the
+      # diff ran on a tick where the arms were skipped it would clear or
+      # delete EVERY window_owned row, eleven times an hour. The arms and the
+      # diff therefore sit inside ONE gate, and the test asserts that nothing
+      # referencing _desired_bot_hashes runs outside it -- the class, not the
+      # instance, which is the lesson from #285/#286 fixing section 5c while
+      # its two siblings kept the identical defect.
+      #
+      # Also pins bot_window_arms_signature(): the pattern arms' signature
+      # deliberately covers only BOT_PATH/UA_PATTERNS, so without a second
+      # signature an edit to CONTACT_SCANNER_PATH or the growth/claims lists
+      # would sit unapplied for up to an hour.
+      #
+      # Hermetic: pure functions plus an AST read of db.py. No DB, no network.
+      - name: windowed arms run hourly and their diff stays gated with them (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_window_arms_cadence.py -q

@@ -9363,6 +9363,34 @@ def _sync_key_table(cur, table, cols, desired):
 BOT_HASH_PATTERN_SIG_KEY = "bot_hash_pattern_sig"
 BOT_HASH_PATTERN_WATERMARK_KEY = "bot_hash_pattern_watermark_ts"
 
+# ── windowed arms on an hourly cadence (2026-12-12) ──────────────────────
+# The three WINDOWED arms plus the diff they feed cost 16,540 of the 17,454 ms
+# the refresh burned on the 11:11 ET tick -- measured per statement by the
+# timers added in #288:
+#
+#   08 create_temp._desired_bot_hashes      60 ms
+#   09 delete._desired_bot_hashes          32 ms
+#   10 insert._desired_bot_hashes         878 ms   growth-path arm   (30 d)
+#   11 insert._desired_bot_hashes      12,481 ms   contact arm      (400 d)
+#   12 insert._desired_bot_hashes         410 ms   claims arm       (400 d)
+#   13 insert.page_view_bot_hashes      2,188 ms   diff insert
+#   14 update.page_view_bot_hashes        439 ms   leaving-window marker
+#   15 delete.page_view_bot_hashes         52 ms   diff delete
+#
+# Their inputs are 30- and 400-day windows, so a 5-minute cadence re-derives a
+# conclusion that cannot have changed for anyone who was not active in the
+# meantime. Hourly keeps the same verdicts and gives back ~16.5 s on 11 of
+# every 12 ticks. The pattern arms, the combos arm, _sync_key_table and the
+# auto-ratchet upsert all stay on every tick -- they are cheap (56-246 ms) and
+# the scanner-combos path is the one that feeds the confirmed ledger.
+#
+# The staleness this accepts is bounded and deliberate: a visitor who becomes
+# eligible for one of the three window rules is tagged within the hour rather
+# than within five minutes.
+BOT_HASH_WINDOW_ARMS_INTERVAL_SECS = 3600
+BOT_HASH_WINDOW_ARMS_RUN_KEY = "bot_hash_window_arms_last_run_ts"
+BOT_HASH_WINDOW_ARMS_SIG_KEY = "bot_hash_window_arms_sig"
+
 # Ceiling for the ONE full rescan a pattern change forces. Applied with
 # SET LOCAL so it dies with that transaction -- it raises the limit for that
 # run only and can never become the 5-minute norm. The normal cap (~25 s) is
@@ -9390,6 +9418,63 @@ def bot_pattern_signature():
     for pat in sorted(BOT_UA_PATTERNS):
         h.update(b"ua\x00" + pat.encode("utf-8") + b"\x00")
     return h.hexdigest()[:16]
+
+
+def bot_window_arms_signature():
+    """Stable short hash of the constants the three WINDOWED arms scan with.
+
+    Why this exists alongside bot_pattern_signature(): that one deliberately
+    covers only BOT_PATH_PATTERNS and BOT_UA_PATTERNS, the lists the PATTERN
+    arms use. Once the windowed arms run hourly rather than every tick, an
+    edit to CONTACT_SCANNER_PATH or the growth/claims lists would otherwise
+    sit unapplied for up to an hour -- a config change that silently does
+    nothing for 59 minutes is exactly the kind of lag that gets mistaken for
+    a broken rule.
+
+    So the arms also run the moment this signature stops matching the stored
+    one, independently of the interval. Sorted, so reordering a list is
+    cosmetic while adding, removing or editing an entry is semantic -- the
+    same contract as bot_pattern_signature().
+    """
+    h = hashlib.sha256()
+    for pat in sorted(GROWTH_PATH_PATTERNS):
+        h.update(b"growth\x00" + pat.encode("utf-8") + b"\x00")
+    h.update(b"growth_n\x00%d\x00" % GROWTH_PATH_DISTINCT_THRESHOLD)
+    h.update(b"growth_d\x00%d\x00" % GROWTH_PATH_LOOKBACK_DAYS)
+    h.update(b"contact\x00" + CONTACT_SCANNER_PATH.encode("utf-8") + b"\x00")
+    h.update(b"contact_d\x00%d\x00" % CONTACT_SCANNER_LOOKBACK_DAYS)
+    h.update(b"claims_p\x00" + CLAIMS_SCANNER_PATH_PREFIX.encode("utf-8")
+             + b"\x00")
+    for host in sorted(CLAIMS_REFERRER_HOSTS):
+        h.update(b"claims_h\x00" + host.encode("utf-8") + b"\x00")
+    h.update(b"claims_d\x00%d\x00" % CLAIMS_SCANNER_LOOKBACK_DAYS)
+    return h.hexdigest()[:16]
+
+
+def window_arms_due(last_run_ts, now_ts, stored_sig, current_sig,
+                    interval_secs=BOT_HASH_WINDOW_ARMS_INTERVAL_SECS):
+    """Should the windowed arms (and the diff they feed) run this tick?
+
+    Returns (due: bool, reason: str). Pure, so the decision is testable
+    without a database -- see tests/test_window_arms_cadence.py.
+
+    Due when there is no recorded run (first tick after deploy), when the
+    arms' own signature changed (a config edit must not wait out the hour),
+    or when the interval has elapsed. A clock that goes backwards reads as
+    due rather than as a lockout, because the failure mode of running too
+    often is a slow tick while the failure mode of never running is bot rows
+    that are never tagged.
+    """
+    if not last_run_ts:
+        return True, "first-run"
+    if stored_sig != current_sig:
+        return True, f"signature-changed {stored_sig or '<none>'}->{current_sig}"
+    elapsed = now_ts - int(last_run_ts)
+    if elapsed < 0:
+        return True, f"clock-went-backwards elapsed={elapsed}s"
+    if elapsed >= interval_secs:
+        return True, f"interval-elapsed {elapsed}s>={interval_secs}s"
+    return False, f"next in {interval_secs - elapsed}s"
 
 
 def refresh_bot_hash_tables():
@@ -9554,10 +9639,14 @@ def refresh_bot_hash_tables():
                         return
 
                 pattern_sig = bot_pattern_signature()
+                # Four keys in one read rather than a second round trip: the
+                # pattern arms' signature and watermark, plus the windowed
+                # arms' last-run stamp and their own signature.
                 cur.execute(
                     "SELECT key, value FROM page_view_classification_meta "
-                    " WHERE key IN (%s, %s)",
-                    (BOT_HASH_PATTERN_SIG_KEY, BOT_HASH_PATTERN_WATERMARK_KEY),
+                    " WHERE key IN (%s, %s, %s, %s)",
+                    (BOT_HASH_PATTERN_SIG_KEY, BOT_HASH_PATTERN_WATERMARK_KEY,
+                     BOT_HASH_WINDOW_ARMS_RUN_KEY, BOT_HASH_WINDOW_ARMS_SIG_KEY),
                 )
                 _meta = dict(cur.fetchall())
                 try:
@@ -9632,113 +9721,155 @@ def refresh_bot_hash_tables():
                         f"touched={cur.rowcount}", file=sys.stderr,
                     )
 
-                growth_ts = int(time.time()) - GROWTH_PATH_LOOKBACK_DAYS * 86400
-                growth_path_likes = " OR ".join(
-                    "path LIKE %s" for _ in GROWTH_PATH_PATTERNS
+                # ── WINDOWED ARMS + THEIR DIFF, HOURLY (2026-12-12) ────────
+                # These eight statements were 16,540 of the 17,454 ms this
+                # refresh took on the 11:11 ET tick, measured per statement by
+                # the timers from #288. Their inputs are 30- and 400-day
+                # windows, so a 5-minute cadence re-derives a verdict that
+                # cannot have changed for anyone inactive since the last run.
+                # See BOT_HASH_WINDOW_ARMS_INTERVAL_SECS.
+                #
+                # THE DIFF MUST STAY INSIDE THIS GATE with the arms that fill
+                # _desired_bot_hashes. Its UPDATE and DELETE are scoped by
+                # `NOT EXISTS (SELECT 1 FROM _desired_bot_hashes ...)`, so an
+                # empty desired set does not mean "nothing changed", it means
+                # "nothing is desired any more" -- running the diff on a
+                # skipped tick would clear or delete every window_owned row,
+                # 11 times an hour. tests/test_window_arms_cadence.py pins the
+                # arms and the diff to one gate for exactly this reason.
+                _now_ts = int(time.time())
+                _window_arms_sig = bot_window_arms_signature()
+                _arms_due, _arms_why = window_arms_due(
+                    _meta.get(BOT_HASH_WINDOW_ARMS_RUN_KEY),
+                    _now_ts,
+                    _meta.get(BOT_HASH_WINDOW_ARMS_SIG_KEY),
+                    _window_arms_sig,
                 )
-                # _desired_bot_hashes now carries the WINDOWED arms only --
-                # it is the diff set, and the pattern arms are not in it.
-                cur.execute(
-                    "CREATE TEMP TABLE IF NOT EXISTS _desired_bot_hashes ("
-                    "  hash_type TEXT NOT NULL, hash TEXT NOT NULL,"
-                    "  PRIMARY KEY (hash_type, hash)) ON COMMIT DROP"
+                print(
+                    f"[db] bot_hashes_window_arms due={_arms_due} "
+                    f"({_arms_why})", file=sys.stderr,
                 )
-                cur.execute("DELETE FROM _desired_bot_hashes")
-                # v6 rule 2 -- growth-path-cluster (approved 2026-09-06). Any
-                # visitor_hash that hit >=5 DISTINCT growth paths in a single
-                # UTC day in the last 30 days is a scanner; folded into the
-                # visitor arm so no new table/trigger is needed.
-                cur.execute(
-                    "INSERT INTO _desired_bot_hashes (hash_type, hash) "
-                    "SELECT DISTINCT 'visitor', visitor_hash FROM ("
-                    "  SELECT visitor_hash FROM page_views "
-                    "   WHERE visitor_hash IS NOT NULL AND ts > %s "
-                    f"    AND ({growth_path_likes}) "
-                    "   GROUP BY visitor_hash, date_trunc('day', to_timestamp(ts))::DATE "
-                    "  HAVING COUNT(DISTINCT path) >= %s) g "
-                    "ON CONFLICT DO NOTHING",
-                    [growth_ts] + list(GROWTH_PATH_PATTERNS) + [GROWTH_PATH_DISTINCT_THRESHOLD],
-                )
-                # v6 rule 3 -- /contact form-spam scanner (approved
-                # 2026-11-04). A visitor whose ENTIRE history is one
-                # no-referrer pageview of /contact. See the sizing block at
-                # CONTACT_SCANNER_PATH. HAVING uses exact equality so any
-                # second pageview, second path, or referrer excludes the
-                # visitor -- an open tab can never be caught.
-                contact_ts = int(time.time()) - CONTACT_SCANNER_LOOKBACK_DAYS * 86400
-                cur.execute(
-                    "INSERT INTO _desired_bot_hashes (hash_type, hash) "
-                    "SELECT 'visitor', visitor_hash FROM page_views "
-                    " WHERE visitor_hash IS NOT NULL AND ts > %s "
-                    " GROUP BY visitor_hash "
-                    "HAVING COUNT(*) = 1 "
-                    "   AND COUNT(DISTINCT path) = 1 "
-                    "   AND MIN(path) = %s "
-                    "   AND COUNT(*) FILTER ("
-                    "         WHERE referrer IS NOT NULL AND referrer <> ''"
-                    "       ) = 0 "
-                    "ON CONFLICT DO NOTHING",
-                    [contact_ts, CONTACT_SCANNER_PATH],
-                )
-                # v6 rule 4 -- aocr.org spoofed-referrer /claims/* fetchers.
-                # Scoped to /claims/ only: the 5 visitors who arrived from
-                # aocr.org and landed on /verify are left human.
-                claims_ts = int(time.time()) - CLAIMS_SCANNER_LOOKBACK_DAYS * 86400
-                claims_host_clause = " OR ".join(
-                    "SUBSTRING(referrer FROM 'https?://([^/]+)') = %s"
-                    for _ in CLAIMS_REFERRER_HOSTS
-                )
-                cur.execute(
-                    # NB: 'visitor' literal first, matching every other arm.
-                    # _desired_bot_hashes is (hash_type, hash), so a bare
-                    # SELECT visitor_hash would insert one value into two
-                    # columns. It also keeps the egress guard in
-                    # tests/test_bot_hashes_upsert.py satisfied: this is an
-                    # INSERT..SELECT executed server-side, so no hash crosses
-                    # the wire, but that guard is a string test and the bare
-                    # form reads identical to the 2026-10-24 egress bug.
-                    "INSERT INTO _desired_bot_hashes (hash_type, hash) "
-                    "SELECT DISTINCT 'visitor', visitor_hash FROM page_views "
-                    " WHERE visitor_hash IS NOT NULL AND ts > %s "
-                    "   AND path LIKE %s "
-                    f"   AND ({claims_host_clause}) "
-                    "ON CONFLICT DO NOTHING",
-                    [claims_ts, CLAIMS_SCANNER_PATH_PREFIX + "%"]
-                    + list(CLAIMS_REFERRER_HOSTS),
-                )
-                # Diff the WINDOWED arms only. No TRUNCATE (would take
-                # AccessExclusive against the analytics readers).
-                cur.execute(
-                    "INSERT INTO page_view_bot_hashes "
-                    "            (hash_type, hash, window_owned) "
-                    "SELECT d.hash_type, d.hash, TRUE FROM _desired_bot_hashes d "
-                    "ON CONFLICT (hash_type, hash) DO UPDATE "
-                    "   SET window_owned = TRUE "
-                    " WHERE page_view_bot_hashes.window_owned IS NOT TRUE"
-                )
-                bot_hashes_added = cur.rowcount
-                # Leaving the window clears the marker but KEEPS the row when a
-                # pattern arm also owns it, so the marker stays truthful and
-                # the row stays classified.
-                cur.execute(
-                    "UPDATE page_view_bot_hashes p SET window_owned = FALSE "
-                    " WHERE p.window_owned AND p.pattern_owned "
-                    "   AND NOT EXISTS (SELECT 1 FROM _desired_bot_hashes d "
-                    "                   WHERE d.hash_type = p.hash_type "
-                    "                     AND d.hash = p.hash)"
-                )
-                # Removal is scoped by provenance: a pattern-owned row is
-                # never deleted here. This is what stops the forward-only
-                # window from un-tagging anything already derived.
-                cur.execute(
-                    "DELETE FROM page_view_bot_hashes p "
-                    " WHERE p.window_owned AND NOT p.pattern_owned "
-                    "   AND NOT EXISTS (SELECT 1 FROM _desired_bot_hashes d "
-                    "                   WHERE d.hash_type = p.hash_type "
-                    "                     AND d.hash = p.hash)"
-                )
-                bot_hashes_removed = cur.rowcount
-                print(f"[db] bot_hashes_sync added={bot_hashes_added} removed={bot_hashes_removed}", file=sys.stderr)
+                if _arms_due:
+                    growth_ts = int(time.time()) - GROWTH_PATH_LOOKBACK_DAYS * 86400
+                    growth_path_likes = " OR ".join(
+                        "path LIKE %s" for _ in GROWTH_PATH_PATTERNS
+                    )
+                    # _desired_bot_hashes now carries the WINDOWED arms only --
+                    # it is the diff set, and the pattern arms are not in it.
+                    cur.execute(
+                        "CREATE TEMP TABLE IF NOT EXISTS _desired_bot_hashes ("
+                        "  hash_type TEXT NOT NULL, hash TEXT NOT NULL,"
+                        "  PRIMARY KEY (hash_type, hash)) ON COMMIT DROP"
+                    )
+                    cur.execute("DELETE FROM _desired_bot_hashes")
+                    # v6 rule 2 -- growth-path-cluster (approved 2026-09-06). Any
+                    # visitor_hash that hit >=5 DISTINCT growth paths in a single
+                    # UTC day in the last 30 days is a scanner; folded into the
+                    # visitor arm so no new table/trigger is needed.
+                    cur.execute(
+                        "INSERT INTO _desired_bot_hashes (hash_type, hash) "
+                        "SELECT DISTINCT 'visitor', visitor_hash FROM ("
+                        "  SELECT visitor_hash FROM page_views "
+                        "   WHERE visitor_hash IS NOT NULL AND ts > %s "
+                        f"    AND ({growth_path_likes}) "
+                        "   GROUP BY visitor_hash, date_trunc('day', to_timestamp(ts))::DATE "
+                        "  HAVING COUNT(DISTINCT path) >= %s) g "
+                        "ON CONFLICT DO NOTHING",
+                        [growth_ts] + list(GROWTH_PATH_PATTERNS) + [GROWTH_PATH_DISTINCT_THRESHOLD],
+                    )
+                    # v6 rule 3 -- /contact form-spam scanner (approved
+                    # 2026-11-04). A visitor whose ENTIRE history is one
+                    # no-referrer pageview of /contact. See the sizing block at
+                    # CONTACT_SCANNER_PATH. HAVING uses exact equality so any
+                    # second pageview, second path, or referrer excludes the
+                    # visitor -- an open tab can never be caught.
+                    contact_ts = int(time.time()) - CONTACT_SCANNER_LOOKBACK_DAYS * 86400
+                    cur.execute(
+                        "INSERT INTO _desired_bot_hashes (hash_type, hash) "
+                        "SELECT 'visitor', visitor_hash FROM page_views "
+                        " WHERE visitor_hash IS NOT NULL AND ts > %s "
+                        " GROUP BY visitor_hash "
+                        "HAVING COUNT(*) = 1 "
+                        "   AND COUNT(DISTINCT path) = 1 "
+                        "   AND MIN(path) = %s "
+                        "   AND COUNT(*) FILTER ("
+                        "         WHERE referrer IS NOT NULL AND referrer <> ''"
+                        "       ) = 0 "
+                        "ON CONFLICT DO NOTHING",
+                        [contact_ts, CONTACT_SCANNER_PATH],
+                    )
+                    # v6 rule 4 -- aocr.org spoofed-referrer /claims/* fetchers.
+                    # Scoped to /claims/ only: the 5 visitors who arrived from
+                    # aocr.org and landed on /verify are left human.
+                    claims_ts = int(time.time()) - CLAIMS_SCANNER_LOOKBACK_DAYS * 86400
+                    claims_host_clause = " OR ".join(
+                        "SUBSTRING(referrer FROM 'https?://([^/]+)') = %s"
+                        for _ in CLAIMS_REFERRER_HOSTS
+                    )
+                    cur.execute(
+                        # NB: 'visitor' literal first, matching every other arm.
+                        # _desired_bot_hashes is (hash_type, hash), so a bare
+                        # SELECT visitor_hash would insert one value into two
+                        # columns. It also keeps the egress guard in
+                        # tests/test_bot_hashes_upsert.py satisfied: this is an
+                        # INSERT..SELECT executed server-side, so no hash crosses
+                        # the wire, but that guard is a string test and the bare
+                        # form reads identical to the 2026-10-24 egress bug.
+                        "INSERT INTO _desired_bot_hashes (hash_type, hash) "
+                        "SELECT DISTINCT 'visitor', visitor_hash FROM page_views "
+                        " WHERE visitor_hash IS NOT NULL AND ts > %s "
+                        "   AND path LIKE %s "
+                        f"   AND ({claims_host_clause}) "
+                        "ON CONFLICT DO NOTHING",
+                        [claims_ts, CLAIMS_SCANNER_PATH_PREFIX + "%"]
+                        + list(CLAIMS_REFERRER_HOSTS),
+                    )
+                    # Diff the WINDOWED arms only. No TRUNCATE (would take
+                    # AccessExclusive against the analytics readers).
+                    cur.execute(
+                        "INSERT INTO page_view_bot_hashes "
+                        "            (hash_type, hash, window_owned) "
+                        "SELECT d.hash_type, d.hash, TRUE FROM _desired_bot_hashes d "
+                        "ON CONFLICT (hash_type, hash) DO UPDATE "
+                        "   SET window_owned = TRUE "
+                        " WHERE page_view_bot_hashes.window_owned IS NOT TRUE"
+                    )
+                    bot_hashes_added = cur.rowcount
+                    # Leaving the window clears the marker but KEEPS the row when a
+                    # pattern arm also owns it, so the marker stays truthful and
+                    # the row stays classified.
+                    cur.execute(
+                        "UPDATE page_view_bot_hashes p SET window_owned = FALSE "
+                        " WHERE p.window_owned AND p.pattern_owned "
+                        "   AND NOT EXISTS (SELECT 1 FROM _desired_bot_hashes d "
+                        "                   WHERE d.hash_type = p.hash_type "
+                        "                     AND d.hash = p.hash)"
+                    )
+                    # Removal is scoped by provenance: a pattern-owned row is
+                    # never deleted here. This is what stops the forward-only
+                    # window from un-tagging anything already derived.
+                    cur.execute(
+                        "DELETE FROM page_view_bot_hashes p "
+                        " WHERE p.window_owned AND NOT p.pattern_owned "
+                        "   AND NOT EXISTS (SELECT 1 FROM _desired_bot_hashes d "
+                        "                   WHERE d.hash_type = p.hash_type "
+                        "                     AND d.hash = p.hash)"
+                    )
+                    bot_hashes_removed = cur.rowcount
+                    print(f"[db] bot_hashes_sync added={bot_hashes_added} removed={bot_hashes_removed}", file=sys.stderr)
+                    # Stamped only after every arm and the diff succeeded. A
+                    # failure above rolls this back with the transaction, so
+                    # the next tick retries immediately rather than waiting
+                    # out the hour on work that never landed.
+                    cur.execute(
+                        "INSERT INTO page_view_classification_meta "
+                        "            (key, value) "
+                        "VALUES (%s, %s), (%s, %s) "
+                        "ON CONFLICT (key) DO UPDATE "
+                        "   SET value = EXCLUDED.value, updated_at = NOW()",
+                        (BOT_HASH_WINDOW_ARMS_RUN_KEY, str(_now_ts),
+                         BOT_HASH_WINDOW_ARMS_SIG_KEY, _window_arms_sig),
+                    )
 
                 # Advance the watermark only after every arm succeeded, and
                 # only to the ceiling the arms actually scanned. A failure
