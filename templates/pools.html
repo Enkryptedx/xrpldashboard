@@ -509,6 +509,20 @@
     {%- endif -%}
   {%- endmacro %}
 
+  {# Option A (owner ruling 2026-11-21): an untiered name must not render
+     BARE, or a bare name is indistinguishable from a reviewed one. The ROW
+     carries the SHORT tag -- a list context, where the full sentence
+     overflows a ~38-char phone row -- and the tooltip carries the full
+     approved wording for the same bucket, so no new sentence is invented
+     here. app.py::_annotate_source_tags stamps both, and leaves them None
+     for a tiered or suppressed entry so nothing double-labels. #}
+  {% macro source_tag(p) -%}
+    {%- if p.source_tag -%}
+      <span style="color: var(--muted); font-weight: 400;"
+            title="{{ p.source_label_full }}"> · {{ p.source_tag }}</span>
+    {%- endif -%}
+  {%- endmacro %}
+
   <div class="pool-hero">
     <div>
       <h1>{{ _('AMM pools') }}{{ explainer(
@@ -650,7 +664,7 @@
        data-amm="{{ p.amm_account }}"
        data-tvl-usd="{{ p.tvl_usd or 0 }}"
        data-cx="{{ pos[0] }}" data-cy="{{ pos[1] }}"
-       title="#{{ loop.index }} {{ p.pair }} — {{ fmt_money(p.tvl_usd) }} ({{ '%.1f'|format(share) }}% of top 10) · fee {{ '%.3f'|format(p.fee_pct or 0) }}%"
+       title="#{{ loop.index }} {{ p.pair }} — {{ fmt_money(p.tvl_usd) }} ({{ '%.1f'|format(share) }}% of top 10) · fee {{ '%.3f'|format(p.fee_pct or 0) }}%{% if p.source_label_full %} · {{ p.source_label_full }}{% endif %}"
        style="--cx: {{ pos[0] }}%; --cy: {{ pos[1] }}%; --c: {{ core }}px; --g: {{ glow }}px; --rgb: {{ rgb }}; --ping: {{ ping_dur }}s; --pingd: {{ ping_delay }}s;">
       <span class="s-rank">#{{ loop.index }}</span>
       <span class="s-label">
@@ -668,7 +682,7 @@
        href="/wallet/{{ p.amm_account }}"
        data-amm="{{ p.amm_account }}"
        data-tvl-usd="{{ p.tvl_usd or 0 }}"
-       title="{{ p.pair }} — {{ fmt_money(p.tvl_usd) }} ({{ '%.1f'|format(p.share_of_top10) }}% of top 10)">
+       title="{{ p.pair }} — {{ fmt_money(p.tvl_usd) }} ({{ '%.1f'|format(p.share_of_top10) }}% of top 10){% if p.source_label_full %} · {{ p.source_label_full }}{% endif %}">
       <span class="seg-pair">{{ p.pair }}{{ brand_warn(p) }}</span>
       <span class="seg-tvl">{{ fmt_money(p.tvl_usd) }}</span>
     </a>
@@ -702,7 +716,7 @@
     <div class="row">
       <div class="rank">{{ loop.index }}</div>
       <div class="pair-block">
-        <div class="pair">{{ p.pair }}{{ brand_warn(p) }}</div>
+        <div class="pair">{{ p.pair }}{{ brand_warn(p) }}{{ source_tag(p) }}</div>
         <div class="acct">{{ p.amm_account }}</div>
       </div>
       <div class="fee">{{ "%.3f"|format(p.fee_pct or 0) }}%</div>

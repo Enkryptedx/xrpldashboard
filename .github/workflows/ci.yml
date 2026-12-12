@@ -2379,3 +2379,27 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_pool_comparison_banner_wording.py -q
+
+      # Option A source labels on /pools and the token detail page
+      # (2026-12-11). Option A says an untiered name must not render BARE,
+      # since a bare name is indistinguishable from a reviewed one. /tokens
+      # already embedded the short tag; two surfaces did not -- measured
+      # live, /token/<40-hex>/<issuer> showed H1 "Beef" with no label while
+      # /mpt/<id> showed "ZIOU - unverified", and /pools rendered its pair
+      # bare. token_data.py had recorded the bare heading as deliberate,
+      # pending a "PR 2" that never shipped.
+      #
+      # Locks the split that _load_token_names_dict() mandates: lists/rows
+      # get the SHORT tag (the full sentence overflows a ~38-char phone
+      # row), a token's own page gets the FULL sentence, and the treemap
+      # segments carry it in hover text only so a width-constrained tile
+      # gains no visible tag. Also locks that a TIERED or SUPPRESSED entry
+      # gets nothing, so nothing double-labels, and that every rendered
+      # string is an approved one from token_label.SOURCE_LABELS.
+      #
+      # Synthetic fixtures on purpose: keying on a live name would flip the
+      # test's meaning when a curation pass tiers that name.
+      - name: Option A source labels reach /pools and the token page (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_source_labels_pools_and_token_page.py -q

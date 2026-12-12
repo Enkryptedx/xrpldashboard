@@ -2996,6 +2996,55 @@ def _verified_brands():
     return brands
 
 
+def _annotate_source_tags(rows):
+    """Stamp the Option A SHORT source tag on each pool side, plus a joined
+    row-level `source_tag` the template renders beside the pair.
+
+    Option A (owner ruling 2026-11-21): an untiered name must not render
+    BARE, because a bare name is indistinguishable from a reviewed one.
+    `/tokens` already embeds the short tag in its display string via
+    _load_token_names_dict(); `/pools` rendered its pair bare until now, so
+    one name was labelled on one surface and unlabelled on another.
+
+    SHORT tags only. This is a row context, and the full sentence overflows a
+    ~38-char phone row -- see the note in _load_token_names_dict(). The
+    token's own page carries the full sentence instead.
+
+    token_label.source_bucket() already returns None for a TIERED entry (its
+    tier speaks for it, and stacking a source label would double-label) and
+    for a suppressed one (never rendered), so this labels exactly the
+    unreviewed names and nothing else.
+
+    Idempotent -- safe to call repeatedly, and the token_names dict is read
+    at most once per call rather than per row.
+    """
+    names = None
+    for r in rows:
+        if "source_tag" in r:
+            continue
+        tags = []
+        fulls = []
+        for side_key in ("asset_a", "asset_b"):
+            side = r.get(side_key)
+            if not isinstance(side, dict):
+                continue
+            if names is None:
+                names = _load_token_names_dict()
+            entry = names.get((side.get("currency"), side.get("issuer")))
+            tag = token_label.source_label(entry, short=True) if entry else None
+            full = token_label.source_label(entry, short=False) if entry else None
+            side["source_tag"] = tag
+            if tag and tag not in tags:
+                tags.append(tag)
+            if full and full not in fulls:
+                fulls.append(full)
+        r["source_tag"] = " · ".join(tags) if tags else None
+        # The tooltip carries the FULL approved wording for the same
+        # bucket, so no new reader-visible sentence is invented here.
+        r["source_label_full"] = " · ".join(fulls) if fulls else None
+    return rows
+
+
 def _annotate_unverified_brands(rows):
     """Stamp unverified_brand on asset_a/asset_b for ranked-pool rows whose
     display label comes from decode_currency() (hex → ASCII) rather than
@@ -3081,7 +3130,7 @@ def _ranked_amm_snapshot():
                 snap_ts = db.read_amm_snapshot_ts()
             except Exception:
                 snap_ts = None
-            result = (_annotate_unverified_brands(rows), {
+            result = (_annotate_source_tags(_annotate_unverified_brands(rows)), {
                 "indexed_count": extra.get("indexed_count") or len(rows),
                 "started_at": extra.get("started_at"),
                 "finished_at": extra.get("finished_at"),
@@ -3107,7 +3156,7 @@ def _ranked_amm_snapshot():
             snap_ts = int(os.path.getmtime(AMM_RANKED_PATH))
     except Exception:
         snap_ts = None
-    return _annotate_unverified_brands(rows), {
+    return _annotate_source_tags(_annotate_unverified_brands(rows)), {
         "indexed_count": len(index) if isinstance(index, list) else 0,
         "started_at": state.get("started_at"),
         "finished_at": state.get("finished_at"),
@@ -3645,7 +3694,7 @@ def index():
         ranked_pool_count = _hp["pool_count"]
         ranked_total_tvl_usd = _hp["total_tvl_usd"]
         priced_pool_count = _hp["priced_pool_count"]
-        ranked_top5 = _annotate_unverified_brands(_hp["top"])
+        ranked_top5 = _annotate_source_tags(_annotate_unverified_brands(_hp["top"]))
         _amm_xrp_total = _hp["amm_xrp"]
         ranked_full = None  # not materialised; _build_xrp_distribution takes the sum
     else:

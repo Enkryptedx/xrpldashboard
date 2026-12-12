@@ -693,6 +693,14 @@ def fetch_token_data(currency, issuer):
         "issuer": issuer,
         "issuer_short": _short_addr(issuer),
         "display": display,
+        # Option A (owner ruling 2026-11-21): an untiered name must not render
+        # BARE on its own page. The heading deliberately stays the pristine
+        # name -- see the SHORT TAG note in _amm_pools_holding -- and the FULL
+        # sentence renders as a separate element beneath it, which is the
+        # "PR 2" that note promised and that never shipped. source_bucket()
+        # returns None for a tiered entry (its tier speaks for it) and for a
+        # suppressed one, so this is non-None only for unreviewed names.
+        "source_label": token_label.source_label(meta, short=False),
         "category": category,
         "reviewed": reviewed,
         "review_status": review_status,
