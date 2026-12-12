@@ -290,6 +290,20 @@
           <span class="cat-badge cat-unnamed">{{ _('unnamed') }}</span>
         {% endif %}
       </div>
+      {% if data.source_label %}
+        {# Option A (owner ruling 2026-11-21): the heading stays the PRISTINE
+           name -- see the SHORT TAG note in token_data.py -- and the FULL
+           approved sentence renders as a separate element here. This is the
+           "PR 2" that note promised and that never shipped: measured live
+           2026-12-11, a 40-hex token's name rendered BARE on its own page
+           (/token/4265656600.../rfUvwx... showed H1 "Beef" and no label at
+           all) while /mpt/<id> labelled its heading "ZIOU - unverified".
+           token_label.source_bucket() returns None for a tiered or a
+           suppressed entry, so only an unreviewed name reaches this and
+           nothing double-labels. Wording comes from SOURCE_LABELS; the
+           "Source:" prefix is the one already used further down this file. #}
+        <div style="color: var(--dim); font-size: 0.76rem; font-family: var(--mono); margin-top: 0.35em;">{{ _('Source:') }} {{ data.source_label }}</div>
+      {% endif %}
       {% if data.ticker_collision %}
         <div class="hero-meta" style="margin-top: 0.35em; color: var(--amber);">
           {{ _('This token uses the ticker') }} <strong>{{ data.ticker_collision.ticker }}</strong>
