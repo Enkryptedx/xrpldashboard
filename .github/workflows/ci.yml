@@ -2532,3 +2532,26 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_window_arms_cadence.py -q
+      # The contact arm is materialised via CTAS so it gets a parallel plan
+      # (2026-12-12). Per-statement timers (#288) caught this one statement at
+      # 12,481 ms of a 17,454 ms refresh -- 72% -- and 15,736 ms on the next
+      # tick. Postgres gives NO parallel plan to a data-modifying statement,
+      # so as INSERT..SELECT the 400-day GroupAggregate runs single-threaded;
+      # CREATE TABLE AS is exempt. Measured read-only, same aggregate, both
+      # write forms into temp tables inside a rolled-back transaction:
+      #   INSERT..SELECT  parallel_nodes=0  4,011 ms  cost 376,556
+      #   CREATE TEMP..AS parallel_nodes=2  1,770 ms  cost 365,617
+      #   bare SELECT     parallel_nodes=2  1,705 ms  (control)
+      #
+      # Guards that the rewrite did not move a classification boundary: the
+      # predicate is asserted fragment by fragment, because a planner fix may
+      # not change WHO is classified as a bot. Also guards that the scratch
+      # table is dropped on both sides -- CREATE TABLE AS accepts no
+      # ON COMMIT DROP and this connection runs through Neon's pooler with
+      # reused sessions, so a leak would collide on the next tick.
+      #
+      # Hermetic: pure AST read of db.py. No DB, no network.
+      - name: contact arm uses CTAS and its predicate is unchanged (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_contact_arm_ctas.py -q
