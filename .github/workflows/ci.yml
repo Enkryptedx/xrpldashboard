@@ -2422,3 +2422,32 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_restamp_work_mem_scoped.py -q
+      # The bot-hashes re-stamp records progress BEFORE it works (2026-12-12).
+      # Section 5c used to publish progress only by writing
+      # last_bot_hashes_version AFTER its UPDATE committed, and the UPDATE
+      # aborted the tick on failure. So a statement_timeout left no trace at
+      # all: 40 consecutive ticks from 01:38 ET rebuilt the identical
+      # statement from the identical `from` fingerprint (dec149a4f0a6), each
+      # burning the full 25s timeout, with last_classified_ts frozen too
+      # because the forward pass never got to run.
+      #
+      # Locks the separation of "attempting" from "completed": the attempt
+      # ledger is written before the UPDATE on its own committed connection
+      # (so a hard kill still records it), a failed re-stamp no longer aborts
+      # the tick, the version is NOT advanced on failure, consecutive
+      # failures back off 300/600/1200/2400/3600s, and a tick inside the
+      # deferral window skips the UPDATE -- 4 attempts per twelve 5-minute
+      # ticks instead of 12. Also locks the forward-window clamp and that
+      # last_classified_ts names what was actually classified, never `now`.
+      #
+      # Backoff is keyed on the failure STREAK, never the fingerprint: the
+      # test feeds a different fingerprint every tick, as the day-scoped
+      # ip_day_hash does in production, which a per-fingerprint counter
+      # would be defeated by.
+      #
+      # Hermetic: run() driven against a fake db module and a fake
+      # connection that records every statement in order. No DB, no network.
+      - name: bot-hashes re-stamp records progress and backs off (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_restamp_progress_ledger.py -q
