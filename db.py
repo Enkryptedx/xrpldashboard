@@ -9178,6 +9178,7 @@ _STEP_LABEL_VERBS = (
     ("ALTER TABLE", "alter"),
     ("INSERT INTO", "insert"),
     ("DELETE FROM", "delete"),
+    ("DROP TABLE", "drop"),
     ("UPDATE ", "update"),
     ("TRUNCATE", "truncate"),
     ("SELECT", "select"),
@@ -9200,8 +9201,12 @@ def _derive_step_label(sql):
         if upper.startswith(prefix):
             verb = name
             break
+    # TABLE may be followed by IF EXISTS (DROP) or IF NOT EXISTS (CREATE);
+    # without both forms here, "DROP TABLE IF EXISTS x" captured "IF" and
+    # labelled itself "stmt.if" -- caught by the fail-closed SQL model in
+    # tests/test_bot_hash_incremental_window.py when the CTAS arm landed.
     m = re.search(
-        r"\b(?:INTO|FROM|UPDATE|TABLE(?: IF NOT EXISTS)?)\s+"
+        r"\b(?:INTO|FROM|UPDATE|TABLE(?:\s+IF(?:\s+NOT)?\s+EXISTS)?)\s+"
         r"([A-Za-z_][A-Za-z0-9_]*)", upper)
     target = m.group(1).lower() if m else ""
     return f"{verb}.{target}" if target else verb
@@ -9784,9 +9789,50 @@ def refresh_bot_hash_tables():
                     # second pageview, second path, or referrer excludes the
                     # visitor -- an open tab can never be caught.
                     contact_ts = int(time.time()) - CONTACT_SCANNER_LOOKBACK_DAYS * 86400
+                    # WHY THIS ARM IS MATERIALISED VIA CTAS (2026-12-12).
+                    #
+                    # Per-statement timers (#288) caught this single statement
+                    # at 12,481 ms of a 17,454 ms refresh -- 72% of it -- and
+                    # 12,748 ms again on the 13:09 tick that first ran under
+                    # the hourly gate. The aggregate is not the problem:
+                    # Postgres gives NO parallel plan to a data-modifying
+                    # statement, so as `INSERT .. SELECT` this 400-day
+                    # GroupAggregate runs single-threaded. CREATE TABLE AS is
+                    # exempt. Measured read-only against production, same
+                    # aggregate, back to back, both write forms targeting temp
+                    # tables inside a rolled-back transaction:
+                    #
+                    #   INSERT .. SELECT  : parallel_nodes=0  4,011 ms
+                    #   CREATE TEMP .. AS : parallel_nodes=2  1,770 ms
+                    #   bare SELECT       : parallel_nodes=2  1,705 ms (control)
+                    #
+                    # The CTAS form launches 2 workers (Gather Merge over a
+                    # Parallel Seq Scan) and lands within 4% of the bare
+                    # SELECT, which is the proof that the write target was the
+                    # only thing suppressing parallelism. Note 4,011 ms is a
+                    # warm-cache best case for the INSERT form -- production
+                    # measured 12,481 and 12,748 ms -- so the 2.3x ratio is
+                    # the reliable figure, not the absolute.
+                    #
+                    # The rows then move into _desired_bot_hashes with a
+                    # trivial INSERT, keeping that table's primary key and its
+                    # ON CONFLICT DO NOTHING dedup exactly as they were: only
+                    # HOW this arm is computed changes, never what it
+                    # produces. The GROUP BY guarantees one row per
+                    # visitor_hash, so the only conflicts possible are with
+                    # rows another arm already inserted -- which is what that
+                    # clause was ever for.
+                    #
+                    # CREATE TABLE AS accepts no ON COMMIT DROP clause, and
+                    # this connection goes through Neon's pooler where
+                    # sessions are reused, so the scratch table is dropped
+                    # explicitly on both sides rather than left to the
+                    # transaction. Pinned by tests/test_contact_arm_ctas.py.
+                    cur.execute("DROP TABLE IF EXISTS _contact_arm_rows")
                     cur.execute(
-                        "INSERT INTO _desired_bot_hashes (hash_type, hash) "
-                        "SELECT 'visitor', visitor_hash FROM page_views "
+                        "CREATE TEMP TABLE _contact_arm_rows AS "
+                        "SELECT 'visitor' AS hash_type, visitor_hash AS hash "
+                        "  FROM page_views "
                         " WHERE visitor_hash IS NOT NULL AND ts > %s "
                         " GROUP BY visitor_hash "
                         "HAVING COUNT(*) = 1 "
@@ -9794,10 +9840,15 @@ def refresh_bot_hash_tables():
                         "   AND MIN(path) = %s "
                         "   AND COUNT(*) FILTER ("
                         "         WHERE referrer IS NOT NULL AND referrer <> ''"
-                        "       ) = 0 "
-                        "ON CONFLICT DO NOTHING",
+                        "       ) = 0",
                         [contact_ts, CONTACT_SCANNER_PATH],
                     )
+                    cur.execute(
+                        "INSERT INTO _desired_bot_hashes (hash_type, hash) "
+                        "SELECT hash_type, hash FROM _contact_arm_rows "
+                        "ON CONFLICT DO NOTHING"
+                    )
+                    cur.execute("DROP TABLE _contact_arm_rows")
                     # v6 rule 4 -- aocr.org spoofed-referrer /claims/* fetchers.
                     # Scoped to /claims/ only: the 5 visitors who arrived from
                     # aocr.org and landed on /verify are left human.

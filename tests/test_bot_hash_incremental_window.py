@@ -179,6 +179,26 @@ class FakeCursor:
             self.rowcount = len(doomed)
             return
 
+        # Contact arm's CTAS scratch table (2026-12-12). That arm is
+        # materialised via CREATE TEMP TABLE .. AS so the 400-day aggregate
+        # gets a parallel plan, which Postgres denies any data-modifying
+        # statement; the rows then move into _desired_bot_hashes with an
+        # ordinary INSERT, already covered below. This harness is about the
+        # PATTERN arms, the watermark and the provenance DDL, so the windowed
+        # arms are out of its scope and the scratch statements are modelled as
+        # no-ops -- exactly as the contact arm's INSERT already was.
+        #
+        # Added as explicit cases rather than by relaxing the guard below: the
+        # `unmodelled SQL` assertion is what made the new statements visible
+        # at all instead of letting them pass silently, so it keeps its teeth.
+        if flat.startswith(("DROP TABLE IF EXISTS _contact_arm_rows",
+                            "DROP TABLE _contact_arm_rows")):
+            return
+        if flat.startswith("CREATE TEMP TABLE _contact_arm_rows AS"):
+            assert "MIN(path) = %s" in flat, (
+                "the CTAS must carry the contact-scanner predicate", flat)
+            return
+
         # scanner-combo arms: out of scope here, answer empty
         if flat.startswith("SELECT"):
             self._result = []
