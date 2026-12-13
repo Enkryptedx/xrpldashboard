@@ -36,11 +36,18 @@ function boot() {
   const timers = [];
   const opened = [];
 
+  // Handles are 1-BASED, like a browser's. Handing out 0 first silently
+  // breaks any `if (timer)` guard -- clearWatchdog()/clearPrimaryRetry() then
+  // no-op on the first timer of a socket, so the watchdog outlives the frame
+  // that should have disarmed it. That reads as a module bug and is really a
+  // harness bug; browsers start at 1.
   global.setTimeout = (fn, ms) => {
     timers.push({ at: now + (ms || 0), fn, live: true });
-    return timers.length - 1;
+    return timers.length;
   };
-  global.clearTimeout = (id) => { if (timers[id]) timers[id].live = false; };
+  global.clearTimeout = (id) => {
+    if (timers[id - 1]) timers[id - 1].live = false;
+  };
   // The background primary-retry interval USED to be swallowed here
   // (`setInterval = () => 0`), which is precisely why the retry bug below
   // survived two bug-fix rounds in this file: the only code path that could
@@ -48,9 +55,11 @@ function boot() {
   // driven by the same fake clock.
   global.setInterval = (fn, ms) => {
     timers.push({ at: now + (ms || 0), fn, live: true, every: (ms || 0) });
-    return timers.length - 1;
+    return timers.length;
   };
-  global.clearInterval = (id) => { if (timers[id]) timers[id].live = false; };
+  global.clearInterval = (id) => {
+    if (timers[id - 1]) timers[id - 1].live = false;
+  };
 
   function advance(ms) {
     const target = now + ms;
