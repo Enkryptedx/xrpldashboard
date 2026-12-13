@@ -978,82 +978,114 @@
       }
     }
 
-    var ws = null;
-    var reconnectDelay = 1500;
-    var closed = false;
+    {# ── WSS: shared primary-first ladder (2026-12-13, PR 3) ────────────
+       WAS: this page's own socket -- try our relay, concede after 3 closes
+       that never proved live, then the SINGLE configured fallback for the
+       rest of the tab, with no half-open watchdog and no way back.
 
-    function connect() {
-      if (closed) return;
-      {# Same stopgap pattern as /pools (commit 2f3e9a6, owner ruling 2026-09-23 18:52 ET): backoff only resets after proof-of-live (subscribe response OR first transaction frame); after CONSECUTIVE_FAIL_TO_FALLBACK dead sockets, flip to xrplcluster for the rest of the tab. Root cause identical: relay whitelist rejects streams:['transactions'] with close 1008 subscribe_only (proven via /tmp/pools_relay_isolate.py H1/H2/H3/H4). Marked STOPGAP — will revert once the owner's go on the Lenovo relay change lands and named-feed subs (Option B) go live. #}
-      var _wsPrimaryLabel = (typeof window.LIVE_STREAM_WSS_PRIMARY_LABEL === 'string'
-                             && window.LIVE_STREAM_WSS_PRIMARY_LABEL.trim())
-        ? window.LIVE_STREAM_WSS_PRIMARY_LABEL.trim() : 'xrplcluster.com';
-      var _wsFallbackLabel = (typeof window.LIVE_STREAM_WSS_FALLBACK_LABEL === 'string'
-                              && window.LIVE_STREAM_WSS_FALLBACK_LABEL.trim())
-        ? window.LIVE_STREAM_WSS_FALLBACK_LABEL.trim() : 'xrplcluster.com';
-      function _pri() {
-        var p = (typeof window.LIVE_STREAM_WSS_PRIMARY === 'string'
-                 && window.LIVE_STREAM_WSS_PRIMARY.trim())
-          ? window.LIVE_STREAM_WSS_PRIMARY.trim() : '';
-        return p || 'wss://xrplcluster.com';
-      }
-      function _fal() {
-        var f = (typeof window.LIVE_STREAM_WSS_FALLBACK === 'string'
-                 && window.LIVE_STREAM_WSS_FALLBACK.trim())
-          ? window.LIVE_STREAM_WSS_FALLBACK.trim() : '';
-        return f || 'wss://xrplcluster.com';
-      }
-      var targetUrl = wsUsingFallback ? _fal() : _pri();
-      var targetLabel = wsUsingFallback ? _wsFallbackLabel : _wsPrimaryLabel;
-      try {
-        ws = new WebSocket(targetUrl);
-      } catch (e) {
-        setState('closed', 'connect failed · retrying');
-        scheduleReconnect();
-        return;
-      }
-      setState('connecting', 'connecting to ' + targetLabel + '…');
+       NOW: static/js/wss_ladder.js owns which URL to be on. This block keeps
+       its own subscribe payloads, its tier gate, and its setState() chip.
+       The module is loaded by _head_meta.html. #}
+    var streamPrimary = (typeof window.LIVE_STREAM_WSS_PRIMARY === 'string'
+                         && window.LIVE_STREAM_WSS_PRIMARY.trim())
+      ? window.LIVE_STREAM_WSS_PRIMARY.trim() : '';
+    var streamFallback = (typeof window.LIVE_STREAM_WSS_FALLBACK === 'string'
+                          && window.LIVE_STREAM_WSS_FALLBACK.trim())
+      ? window.LIVE_STREAM_WSS_FALLBACK.trim() : '';
+    var ownNode = !!(streamPrimary && streamFallback
+                     && streamPrimary !== streamFallback);
+    var primaryLabel = (typeof window.LIVE_STREAM_WSS_PRIMARY_LABEL === 'string'
+                        && window.LIVE_STREAM_WSS_PRIMARY_LABEL.trim())
+      ? window.LIVE_STREAM_WSS_PRIMARY_LABEL.trim() : 'xrplcluster.com';
+    var fallbackLabel = (typeof window.LIVE_STREAM_WSS_FALLBACK_LABEL === 'string'
+                         && window.LIVE_STREAM_WSS_FALLBACK_LABEL.trim())
+      ? window.LIVE_STREAM_WSS_FALLBACK_LABEL.trim() : 'xrplcluster.com';
 
-      // Per-socket flag: was this WS ever proven functional? Guards the
-      // reconnectDelay reset + fail-counter reset. TCP handshake alone
-      // (ws.onopen) is NOT proof — the relay closes the socket seconds
-      // later on the transactions sub, and the earlier reset created
-      // the reconnect loop.
-      ws.__provenLive = false;
+    {# ── THE TIER GATE ── preserved explicitly, and now load-bearing on the
+       ladder's URL choice rather than on a mutable `wsUsingFallback` flag.
 
-      ws.onopen = function () {
-        // Deliberately do NOT reset reconnectDelay here — wait for proof.
-        setState('connecting', 'subscribing at ' + targetLabel + '…');
+       The relay's `whale_transactions` feed is CUT at RELAY_WHALE_TIER_DROPS
+       (LIVE_STREAM_RELAY_WHALE_TIER_DROPS on the Lenovo unit, 50K XRP since
+       2026-09-26 13:24Z -- the lowest page tier). Any tier at or above that
+       cut is fully served by the relay. A tier BELOW it is not: our relay
+       would simply never send those whales, and the page would show FEWER
+       whales than its own tier claims. That is a correctness rule, not a
+       preference -- never show fewer whales than the tier says.
+
+       So for a below-cut tier we hand the ladder an EMPTY primaryUrl, which
+       pins it to the three public targets and the raw transactions stream.
+       With no primary the ladder arms no watchdog and sends no fallback
+       telemetry, both correct here: there is no "our node" to prefer, and
+       choosing public is a deliberate tier decision rather than a fallback
+       worth reporting. Previously this was expressed by pre-setting
+       wsUsingFallback = true, which the ladder has no equivalent of. #}
+    var RELAY_WHALE_TIER_DROPS = 50000000000;
+    var tierBelowRelayCut = (tierDrops > 0 && tierDrops < RELAY_WHALE_TIER_DROPS);
+    var mayUseOwnRelay = (ownNode && !tierBelowRelayCut);
+
+    {# TCP open is NOT proof of life: the relay accepts the handshake and
+       closes seconds later when it rejects a sub, which is what produced the
+       old tight reconnect loop. Proof is a subscribe RESPONSE for our id or
+       a real transaction frame -- the same evidence this page always used,
+       now also keying the ladder's watchdog and failure forgiveness. #}
+    function isWhalesProof(msg) {
+      var d;
+      try { d = JSON.parse(msg.data); } catch (e) { return false; }
+      if (!d) return false;
+      if (d.type === 'response' && d.id === 'whales-stream'
+          && d.status === 'success') return true;
+      return d.type === 'transaction';
+    }
+
+    var ladder = window.WssLadder.create({
+      primaryUrl: mayUseOwnRelay ? streamPrimary : '',
+      isProofOfLife: isWhalesProof,
+
+      onOpen: function (sock, url) {
+        sock.__provenLive = false;
+        {# Our relay serves the server-filtered `whale_transactions` feed
+           (XRP Payments at or above RELAY_WHALE_TIER_DROPS); the tier gate in
+           onMessage still applies on top. Every other target gets the raw
+           transactions stream. #}
+        var ownRelay = (mayUseOwnRelay && url === streamPrimary);
+        setState('connecting', 'subscribing at ' +
+          (ownRelay ? primaryLabel : fallbackLabel) + '\u2026');
         try {
-          // Option B Milestone 2 (2026-09-26): our relay serves the
-          // server-filtered `whale_transactions` feed (XRP Payments at
-          // or above RELAY_WHALE_TIER_DROPS). The tier gate below still
-          // applies. Public-cluster fallback keeps the raw stream.
-          ws.send(JSON.stringify(wsUsingFallback
-            ? { id: 'whales-stream', command: 'subscribe', streams: ['transactions'] }
-            : { id: 'whales-stream', command: 'subscribe', stream: 'whale_transactions' }));
-        } catch (e) { /* connection will fail through onerror */ }
-      };
+          sock.send(JSON.stringify(ownRelay
+            ? { id: 'whales-stream', command: 'subscribe', stream: 'whale_transactions' }
+            : { id: 'whales-stream', command: 'subscribe', streams: ['transactions'] }));
+        } catch (e) { /* the close path handles reconnect */ }
+      },
 
-      ws.onmessage = function (msg) {
+      onState: function (state, url) {
+        if (state === 'connecting') {
+          setState('connecting', 'connecting to ' +
+            (mayUseOwnRelay && url === streamPrimary ? primaryLabel : fallbackLabel) +
+            '\u2026');
+        } else if (state === 'fallback') {
+          setState('closed', 'own-node stream unreachable \u2014 falling back to ' +
+            fallbackLabel);
+        } else if (state === 'closed') {
+          setState('closed', 'reconnecting\u2026');
+        }
+      },
+
+      onMessage: function (msg, sock) {
         var data;
         try { data = JSON.parse(msg.data); } catch (e) { return; }
         if (!data) return;
-        // Subscribe response — proof the relay accepted our stream sub.
         if (data.type === 'response' && data.id === 'whales-stream'
             && data.status === 'success') {
-          ws.__provenLive = true;
-          wsFailCount = 0;
-          reconnectDelay = 1500;
-          setState('live', 'live · streaming');
+          if (!sock.__provenLive) {
+            sock.__provenLive = true;
+            setState('live', 'live \u00b7 streaming');
+          }
           return;
         }
         if (data.type !== 'transaction') return;
-        if (!ws.__provenLive) {
-          ws.__provenLive = true;
-          wsFailCount = 0;
-          reconnectDelay = 1500;
-          setState('live', 'live · streaming');
+        if (!sock.__provenLive) {
+          sock.__provenLive = true;
+          setState('live', 'live \u00b7 streaming');
         }
         if (data.validated !== true) return;
         var tx = data.transaction || data.tx_json;
@@ -1070,57 +1102,12 @@
         // Strict tesSUCCESS gate (missing => can't prove the tx applied).
         if (meta.TransactionResult !== 'tesSUCCESS') return;
         prependEvent(tx, meta, data.ledger_index);
-      };
-
-      ws.onerror = function () { /* onclose handles reconnect */ };
-      ws.onclose = function () {
-        if (closed) return;
-        var provenLive = ws && ws.__provenLive === true;
-        if (!provenLive) {
-          wsFailCount++;
-        } else {
-          wsFailCount = 0;
-          reconnectDelay = 1500;
-        }
-        if (!wsUsingFallback && wsFailCount >= CONSECUTIVE_FAIL_TO_FALLBACK
-            && _pri() !== _fal()) {
-          wsUsingFallback = true;
-          reconnectDelay = 1500;
-          setState('closed',
-            'own-node stream unreachable — falling back to ' +
-            (window.LIVE_STREAM_WSS_FALLBACK_LABEL || 'public cluster'));
-        } else {
-          setState('closed', 'reconnecting…');
-        }
-        scheduleReconnect();
-      };
-    }
-
-    var CONSECUTIVE_FAIL_TO_FALLBACK = 3;
-    var wsFailCount = 0;
-    var wsUsingFallback = false;
-    // The relay's whale_transactions feed is cut at RELAY_WHALE_TIER_DROPS
-    // (LIVE_STREAM_RELAY_WHALE_TIER_DROPS on the Lenovo unit, 50K XRP since
-    // 2026-09-26 13:24Z — the lowest page tier). Any tier at or above it is
-    // fully served by the relay; the tier gate below still applies. If a
-    // tier below the relay cut is ever added, pin it to the public raw
-    // stream here — never show fewer whales than the tier says.
-    var RELAY_WHALE_TIER_DROPS = 50000000000;
-    if (tierDrops > 0 && tierDrops < RELAY_WHALE_TIER_DROPS) {
-      wsUsingFallback = true;
-    }
-
-    function scheduleReconnect() {
-      setTimeout(connect, reconnectDelay);
-      reconnectDelay = Math.min(reconnectDelay * 1.7, 30000);
-    }
-
-    window.addEventListener('beforeunload', function () {
-      closed = true;
-      if (ws) { try { ws.close(); } catch (e) {} }
+      }
     });
 
-    connect();
+    window.addEventListener('beforeunload', function () { ladder.stop(); });
+
+    ladder.connect();
   })();
 </script>
 {% include "_vibes_scripts.html" %}

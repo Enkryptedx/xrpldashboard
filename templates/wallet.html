@@ -2235,11 +2235,13 @@
 
   </div>
 
-  {# Shared primary-first WSS retry ladder. MUST load before the inline
-     script below, whose wallet-socket IIFE calls WssLadder.create() at parse
-     time — a deferred or later tag would throw on window.WssLadder. Plain
-     src, no defer, matching _head_meta.html's live_stream.js tag. #}
-  <script src="/static/js/wss_ladder.js"></script>
+  {# The shared WSS retry ladder this page's socket depends on is loaded by
+     _head_meta.html (in <head>, before live_stream.js), so it is already
+     defined by the time the wallet-socket IIFE below calls
+     WssLadder.create() at parse time. The duplicate per-page tag that lived
+     here was removed in PR 3 once _head_meta.html began loading the module
+     for every page; it was harmless (the module early-returns on
+     window.WssLadder) but read as two independent dependencies on one file. #}
   <script>
     /* Top-counterparty pill: click reveals full XRPL address inline.
        Saves vertical space — the strip stays one line until the user
