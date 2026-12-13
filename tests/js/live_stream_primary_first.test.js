@@ -41,9 +41,16 @@ function boot() {
     return timers.length - 1;
   };
   global.clearTimeout = (id) => { if (timers[id]) timers[id].live = false; };
-  // The background primary-retry interval is out of scope here; swallow it.
-  global.setInterval = () => 0;
-  global.clearInterval = () => {};
+  // The background primary-retry interval USED to be swallowed here
+  // (`setInterval = () => 0`), which is precisely why the retry bug below
+  // survived two bug-fix rounds in this file: the only code path that could
+  // expose it was stubbed out of existence. It is now a real repeating timer
+  // driven by the same fake clock.
+  global.setInterval = (fn, ms) => {
+    timers.push({ at: now + (ms || 0), fn, live: true, every: (ms || 0) });
+    return timers.length - 1;
+  };
+  global.clearInterval = (id) => { if (timers[id]) timers[id].live = false; };
 
   function advance(ms) {
     const target = now + ms;
@@ -53,8 +60,11 @@ function boot() {
         .filter((x) => x.t.live && x.t.at <= target)
         .sort((a, b) => a.t.at - b.t.at)[0];
       if (!due) break;
-      due.t.live = false;
       now = Math.max(now, due.t.at);
+      // A repeating timer re-arms instead of dying, so a 30s interval fires
+      // once per 30s of advanced time rather than exactly once ever.
+      if (due.t.every) due.t.at = now + due.t.every;
+      else due.t.live = false;
       due.t.fn();
     }
     now = target;
@@ -195,6 +205,74 @@ test('three watchdog trips land on the FIRST public url, never skipping one', ()
   }
   assert.ok(h.opened.indexOf(CLUSTER) !== -1,
     'must try xrplcluster (index 1), not jump past it: ' + h.opened.join(', '));
+});
+
+// ── the background primary retry actually comes HOME ───────────────────
+//
+// Added 2026-12-13 (PR 2). These were impossible to write before, because
+// the harness above stubbed setInterval to a no-op.
+
+test('the 30s background retry reaches the primary, not just urlIdx', () => {
+  // THE BUG. On conceding, primaryFailures is left AT PRIMARY_FAIL_LIMIT.
+  // The interval sets urlIdx back to the primary and closes the socket --
+  // but that close lands in stepOrRetryPrimary() with isOnPrimary() now
+  // true, increments to limit+1, fails the `< limit` test, and advances
+  // urlIdx straight back off the primary. So the reader never got a socket
+  // to our node: the "background retry" only churned the fallback every 30s.
+  const h = boot();
+  h.drop(); h.advance(2000);
+  h.drop(); h.advance(6000);
+  h.drop(); h.advance(1500);              // conceded -> cluster
+  assert.strictEqual(h.LS.isOnPrimary(), false);
+  h.deliverLedger();                      // fallback live -> starts the retry
+  const beforeRetry = h.opened.length;
+
+  h.advance(30000);                       // the retry fires
+  h.advance(2500);                        // and its reconnect lands
+
+  const openedSince = h.opened.slice(beforeRetry);
+  assert.ok(openedSince.indexOf(PRIMARY) !== -1,
+    'the retry must actually OPEN a socket to our node, got: ' +
+    (openedSince.join(', ') || '(nothing)'));
+  assert.strictEqual(h.LS.getCurrentUrl(), PRIMARY,
+    'and must be sitting on it: ' + h.opened.join(', '));
+});
+
+test('a recovered primary clears the retry and forgives the failures', () => {
+  const h = boot();
+  h.drop(); h.advance(2000);
+  h.drop(); h.advance(6000);
+  h.drop(); h.advance(1500);
+  h.deliverLedger();                      // live on cluster
+  h.advance(30000); h.advance(2500);      // retry brings us home
+  assert.strictEqual(h.LS.getCurrentUrl(), PRIMARY);
+  h.deliverLedger();                      // our node delivers again
+  assert.strictEqual(h.LS.isOnPrimary(), true);
+  assert.strictEqual(h.LS.getSourceState(), 'hidden',
+    'the fallback sentence must be withdrawn once our node is live');
+  // The forgiveness is what stops the next single blip re-conceding.
+  h.drop();
+  assert.strictEqual(h.LS.getCurrentUrl(), PRIMARY,
+    'one blip after recovery must not step: ' + h.opened.join(', '));
+});
+
+test('the retry keeps trying across several failed attempts', () => {
+  // A real outage: our node stays down. Each retry cycle must make a fresh
+  // attempt rather than giving up permanently after the first one.
+  const h = boot();
+  h.drop(); h.advance(2000);
+  h.drop(); h.advance(6000);
+  h.drop(); h.advance(1500);
+  h.deliverLedger();
+  const before = h.opened.filter((u) => u === PRIMARY).length;
+  for (let i = 0; i < 3; i++) {
+    h.advance(30000);
+    h.advance(30000);
+  }
+  const after = h.opened.filter((u) => u === PRIMARY).length;
+  assert.ok(after > before,
+    'later retry cycles must still attempt our node (' + before + ' -> ' +
+    after + '): ' + h.opened.join(', '));
 });
 
 console.log('\n  ' + passed + ' passed');

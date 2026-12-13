@@ -196,6 +196,26 @@
     if (PRIMARY_URL && !primaryRetryTimer) {
       primaryRetryTimer = setInterval(function () {
         if (closed || isOnPrimary()) { clearPrimaryRetry(); return; }
+        // A deliberate retry is a FRESH attempt at our node, not a
+        // continuation of the run that made us concede.
+        //
+        // WITHOUT THIS RESET THE WHOLE BACKGROUND RETRY IS A NO-OP
+        // (fixed 2026-12-13, PR 2). On conceding, primaryFailures is left
+        // AT PRIMARY_FAIL_LIMIT. The two lines below set urlIdx back to the
+        // primary and close the socket -- but that close lands in
+        // stepOrRetryPrimary() with isOnPrimary() now true, increments to
+        // limit+1, fails the `< limit` test, and advances urlIdx straight
+        // back off the primary. A socket to our node was never opened: the
+        // retry only churned the fallback every PRIMARY_RETRY_MS, so a
+        // reader who fell back stayed on public data until they reloaded.
+        //
+        // This survived two earlier bug-fix rounds in this file because
+        // tests/js/live_stream_primary_first.test.js stubbed setInterval to
+        // `() => 0`, deleting the only path that could expose it. The
+        // harness now runs real intervals on the fake clock, and
+        // "the 30s background retry reaches the primary, not just urlIdx"
+        // fails without this line.
+        primaryFailures = 0;
         // Reset urlIdx to primary; close current; reconnect will pick it up.
         urlIdx = WS_URLS.indexOf(PRIMARY_URL);
         if (ws) { try { ws.close(); } catch (e) {} }

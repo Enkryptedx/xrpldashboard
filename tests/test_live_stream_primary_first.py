@@ -50,6 +50,11 @@ def test_primary_first_ladder_under_node():
     failure concedes to the first public url; a successful primary ledger
     forgives earlier failures; repeated recovered blips never accumulate
     into a step; and a watchdog trip advances ONE url rather than two.
+
+    Since 2026-12-13 (PR 2) it also covers the background primary retry
+    actually REACHING the primary -- see
+    test_background_retry_resets_the_failure_count for why that was broken,
+    and why no earlier test could have caught it.
     """
     proc = subprocess.run(
         [shutil.which("node"), str(JS_TEST)],
@@ -61,7 +66,7 @@ def test_primary_first_ladder_under_node():
     # Guard against a silently empty run: the file must actually assert.
     assert "passed" in proc.stdout, proc.stdout[-2000:]
     count = int(re.search(r"(\d+) passed", proc.stdout).group(1))
-    assert count >= 9, f"expected the full ladder, got {count}"
+    assert count >= 12, f"expected the full ladder, got {count}"
 
 
 # ── the constants, asserted in Python so a quiet edit is visible ────────
@@ -92,6 +97,31 @@ def test_fail_limit_and_backoff_are_the_agreed_values():
 def test_primary_retry_interval_is_unchanged():
     """Charlie: PRIMARY_RETRY_MS stays as-is so recovery stays automatic."""
     assert "PRIMARY_RETRY_MS = 30000;" in _js()
+
+
+def test_background_retry_resets_the_failure_count():
+    """The retry must make a FRESH attempt, not continue the conceding run.
+
+    Without this reset the entire background retry is a no-op. On conceding,
+    primaryFailures is left AT PRIMARY_FAIL_LIMIT; the interval sets urlIdx
+    back to the primary and closes the socket, and that close reaches
+    stepOrRetryPrimary() with isOnPrimary() true, increments to limit+1,
+    fails the `< limit` test and advances urlIdx straight back off the
+    primary. No socket to our node is ever opened -- a reader who fell back
+    stayed on public data until they reloaded the page.
+
+    Pinned in Python as well as under node because this is the second time
+    this exact defect has shipped: the same omission was ported verbatim into
+    static/js/wss_ladder.js and caught there by PR 1's suite.
+    """
+    code = _code_only()
+    start = code.index("primaryRetryTimer = setInterval(")
+    end = code.index("PRIMARY_RETRY_MS);", start)
+    body = code[start:end]
+    assert "primaryFailures = 0" in body, (
+        "the background primary retry can never reach the primary without it"
+    )
+    assert "WS_URLS.indexOf(PRIMARY_URL)" in body
 
 
 def test_watchdog_no_longer_steps_on_its_own():
