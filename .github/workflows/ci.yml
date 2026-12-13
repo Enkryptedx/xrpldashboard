@@ -2555,3 +2555,31 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_contact_arm_ctas.py -q
+
+      # Three self-declaring crawlers are labelled, not dumped in UNLISTED
+      # (2026-12-13). The traffic review found UNLISTED dominated by our own
+      # homepage auto-refresh polls plus ExaSearchBot (22,621 hits all-time),
+      # ShapBot (8,800) and stylecrawl-pilot (1,110) -- all three announcing
+      # themselves in their UA. LABELING ONLY: every row of all three was
+      # already is_bot=TRUE all-time, so they contribute 0 human pv / 0 human
+      # visitors and no human-count leak is being fixed.
+      #
+      # Locks the PAIRING invariant, which is the trap here: labelling a
+      # crawler needs an entry in BOTH AI_CRAWLER_UA_SUBSTRINGS (where
+      # classify_ai_crawler gets the label) and CRAWLER_BUCKETS (label ->
+      # bucket). All three UAs contain "bot"/"crawl", so without the
+      # allowlist entry they fall through _BOTLIKE_UA_HINTS to UNLISTED and a
+      # CRAWLER_BUCKETS entry alone is INERT. stylecrawl-pilot is the live
+      # proof of the inverse: a KNOWN_BOT fragment in
+      # public_analytics_filters.py since 12-07 that STILL read as UNLISTED,
+      # because that module does not feed bucket_for().
+      #
+      # Also pins the control (an unknown bot-shaped UA still returns
+      # UNLISTED, so the allowlist has not become a catch-all), that a plain
+      # browser UA is never classified, that Exa is search-seo rather than
+      # ai-answer (a search index is not a per-query answer fetch), and the
+      # four bucket population sizes.
+      - name: self-declaring crawlers are labelled, not UNLISTED (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_crawler_bucket_labeling.py -q

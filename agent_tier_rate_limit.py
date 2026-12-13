@@ -138,6 +138,26 @@ AI_CRAWLER_UA_SUBSTRINGS = (
     "petalbot",
     # Lightpanda (declared headless-scraping framework)
     "lightpanda",
+    # ── Charlie go 2026-12-13 07:36 ET: three self-declaring crawlers that
+    # were landing in UNLISTED. LABELING ONLY -- every row of all three was
+    # ALREADY is_bot=TRUE all-time, so the human pv/visitors they contribute
+    # is 0/0 and there is NO human-count leak being fixed here. Sized
+    # read-only all-time 2026-12-13:
+    #
+    #   ExaSearchBot      22,621 hits / 18,964 visitor hashes /   946 paths
+    #                     2026-09-08 -> 2026-12-13, declares crawler.exa.ai
+    #   ShapBot            8,800 hits /    327 visitor hashes / 1,056 paths
+    #                     2026-06-20 -> 2026-12-13, name+version only
+    #   stylecrawl-pilot   1,110 hits /      1 visitor hash   /   866 paths
+    #                     single day 2026-12-07, berkeley.edu contact
+    #
+    # Both dicts are required: classify_ai_crawler() returns a label only
+    # for a fragment in THIS tuple, and every one of these contains "bot" or
+    # "crawl", so without the entry here they fall through _BOTLIKE_UA_HINTS
+    # to UA_CLASS_UNLISTED and a CRAWLER_BUCKETS entry alone would be inert.
+    "exasearchbot",
+    "shapbot",
+    "stylecrawl-pilot",
     # MCP-Cloud probe
     "mcp-cloud",
     # ── Charlie ruling 2026-09-23 Wed 09:27 ET: search-index crawlers
@@ -246,6 +266,20 @@ CRAWLER_BUCKETS = {
     # Scrapers
     "lightpanda":        "scraper",    # Declared headless framework
     "mcp-cloud":         "scraper",    # Unfamiliar probe (github.com/mcp-cloud)
+    # Charlie go 2026-12-13: see the sizing block in
+    # AI_CRAWLER_UA_SUBSTRINGS. Labeling only -- all three were already
+    # is_bot=TRUE on every row all-time.
+    "exasearchbot":      "search-seo", # crawler.exa.ai builds an AI SEARCH
+                                       # INDEX; not a per-query answer fetch,
+                                       # so deliberately not ai-answer
+    "shapbot":           "scraper",    # no operator URL or contact, 1,056
+                                       # paths over 6 months: bucket is
+                                       # inferred from breadth, not declared
+    "stylecrawl-pilot":  "scraper",    # declared academic pilot; already a
+                                       # KNOWN_BOT fragment in
+                                       # public_analytics_filters.py, which
+                                       # is why it still read as UNLISTED --
+                                       # that layer does not feed bucket_for
     # Charlie ruling 2026-09-23 Wed 13:32 ET: behavioral fingerprint
     # class for generic-browser UAs with a session shape that reads as
     # scraping (no static-asset fetches + high hit count + narrow path
