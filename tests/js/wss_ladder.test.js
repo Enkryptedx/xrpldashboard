@@ -51,16 +51,26 @@ function test(name, fn) {
 let now = 0;
 let timers = [];
 
+// Handles are 1-BASED, like a browser's. A 0 handle is the subtle trap here:
+// code guarding with `if (timer)` instead of `if (timer !== null)` silently
+// fails to clear handle 0, so the watchdog survives the very frame that
+// should have disarmed it and tears the socket down 15s later. Returning
+// `timers.length - 1` handed out 0 first and reproduced exactly that, which
+// looked like a module bug and was really a harness bug.
 global.setTimeout = function (fn, ms) {
   timers.push({ at: now + (ms || 0), fn: fn, live: true, every: null });
-  return timers.length - 1;
+  return timers.length;
 };
-global.clearTimeout = function (id) { if (timers[id]) timers[id].live = false; };
+global.clearTimeout = function (id) {
+  if (timers[id - 1]) timers[id - 1].live = false;
+};
 global.setInterval = function (fn, ms) {
   timers.push({ at: now + (ms || 0), fn: fn, live: true, every: (ms || 0) });
-  return timers.length - 1;
+  return timers.length;
 };
-global.clearInterval = function (id) { if (timers[id]) timers[id].live = false; };
+global.clearInterval = function (id) {
+  if (timers[id - 1]) timers[id - 1].live = false;
+};
 Date.now = function () { return now; };
 
 function advance(ms) {
@@ -451,6 +461,85 @@ test('stop() ends the session: no further sockets, no retry timer', () => {
   h.advance(300000);
   assert.strictEqual(h.opened.length, before,
     'nothing may reconnect after stop(): ' + h.opened.join(', '));
+});
+
+// ── the optional proof-of-life predicate (PR 2) ──────────────────────
+
+function bootWithPredicate(pred) {
+  now = 0;
+  timers = [];
+  const opened = [];
+  function FakeWS(url) { opened.push(url); this.url = url; FakeWS.last = this; }
+  FakeWS.prototype.send = function () {};
+  FakeWS.prototype.close = function () { if (this.onclose) this.onclose(); };
+  const ladder = L.create({
+    primaryUrl: PRIMARY,
+    WebSocket: FakeWS,
+    fetch: function () { return { catch: function () { return this; } }; },
+    navigator: {},
+    isProofOfLife: pred
+  });
+  ladder.connect();
+  return {
+    ladder: ladder, opened: opened, FakeWS: FakeWS,
+    open: function () { if (FakeWS.last.onopen) FakeWS.last.onopen(); },
+    deliver: function (o) { FakeWS.last.onmessage({ data: JSON.stringify(o) }); }
+  };
+}
+
+test('default: every frame counts as proof of life', () => {
+  // The page sockets depend on this -- a quiet market can leave
+  // token_top100_transactions minutes apart.
+  const h = boot();
+  h.open();
+  h.deliver({ type: 'response', status: 'success' });
+  advance(60000);
+  assert.strictEqual(h.opened.length, 1, h.opened.join(', '));
+});
+
+test('a predicate narrows which frames disarm the watchdog', () => {
+  // live_stream.js's watchdog has always been a LEDGER watchdog. An ERROR
+  // ack is a frame but not a ledger, and must NOT keep a dead primary
+  // socket alive.
+  const h = bootWithPredicate(function (msg) {
+    var d;
+    try { d = JSON.parse(msg.data); } catch (e) { return false; }
+    return !!(d && d.type === 'ledgerClosed');
+  });
+  h.open();
+  h.deliver({ type: 'response', error: 'unknownStream' });  // not a ledger
+  advance(15000);                                           // watchdog trips
+  assert.strictEqual(h.opened.length, 1,
+    'the trip only CLOSES; the reconnect is still pending its backoff');
+  advance(2000);                                            // staged backoff
+  assert.strictEqual(h.opened.length, 2,
+    'an error ack must not disarm the ledger watchdog: ' + h.opened.join(', '));
+  assert.strictEqual(h.ladder.currentUrl(), PRIMARY,
+    'and the trip must not step on its own');
+});
+
+test('a frame the predicate ACCEPTS does disarm the watchdog', () => {
+  const h = bootWithPredicate(function (msg) {
+    var d;
+    try { d = JSON.parse(msg.data); } catch (e) { return false; }
+    return !!(d && d.type === 'ledgerClosed');
+  });
+  h.open();
+  h.deliver({ type: 'ledgerClosed', ledger_index: 1 });
+  advance(60000);
+  assert.strictEqual(h.opened.length, 1,
+    'a real ledger must keep the socket: ' + h.opened.join(', '));
+});
+
+test('a THROWING predicate fails safe -- the frame counts', () => {
+  // Wrongly keeping a live socket is far cheaper than wrongly tearing down
+  // a healthy one, so a broken predicate must not become a reconnect loop.
+  const h = bootWithPredicate(function () { throw new Error('boom'); });
+  h.open();
+  h.deliver({ type: 'ledgerClosed', ledger_index: 1 });
+  advance(60000);
+  assert.strictEqual(h.opened.length, 1,
+    'a throwing predicate must not cause a teardown: ' + h.opened.join(', '));
 });
 
 test('noteData() is idempotent per socket, so a caller cannot double-count', () => {

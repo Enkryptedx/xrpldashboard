@@ -52,16 +52,18 @@ STATIC_JS = ROOT / "static" / "js"
 #: hand-rolled socket fails on arrival.
 #:
 #: PR 1's spec called live_stream.js "the single allowed exception". Verified
-#: 2026-12-13, the tree disagrees: THREE files construct sockets by hand, and
-#: an assert-zero-except-live_stream rule is red on arrival. Each entry and
-#: why it is still here:
+#: 2026-12-13, the tree disagreed: THREE files constructed sockets by hand, so
+#: an assert-zero-except-live_stream rule was red on arrival.
 #:
-#:   static/js/live_stream.js -- 633 lines of hardened behaviour with its own
-#:     node assertions against the real file. Refactoring the surface that
-#:     WORKS in order to fix the surfaces that don't is the wrong order, so
-#:     PR 1 points the page sockets at the module and PR 2 migrates this one,
-#:     gated on those assertions. It also carries the background-retry defect
-#:     pinned in test_background_retry_resets_the_failure_count.
+#: SHRUNK TO TWO on 2026-12-13 by PR 2, which migrated static/js/live_stream.js
+#: onto the module and fixed its background-retry bug on the way. Its entry was
+#: REMOVED rather than left behind -- that removal is forced by
+#: test_every_baselined_file_still_has_a_raw_socket, which failed the moment
+#: the migration landed and is exactly why a stale licence cannot survive here.
+#: (live_stream.js is 423 lines, not the 633 an earlier note in this file
+#: claimed; the figure was never measured.)
+#:
+#: Remaining, and why:
 #:
 #:   templates/pools.html, templates/whales.html -- page sockets of exactly
 #:     the class PR 1 fixes: same wsFailCount / wsUsingFallback /
@@ -73,7 +75,6 @@ STATIC_JS = ROOT / "static" / "js"
 #:     additionally pins itself to the public raw stream below
 #:     RELAY_WHALE_TIER_DROPS, so its migration is not mechanical.
 ALLOWED_RAW_SOCKET_FILES = {
-    "static/js/live_stream.js",
     "templates/pools.html",
     "templates/whales.html",
 }
@@ -146,28 +147,42 @@ def test_no_raw_websocket_outside_the_ladder_module():
 def test_the_scan_actually_matches_something():
     """Guard the guard.
 
-    A rotted pattern reads exactly like a clean tree. live_stream.js is known
-    to construct sockets by hand, so the scan MUST find it there -- if this
-    fails, the pattern stopped working and the test above is vacuous.
+    A rotted pattern reads exactly like a clean tree, so the scan must be
+    proven to still match a file that genuinely hand-rolls a socket.
+
+    Re-anchored 2026-12-13 (PR 2): this used to point at live_stream.js, which
+    has now been migrated and no longer matches. It deliberately anchors on
+    the BASELINE rather than on one named file, so the next migration moves
+    the anchor automatically instead of silently emptying this guard -- and
+    when the baseline finally reaches zero, the assertion below says so
+    explicitly rather than passing on nothing.
     """
-    src = (ROOT / "static" / "js" / "live_stream.js").read_text(encoding="utf-8")
-    hits = RAW_SOCKET_RE.findall(_strip_comments(src))
-    assert hits, (
-        "the raw-socket pattern matched nothing in live_stream.js -- it has "
-        "rotted, so the class-level test is passing on nothing"
+    assert ALLOWED_RAW_SOCKET_FILES, (
+        "baseline is empty: every surface is migrated, so delete this guard "
+        "and turn the class-level rule into a plain assert-zero"
+    )
+    matched = {}
+    for rel in sorted(ALLOWED_RAW_SOCKET_FILES):
+        src = (ROOT / rel).read_text(encoding="utf-8")
+        matched[rel] = len(RAW_SOCKET_RE.findall(_strip_comments(src)))
+    assert any(matched.values()), (
+        f"the raw-socket pattern matched nothing in {sorted(matched)} -- it "
+        "has rotted, so the class-level test is passing on nothing"
     )
 
 
-def test_the_raw_socket_baseline_is_exactly_the_known_three():
+def test_the_raw_socket_baseline_is_exactly_the_known_two():
     """The ratchet. This set may shrink as surfaces migrate; it may never grow.
 
-    A FOURTH hand-rolled socket is the regression this file exists to catch --
+    A THIRD hand-rolled socket is the regression this file exists to catch --
     that is how the 53 bare-label fallback rows happened, one page at a time.
     If you are here because this failed: migrate the new page onto
     WssLadder.create() rather than adding it below.
+
+    Was three until 2026-12-13; PR 2 migrated static/js/live_stream.js.
+    PR 3 takes the remaining two.
     """
     assert ALLOWED_RAW_SOCKET_FILES == {
-        "static/js/live_stream.js",
         "templates/pools.html",
         "templates/whales.html",
     }, "the baseline may only shrink; migrate the surface instead"

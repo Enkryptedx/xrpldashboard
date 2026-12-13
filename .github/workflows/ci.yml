@@ -2619,3 +2619,19 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_wss_ladder.py -q
+
+      # live_stream.js's primary-first ladder. REGISTERED 2026-12-13 (PR 2):
+      # this file and its 9 node assertions existed since 2026-12-05 and were
+      # named by NO ci.yml step, so they passed once by hand and never ran
+      # again -- the exact gap documented at the top of this file. They are
+      # the gate PR 2's migration is measured against, so they have to run.
+      #
+      # They also could not catch the retry bug PR 2 fixes: the harness
+      # stubbed setInterval to `() => 0`, deleting the only path that reaches
+      # the background primary retry. With real intervals on the fake clock
+      # the suite is 12 assertions and proves the retry genuinely reopens a
+      # socket to our node instead of just moving urlIdx and bouncing off.
+      - name: live_stream.js primary-first ladder and retry (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_live_stream_primary_first.py -q

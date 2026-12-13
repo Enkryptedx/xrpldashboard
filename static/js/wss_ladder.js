@@ -71,6 +71,22 @@
     var fetchImpl = opts.fetch || (window.fetch && window.fetch.bind(window));
     var navigatorImpl = opts.navigator || window.navigator;
 
+    // Optional predicate deciding which inbound frames count as PROOF OF
+    // LIFE for the watchdog and the failure-forgiveness. Default: every
+    // frame, which is what the page sockets need -- a quiet market can leave
+    // token_top100_transactions minutes apart, so keying on interesting
+    // frames alone would close a healthy socket over and over.
+    //
+    // live_stream.js passes one (2026-12-13, PR 2) because its watchdog has
+    // always been a LEDGER watchdog, not a traffic watchdog. On the `ledger`
+    // stream a subscribe ack normally CARRIES a ledger, so the two coincide
+    // -- but an ERROR ack does not, and under the default rule that error
+    // frame would disarm the watchdog and leave a dead primary socket open
+    // indefinitely. The predicate keeps the stricter old behaviour exactly.
+    var isProofOfLife = (typeof opts.isProofOfLife === 'function')
+      ? opts.isProofOfLife
+      : null;
+
     var urls = PUBLIC_URLS.slice();
     if (primaryUrl && urls.indexOf(primaryUrl) === -1) {
       urls.unshift(primaryUrl);
@@ -90,11 +106,23 @@
     function currentUrl() { return urls[urlIdx % urls.length]; }
     function isOnPrimary() { return !!primaryUrl && currentUrl() === primaryUrl; }
 
+    // Compared against null, NOT truthiness: a timer id of 0 is legal (the
+    // HTML spec only requires a unique positive-or-zero handle, and a fake
+    // clock in a test harness naturally hands out 0 first). With `if (timer)`
+    // a zero id silently fails to clear, so the watchdog survives the frame
+    // that should have disarmed it and tears down a healthy socket 15s later.
+    // Browsers happen to start at 1, which is why this never bit in prod.
     function clearWatchdog() {
-      if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
+      if (watchdogTimer !== null) {
+        clearTimeout(watchdogTimer);
+        watchdogTimer = null;
+      }
     }
     function clearRetry() {
-      if (retryTimer) { clearInterval(retryTimer); retryTimer = null; }
+      if (retryTimer !== null) {
+        clearInterval(retryTimer);
+        retryTimer = null;
+      }
     }
 
     // Telemetry. Posts the FULL wss:// URL, never a bare label -- the bare
@@ -238,7 +266,16 @@
         //
         // Callers may still call noteData() explicitly; it is idempotent per
         // socket, so a caller cannot forget it and cannot double-count.
-        noteData();
+        //
+        // A caller-supplied isProofOfLife() narrows WHICH frames count. It is
+        // deliberately evaluated before onMessage and fail-SAFE: if the
+        // predicate itself throws, the frame counts, because wrongly keeping a
+        // live socket is far cheaper than wrongly tearing down a healthy one.
+        var counts = true;
+        if (isProofOfLife) {
+          try { counts = !!isProofOfLife(msg, url); } catch (e) { counts = true; }
+        }
+        if (counts) noteData();
         try { onMessage(msg, ws, url); } catch (e) {}
       };
 
