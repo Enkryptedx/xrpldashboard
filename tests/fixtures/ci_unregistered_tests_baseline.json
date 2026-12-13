@@ -2,7 +2,7 @@
   "_warning": "Baseline of tests/test_*.py files that NO ci.yml step names, so they never run in CI. This list is an acknowledged debt, not an approval -- it must only ever SHRINK. Do not add a file here to silence a failure: register it in ci.yml instead. A failure from this fixture is the guard doing its job.",
   "_refresh": "UPDATE_CI_REGISTRATION_BASELINE=1 pytest tests/test_ci_registers_every_test_file.py -q",
   "_generated_against": "ci.yml at the commit that last changed this file",
-  "count": 107,
+  "count": 106,
   "unregistered": [
     "test_ai_crawler_hits.py",
     "test_amendments_page_changes.py",
@@ -49,7 +49,6 @@
     "test_lending_holders_clio_sourcing.py",
     "test_live_feed_named_subscribe.py",
     "test_live_stream_banner_to_dot.py",
-    "test_live_stream_primary_first.py",
     "test_lp_name_hex_decode.py",
     "test_manifest_gateway_bridge_rows.py",
     "test_mcp_session_rate_limit.py",
