@@ -1503,6 +1503,11 @@
   </div>
 
 </div>
+{# Shared primary-first WSS retry ladder. MUST load before the inline IIFE
+   below (opens line ~1545, closes ~2432), which calls WssLadder.create() at
+   parse time — a deferred or later tag would throw on window.WssLadder.
+   Plain src, no defer, matching _head_meta.html's live_stream.js tag. #}
+<script src="/static/js/wss_ladder.js"></script>
 <script>
   // Client-side filter for the token list. Matches against display name and
   // issuer text (decoded ASCII or short address).
@@ -2332,26 +2337,33 @@
     // shown by default. The template no longer emits [data-lp-toggle]
     // or [data-lp-state] elements; nothing to bind.
 
-    var ws = null;
-    var reconnectDelay = 1500;
-    var closed = false;
+    {# ── WSS: shared primary-first ladder (2026-12-13, PR 1) ─────────────
+       WAS: an inline socket that tried our node, conceded after 2 closes via
+       window.__xrpldashboardWssFailCount, switched to the SINGLE fallback for
+       the rest of the tab, and never retried the primary. Measured read-only
+       2026-12-13: 53 walker_node_fallback rows carrying a BARE primary label
+       (this page + wallet.html) from 11-23 to 12-13, EVERY one to
+       xrplcluster, because these sockets had exactly one fallback target
+       where live_stream.js has three. Per-period count was RISING (9/10/11)
+       while live_stream.js's fell.
 
-    function connect() {
-      if (closed) return;
-      {# Prefer our node when configured, fall back to public cluster on connect failure. owner ruling 2026-09-21 (item 1). #}
-      var streamPrimary = {{ live_stream_wss_primary | tojson }};
-      var streamFallback = {{ live_stream_wss_fallback | tojson }};
-      var streamPrimaryLabel = {{ live_stream_wss_primary_label | tojson }};
-      var streamFallbackLabel = {{ live_stream_wss_fallback_label | tojson }};
-      var usingFallback = window.__xrpldashboardWssUsingFallback === true;
-      var targetUrl = usingFallback ? streamFallback : streamPrimary;
-      var targetLabel = usingFallback ? streamFallbackLabel : streamPrimaryLabel;
-      try { ws = new WebSocket(targetUrl); }
-      catch (e) { setState('closed', 'connect failed · retrying'); scheduleReconnect(); return; }
-      setState('connecting', 'connecting to ' + targetLabel + '…');
+       NOW: static/js/wss_ladder.js owns the URL decision -- three public
+       targets, 3 primary retries with staged backoff, a 15s half-open
+       watchdog that closes WITHOUT stepping, a 30s background retry that
+       returns a reader to our node, and telemetry carrying the full wss://
+       URL instead of the bare label that made these rows unattributable.
+       This page keeps its own subscribe payload and its own setState() UI.
+       live_stream.js is deliberately untouched in PR 1. #}
+    var streamPrimary = {{ live_stream_wss_primary | tojson }};
+    var streamFallback = {{ live_stream_wss_fallback | tojson }};
+    var streamPrimaryLabel = {{ live_stream_wss_primary_label | tojson }};
+    var streamFallbackLabel = {{ live_stream_wss_fallback_label | tojson }};
 
-      ws.onopen = function () {
-        reconnectDelay = 1500;
+    var ladder = window.WssLadder.create({
+      primaryUrl: streamPrimary,
+
+      onOpen: function (ws, url) {
+        var usingFallback = (url !== streamPrimary);
         setState('live', 'connected — listening for token trades');
         try {
           if (usingFallback) {
@@ -2379,9 +2391,9 @@
             }));
           }
         } catch (e) {}
-      };
+      },
 
-      ws.onmessage = function (msg) {
+      onMessage: function (msg) {
         // Every WS message is a load-bearing part of the live feed;
         // one thrown exception used to detach onmessage from the WS
         // and freeze the visual. Top-level try/catch here + inside
@@ -2402,43 +2414,25 @@
           try { console.error('[tokens] ws.onmessage threw:',
                               e && e.message ? e.message : e); } catch (_) {}
         }
-      };
+      },
 
-      ws.onerror = function () {};
-      ws.onclose = function (evt) {
-        if (closed) return;
-        {# owner ruling 2026-09-21 (item 1): after 2 consecutive failures on the primary (our node), fall back to xrplcluster for the rest of the tab. Ping /api/walker-node-fallback so the same telemetry table logs a browser-side fallback alongside walker fallbacks. #}
-        var configuredOwnNode = streamPrimary !== streamFallback;
-        if (configuredOwnNode && !usingFallback) {
-          window.__xrpldashboardWssFailCount = (window.__xrpldashboardWssFailCount || 0) + 1;
-          if (window.__xrpldashboardWssFailCount >= 2) {
-            window.__xrpldashboardWssUsingFallback = true;
-            try {
-              // Fire-and-forget telemetry; no PII, just the label of what fell back
-              fetch('/api/walker-node-fallback?source=browser_wss&primary=' +
-                    encodeURIComponent(streamPrimaryLabel) +
-                    '&fallback=' + encodeURIComponent(streamFallbackLabel), {
-                method: 'POST', keepalive: true,
-              }).catch(function () {});
-            } catch (e) {}
-          }
+      {# The ladder owns step-or-retry, the backoff and the telemetry ping;
+         this page only maps ladder states onto its own chip. 'fallback' is
+         not surfaced differently here -- the feed is live either way, and the
+         old code never distinguished them in the chip text either. #}
+      onState: function (state, url) {
+        if (state === 'connecting') {
+          setState('connecting', 'connecting to ' +
+            (url === streamPrimary ? streamPrimaryLabel : streamFallbackLabel) + '…');
+        } else if (state === 'closed') {
+          setState('closed', 'reconnecting…');
         }
-        setState('closed', 'reconnecting…');
-        scheduleReconnect();
-      };
-    }
-
-    function scheduleReconnect() {
-      setTimeout(connect, reconnectDelay);
-      reconnectDelay = Math.min(reconnectDelay * 1.5, 30000);
-    }
-
-    window.addEventListener('beforeunload', function () {
-      closed = true;
-      if (ws) { try { ws.close(); } catch (e) {} }
+      }
     });
 
-    connect();
+    window.addEventListener('beforeunload', function () { ladder.stop(); });
+
+    ladder.connect();
   })();
 </script>
 {% include "_vibes_scripts.html" %}
