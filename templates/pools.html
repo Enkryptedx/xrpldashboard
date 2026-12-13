@@ -1180,81 +1180,105 @@
       return amms.indexOf(addr) !== -1;
     }
 
-    var ws = null;
-    var reconnectDelay = 1500;
-    var closed = false;
-    {# owner ruling 2026-09-23: the own-node relay is subscribe-only whitelisted (ledger + transactions streams). The old `accounts: amms` subscription was silently rejected, the relay closed the socket, and reconnectDelay reset on `onopen` gave us a tight reconnect loop (~1s). Fix: 1) Subscribe to the transactions stream (same shape /tokens and /whales use successfully) and filter to our AMM accounts client-side. Same signal, subscription that the relay allows. 2) Only reset `reconnectDelay` after we've received a SUBSCRIBE RESPONSE ({type:'response',status:'success'}) or the first `type:'transaction'` frame — not on TCP handshake success. onopen firing before the subscribe reply arrives is exactly what let the loop escape backoff. 3) After N consecutive close events without a valid subscribe response, fall back to xrplcluster.com for the rest of the tab. Same pattern as tokens.html / live_stream.js. #}
-    var CONSECUTIVE_FAIL_TO_FALLBACK = 3;
-    var wsFailCount = 0;
-    var wsUsingFallback = false;
+    {# ── WSS: shared primary-first ladder (2026-12-13, PR 3) ────────────
+       WAS: this page's own socket -- try our relay, concede after 3 closes
+       that never proved live, then the SINGLE configured fallback for the
+       rest of the tab, with no half-open watchdog and no way back onto our
+       node. The last two hand-rolled sockets on the site were here and in
+       whales.html; PR 1 moved tokens + wallet, PR 2 moved live_stream.js.
 
-    function currentWsPrimary() {
-      var p = (typeof window.LIVE_STREAM_WSS_PRIMARY === 'string' && window.LIVE_STREAM_WSS_PRIMARY.trim())
-        ? window.LIVE_STREAM_WSS_PRIMARY.trim() : '';
-      return p || 'wss://xrplcluster.com';
+       NOW: static/js/wss_ladder.js owns which URL to be on -- three public
+       targets, 3 primary retries with staged backoff, a 15s half-open
+       watchdog that closes WITHOUT stepping, a 30s background retry that
+       returns a reader to our node, and telemetry carrying the full wss://
+       URL. This block keeps its own subscribe payloads, its AMM matching
+       and its setLsb() chip. The module is loaded by _head_meta.html. #}
+    var streamPrimary = (typeof window.LIVE_STREAM_WSS_PRIMARY === 'string'
+                         && window.LIVE_STREAM_WSS_PRIMARY.trim())
+      ? window.LIVE_STREAM_WSS_PRIMARY.trim() : '';
+    var streamFallback = (typeof window.LIVE_STREAM_WSS_FALLBACK === 'string'
+                          && window.LIVE_STREAM_WSS_FALLBACK.trim())
+      ? window.LIVE_STREAM_WSS_FALLBACK.trim() : '';
+    {# _head_meta.html only emits the LIVE_STREAM_WSS_* globals when an own
+       node is configured, so an empty primary means "public only" -- which is
+       what the old currentWsPrimary()/currentWsFallback() pair degraded to
+       as well. Passing an empty primaryUrl keeps the ladder on its three
+       public targets with no watchdog and no telemetry, which is correct:
+       there is no "our node" to prefer or to report falling back from. #}
+    var ownNode = !!(streamPrimary && streamFallback
+                     && streamPrimary !== streamFallback);
+    var primaryLabel = (typeof window.LIVE_STREAM_WSS_PRIMARY_LABEL === 'string'
+                        && window.LIVE_STREAM_WSS_PRIMARY_LABEL.trim())
+      ? window.LIVE_STREAM_WSS_PRIMARY_LABEL.trim() : 'xrplcluster.com';
+    var fallbackLabel = (typeof window.LIVE_STREAM_WSS_FALLBACK_LABEL === 'string'
+                         && window.LIVE_STREAM_WSS_FALLBACK_LABEL.trim())
+      ? window.LIVE_STREAM_WSS_FALLBACK_LABEL.trim() : 'xrplcluster.com';
+
+    {# TCP open is NOT proof of life here, and that is the whole reason this
+       page once had a ~1s reconnect loop: the relay accepted the handshake
+       and closed seconds later when it rejected the old `accounts:` sub.
+       Proof is a subscribe RESPONSE for our id, or a real transaction frame.
+       Handing this to the ladder keeps its watchdog and its failure
+       forgiveness keyed on the same evidence this page always used. #}
+    function isPoolsProof(msg) {
+      var d;
+      try { d = JSON.parse(msg.data); } catch (e) { return false; }
+      if (!d) return false;
+      if (d.type === 'response' && d.id === 'pools-stream'
+          && d.status === 'success') return true;
+      return d.type === 'transaction';
     }
-    function currentWsFallback() {
-      var f = (typeof window.LIVE_STREAM_WSS_FALLBACK === 'string' && window.LIVE_STREAM_WSS_FALLBACK.trim())
-        ? window.LIVE_STREAM_WSS_FALLBACK.trim() : '';
-      return f || 'wss://xrplcluster.com';
-    }
 
-    function connect() {
-      if (closed) return;
-      var _wsPrimaryLabel = (typeof window.LIVE_STREAM_WSS_PRIMARY_LABEL === 'string'
-                             && window.LIVE_STREAM_WSS_PRIMARY_LABEL.trim())
-        ? window.LIVE_STREAM_WSS_PRIMARY_LABEL.trim() : 'xrplcluster.com';
-      var _wsFallbackLabel = (typeof window.LIVE_STREAM_WSS_FALLBACK_LABEL === 'string'
-                              && window.LIVE_STREAM_WSS_FALLBACK_LABEL.trim())
-        ? window.LIVE_STREAM_WSS_FALLBACK_LABEL.trim() : 'xrplcluster.com';
-      var targetUrl = wsUsingFallback ? currentWsFallback() : currentWsPrimary();
-      var targetLabel = wsUsingFallback ? _wsFallbackLabel : _wsPrimaryLabel;
-      try { ws = new WebSocket(targetUrl); }
-      catch (e) { setLsb('closed', 'connect failed · retrying'); scheduleReconnect(); return; }
-      setLsb('connecting', 'connecting to ' + targetLabel + '…');
+    var ladder = window.WssLadder.create({
+      primaryUrl: ownNode ? streamPrimary : '',
+      isProofOfLife: isPoolsProof,
 
-      // Per-socket flag: was this WS ever proven functional (received
-      // a subscribe response or a transaction)? Used to decide whether
-      // to reset reconnectDelay + reset the fail counter on close.
-      ws.__provenLive = false;
-
-      ws.onopen = function () {
-        // Deliberately do NOT reset reconnectDelay here. Reset happens
-        // only after a subscribe response (proof the relay accepts us).
-        setLsb('connecting', 'subscribing at ' + targetLabel + '…');
+      onOpen: function (sock, url) {
+        sock.__provenLive = false;
+        {# Option B Milestone 2 (2026-09-26): our relay serves the
+           server-filtered `amm_transactions` named feed (same match rule as
+           the client-side filter below, which stays as a belt-and-braces
+           gate). The public cluster only knows the raw transactions stream,
+           so every non-relay target keeps that shape. #}
+        var ownRelay = (ownNode && url === streamPrimary);
+        setLsb('connecting', 'subscribing at ' +
+          (ownRelay ? primaryLabel : fallbackLabel) + '\u2026');
         try {
-          // Option B Milestone 2 (2026-09-26): our relay serves the
-          // server-filtered `amm_transactions` named feed (same match
-          // rule as the client-side filter below, which stays as a
-          // belt-and-braces gate). The public cluster only knows the
-          // raw transactions stream, so the fallback keeps that shape.
-          ws.send(JSON.stringify(wsUsingFallback
-            ? { id: 'pools-stream', command: 'subscribe', streams: ['transactions'] }
-            : { id: 'pools-stream', command: 'subscribe', stream: 'amm_transactions' }));
+          sock.send(JSON.stringify(ownRelay
+            ? { id: 'pools-stream', command: 'subscribe', stream: 'amm_transactions' }
+            : { id: 'pools-stream', command: 'subscribe', streams: ['transactions'] }));
         } catch (e) {}
-      };
+      },
 
-      ws.onmessage = function (msg) {
+      onState: function (state, url) {
+        if (state === 'connecting') {
+          setLsb('connecting', 'connecting to ' +
+            (ownNode && url === streamPrimary ? primaryLabel : fallbackLabel) +
+            '\u2026');
+        } else if (state === 'fallback') {
+          setLsb('closed', 'own-node stream unreachable \u2014 falling back to ' +
+            fallbackLabel);
+        } else if (state === 'closed') {
+          setLsb('closed', 'reconnecting\u2026');
+        }
+      },
+
+      onMessage: function (msg, sock) {
         var data;
         try { data = JSON.parse(msg.data); } catch (e) { return; }
         if (!data) return;
-        // Subscribe response — proof the relay accepted our stream sub.
-        // Now we can reset backoff + failure counter safely.
         if (data.type === 'response' && data.id === 'pools-stream'
             && data.status === 'success') {
-          ws.__provenLive = true;
-          wsFailCount = 0;
-          reconnectDelay = 1500;
-          setLsb('live', 'connected — listening for AMM events');
+          if (!sock.__provenLive) {
+            sock.__provenLive = true;
+            setLsb('live', 'connected \u2014 listening for AMM events');
+          }
           return;
         }
         if (data.type !== 'transaction') return;
-        // First transaction is also proof of a live subscription.
-        if (!ws.__provenLive) {
-          ws.__provenLive = true;
-          wsFailCount = 0;
-          reconnectDelay = 1500;
-          setLsb('live', 'connected — listening for AMM events');
+        if (!sock.__provenLive) {
+          sock.__provenLive = true;
+          setLsb('live', 'connected \u2014 listening for AMM events');
         }
         if (data.validated !== true) return;
         var tx   = data.transaction || data.tx_json;
@@ -1306,49 +1330,12 @@
             }
           }
         }
-      };
-
-      ws.onerror = function () {};
-      ws.onclose = function () {
-        if (closed) return;
-        // Bump the fail counter ONLY if this socket never proved live.
-        // Onclose after a successful subscribe means normal drop (e.g.
-        // relay restart) — reset counter, retry with a short delay.
-        var provenLive = ws && ws.__provenLive === true;
-        if (!provenLive) {
-          wsFailCount++;
-        } else {
-          wsFailCount = 0;
-          reconnectDelay = 1500;
-        }
-        // After N consecutive rejections, flip to the fallback URL for
-        // the rest of the tab so we stop hammering a relay that won't
-        // accept the subscription.
-        if (!wsUsingFallback && wsFailCount >= CONSECUTIVE_FAIL_TO_FALLBACK
-            && currentWsPrimary() !== currentWsFallback()) {
-          wsUsingFallback = true;
-          reconnectDelay = 1500;
-          setLsb('closed',
-            'own-node stream unreachable — falling back to ' +
-            (window.LIVE_STREAM_WSS_FALLBACK_LABEL || 'public cluster'));
-        } else {
-          setLsb('closed', 'reconnecting…');
-        }
-        scheduleReconnect();
-      };
-    }
-
-    function scheduleReconnect() {
-      setTimeout(connect, reconnectDelay);
-      reconnectDelay = Math.min(reconnectDelay * 1.7, 30000);
-    }
-
-    window.addEventListener('beforeunload', function () {
-      closed = true;
-      if (ws) { try { ws.close(); } catch (e) {} }
+      }
     });
 
-    connect();
+    window.addEventListener('beforeunload', function () { ladder.stop(); });
+
+    ladder.connect();
   })();
 </script>
 <script>

@@ -74,10 +74,7 @@ STATIC_JS = ROOT / "static" / "js"
 #:     bare-label rows are attributable to tokens + wallet alone. whales.html
 #:     additionally pins itself to the public raw stream below
 #:     RELAY_WHALE_TIER_DROPS, so its migration is not mechanical.
-ALLOWED_RAW_SOCKET_FILES = {
-    "templates/pools.html",
-    "templates/whales.html",
-}
+ALLOWED_RAW_SOCKET_FILES = set()
 
 #: The module itself, which legitimately constructs the socket -- through the
 #: injected `WebSocketImpl`, so it does not even match the raw pattern.
@@ -144,64 +141,41 @@ def test_no_raw_websocket_outside_the_ladder_module():
     )
 
 
-def test_the_scan_actually_matches_something():
-    """Guard the guard.
+def test_the_scan_pattern_still_works():
+    """Guard the guard, now that NOTHING in the tree should match.
 
-    A rotted pattern reads exactly like a clean tree, so the scan must be
-    proven to still match a file that genuinely hand-rolls a socket.
+    A rotted pattern reads exactly like a clean tree, and as of PR 3 the
+    class-level rule is a plain assert-zero -- so there is no longer a real
+    file to prove the regex against. It is therefore exercised on synthetic
+    samples, which is the only honest option once the baseline is empty.
 
-    Re-anchored 2026-12-13 (PR 2): this used to point at live_stream.js, which
-    has now been migrated and no longer matches. It deliberately anchors on
-    the BASELINE rather than on one named file, so the next migration moves
-    the anchor automatically instead of silently emptying this guard -- and
-    when the baseline finally reaches zero, the assertion below says so
-    explicitly rather than passing on nothing.
+    History: this anchored on live_stream.js until PR 2 migrated it, then on
+    the baseline itself until PR 3 emptied it. Each step was forced by a
+    failing assertion rather than noticed by hand.
     """
-    assert ALLOWED_RAW_SOCKET_FILES, (
-        "baseline is empty: every surface is migrated, so delete this guard "
-        "and turn the class-level rule into a plain assert-zero"
-    )
-    matched = {}
-    for rel in sorted(ALLOWED_RAW_SOCKET_FILES):
-        src = (ROOT / rel).read_text(encoding="utf-8")
-        matched[rel] = len(RAW_SOCKET_RE.findall(_strip_comments(src)))
-    assert any(matched.values()), (
-        f"the raw-socket pattern matched nothing in {sorted(matched)} -- it "
-        "has rotted, so the class-level test is passing on nothing"
-    )
+    for sample in ("new WebSocket(url)", "new  WebSocket ('wss://x')",
+                   "ws = new\tWebSocket(u)"):
+        assert RAW_SOCKET_RE.search(sample), f"pattern missed: {sample!r}"
+    for benign in ("new WebSocketLadder(", "WssLadder.create(",
+                   "new WebSocketImpl(url)"):
+        assert not RAW_SOCKET_RE.search(benign), f"pattern over-matched: {benign!r}"
 
 
-def test_the_raw_socket_baseline_is_exactly_the_known_two():
-    """The ratchet. This set may shrink as surfaces migrate; it may never grow.
+def test_the_baseline_is_empty_and_stays_empty():
+    """The ratchet reached zero on 2026-12-13 (PR 3) and retires itself.
 
-    A THIRD hand-rolled socket is the regression this file exists to catch --
-    that is how the 53 bare-label fallback rows happened, one page at a time.
-    If you are here because this failed: migrate the new page onto
-    WssLadder.create() rather than adding it below.
+    Every socket on the site now goes through static/js/wss_ladder.js. The
+    exception list exists only so that re-adding one is a visible, reviewed
+    act rather than a quiet import -- it must never gain an entry again.
 
-    Was three until 2026-12-13; PR 2 migrated static/js/live_stream.js.
-    PR 3 takes the remaining two.
+    Sequence, each step forced by a failing assertion rather than remembered:
+    three files (PR 1) -> two once live_stream.js migrated (PR 2) -> none once
+    pools.html and whales.html migrated (PR 3).
     """
-    assert ALLOWED_RAW_SOCKET_FILES == {
-        "templates/pools.html",
-        "templates/whales.html",
-    }, "the baseline may only shrink; migrate the surface instead"
-
-
-def test_every_baselined_file_still_has_a_raw_socket():
-    """Keep the ratchet honest in the shrinking direction too.
-
-    Once a surface is migrated its entry must be REMOVED, not left behind as a
-    permanent licence. A stale entry would silently re-permit a hand-rolled
-    socket on a page that had already been cleaned up.
-    """
-    stale = []
-    for rel in sorted(ALLOWED_RAW_SOCKET_FILES):
-        src = (ROOT / rel).read_text(encoding="utf-8")
-        if not RAW_SOCKET_RE.search(_strip_comments(src)):
-            stale.append(rel)
-    assert stale == [], (
-        f"{stale} no longer hand-rolls a socket -- drop it from the baseline"
+    assert ALLOWED_RAW_SOCKET_FILES == set(), (
+        "a hand-rolled socket is back. That is how the 53 bare-label fallback "
+        "rows happened, one page at a time -- migrate the surface onto "
+        "WssLadder.create() instead of listing it here."
     )
 
 
@@ -231,22 +205,84 @@ def test_the_ladder_module_does_not_itself_use_a_raw_socket():
     assert "opts.WebSocket" in src, "the seam the node tests inject through"
 
 
-def test_both_page_templates_load_and_use_the_module():
-    for name in ("tokens.html", "wallet.html"):
+#: Every template whose inline socket goes through the module. All four as of
+#: 2026-12-13 (PR 3) -- there are no others, because the class-level rule above
+#: is now a plain assert-zero.
+LADDER_PAGES = ("tokens.html", "wallet.html", "pools.html", "whales.html")
+
+
+def test_every_page_socket_uses_the_module():
+    for name in LADDER_PAGES:
+        code = _strip_comments((TEMPLATES / name).read_text(encoding="utf-8"))
+        assert "WssLadder.create(" in code, f"{name} does not use the module"
+        assert "ladder.connect()" in code, f"{name} never starts the ladder"
+        assert not RAW_SOCKET_RE.search(code), f"{name} still hand-rolls a socket"
+
+
+def test_the_module_is_loaded_once_from_head_meta_not_per_page():
+    """The tag lives in _head_meta.html only.
+
+    PR 1 gave tokens.html and wallet.html their own tag because nothing else
+    loaded the module yet. PR 2 added it to _head_meta.html for every page
+    (live_stream.js needs it there), which made the per-page tags redundant --
+    harmless, since the module early-returns on window.WssLadder, but it read
+    as two independent dependencies on one file. PR 3 removed them.
+
+    _head_meta.html is in <head>, so the module is defined long before any of
+    these pages' inline sockets call create() at parse time.
+    """
+    head = (TEMPLATES / "_head_meta.html").read_text(encoding="utf-8")
+    assert 'src="/static/js/wss_ladder.js"' in head, (
+        "_head_meta.html must load the module for every page"
+    )
+    for name in LADDER_PAGES:
         html = (TEMPLATES / name).read_text(encoding="utf-8")
-        assert 'src="/static/js/wss_ladder.js"' in html, f"{name} does not load it"
-        assert "WssLadder.create(" in html, f"{name} does not use it"
-        # The tag must precede the inline script that calls create() at parse
-        # time; a later tag would throw on window.WssLadder.
-        #
-        # Read from STRIPPED source: the Jinja comment above each tag explains
-        # this very ordering rule and names WssLadder.create() while doing so,
-        # so a raw-source index finds the explanation before the tag and fails
-        # on a correctly ordered file.
-        code = _strip_comments(html)
-        assert code.index('src="/static/js/wss_ladder.js"') < code.index(
-            "WssLadder.create("
-        ), f"{name} loads the module after using it"
+        assert '<script src="/static/js/wss_ladder.js">' not in html, (
+            f"{name} carries a duplicate per-page tag; _head_meta.html "
+            "already loads the module"
+        )
+        assert '{% include "_head_meta.html" %}' in html, (
+            f"{name} relies on the module but does not include _head_meta.html"
+        )
+
+
+def test_whales_preserves_the_relay_tier_gate():
+    """A below-cut tier must never be served by our relay.
+
+    The relay's whale_transactions feed is CUT at RELAY_WHALE_TIER_DROPS, so
+    for a tier below that cut our node simply never sends those whales and the
+    page would show FEWER whales than its own tier claims. That is a
+    correctness rule, not a preference.
+
+    Expressed previously by pre-setting wsUsingFallback = true, which the
+    ladder has no equivalent of; now by handing the ladder an EMPTY primaryUrl,
+    which pins it to the public targets and the raw transactions stream.
+    """
+    code = _strip_comments((TEMPLATES / "whales.html").read_text(encoding="utf-8"))
+    assert "RELAY_WHALE_TIER_DROPS = 50000000000" in code, "the cut moved"
+    assert "tierDrops < RELAY_WHALE_TIER_DROPS" in code, "the gate is gone"
+    assert "mayUseOwnRelay" in code
+    # The gate must decide the LADDER'S URL, not merely a payload shape: a
+    # below-cut tier that still connected to our relay would under-report.
+    assert "primaryUrl: mayUseOwnRelay ? streamPrimary : ''" in code, (
+        "the tier gate must pin the ladder to public targets, not just the "
+        "subscribe payload"
+    )
+    # And the named relay feed must stay gated behind the same flag.
+    assert "ownRelay = (mayUseOwnRelay && url === streamPrimary)" in code
+
+
+def test_page_sockets_keep_proof_of_life_stricter_than_tcp_open():
+    """TCP open was never proof on these pages -- that is what caused the ~1s
+    reconnect loop when the relay accepted a handshake and then rejected the
+    subscription. Each page hands the ladder a predicate keyed on a subscribe
+    response for its own id, or a real transaction frame."""
+    for name, fn in (("pools.html", "isPoolsProof"), ("whales.html", "isWhalesProof")):
+        code = _strip_comments((TEMPLATES / name).read_text(encoding="utf-8"))
+        assert f"function {fn}(" in code, f"{name} lost its proof predicate"
+        assert "isProofOfLife" in code, f"{name} does not pass it to the ladder"
+        stream_id = "pools-stream" if name == "pools.html" else "whales-stream"
+        assert stream_id in code
 
 
 def test_page_templates_no_longer_carry_their_own_fallback_machinery():
