@@ -134,6 +134,22 @@
       if (primaryUrl && !retryTimer) {
         retryTimer = setInterval(function () {
           if (closed || isOnPrimary()) { clearRetry(); return; }
+          // A deliberate retry is a FRESH attempt at our node, not a
+          // continuation of the run that made us concede.
+          //
+          // DIVERGENCE FROM live_stream.js (2026-12-13, PR 1). Its interval
+          // (live_stream.js:197-202) omits this reset, and that makes the
+          // whole background retry a no-op: on conceding, primaryFailures is
+          // left AT PRIMARY_FAIL_LIMIT, so the close below reaches
+          // stepOrRetryPrimary() with isOnPrimary() true, increments to
+          // limit+1, fails the `< limit` test, and advances urlIdx straight
+          // back off the primary. The reader never gets a socket to our node
+          // -- the retry only churns the fallback every 30s. Caught by
+          // tests/js/wss_ladder.test.js ("once live on a fallback, the 30s
+          // retry returns the reader to our node"), which fails without this
+          // line. live_stream.js carries the same defect and is deliberately
+          // untouched here; it is PR 2's to fix.
+          primaryFailures = 0;
           urlIdx = urls.indexOf(primaryUrl);
           if (ws) { try { ws.close(); } catch (e) {} }
         }, PRIMARY_RETRY_MS);

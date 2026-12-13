@@ -2583,3 +2583,39 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_crawler_bucket_labeling.py -q
+
+      # The shared WSS retry ladder (2026-12-13, PR 1). tokens.html and
+      # wallet.html used to hand-roll their own socket: try our node, concede
+      # after 2 closes, switch to the SINGLE configured fallback for the rest
+      # of the tab, never retry our node. Measured read-only that day: 53
+      # walker_node_fallback rows carrying a BARE primary label (the
+      # page-socket tell -- live_stream.js posts the full URL) from 11-23 to
+      # 12-13, every one to xrplcluster, the per-period count RISING
+      # (9 -> 10 -> 11) while live_stream.js's fell.
+      #
+      # Two kinds of assertion in one step. The class-level rule is the
+      # durable one: no raw `new WebSocket(` in any template or shipped JS
+      # outside static/js/wss_ladder.js, as a RATCHET over a pinned baseline
+      # of three known hand-rolled files (live_stream.js, pools.html,
+      # whales.html). The spec called live_stream.js the single exception;
+      # the tree has three, so assert-zero would have been red on arrival.
+      # The baseline may shrink as surfaces migrate and may never grow -- a
+      # FOURTH inline socket is how these rows happened, one page at a time.
+      #
+      # The behavioural half runs tests/js/wss_ladder.test.js under node
+      # against the REAL shipped module with a fake clock, fake WebSocket and
+      # fake fetch: ladder order (3 primary attempts with staged backoff
+      # before any public step, public targets walked without skipping), the
+      # watchdog (armed only on the primary, advances ONE url not two,
+      # disarmed by ANY inbound frame), recovery (a live frame forgives
+      # earlier failures; the 30s background retry genuinely returns the
+      # reader to our node, which the ported code did NOT do -- it conceded
+      # with primaryFailures at the limit, so the retry's own close stepped
+      # straight back off the primary), and the full-URL telemetry contract.
+      #
+      # node is DECLARED by the setup-node step above, so these assertions
+      # cannot silently stop running after a runner-image change.
+      - name: shared WSS retry ladder, order and recovery (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_wss_ladder.py -q
