@@ -12,15 +12,19 @@
  * for every connected tab on the Render free tier. This is cheaper and
  * lower-latency for the panels that just need "did a ledger just close."
  *
- * Own-node primary: when the template
- * injects window.LIVE_STREAM_WSS_PRIMARY (differs from fallback), that
- * URL is prepended to the connect list. A ~10s watchdog kicks in when
- * we connect to the primary; if no ledgerClosed arrives in that window,
- * the socket is closed and we step to the next URL. The first time we
- * end up connected to anything other than the primary (or gave up on
- * it), we show a small amber "using fallback" banner and ping
- * /api/walker-node-fallback once per session. Successful re-connect to
- * the primary hides the banner.
+ * Own-node primary: when the template injects
+ * window.LIVE_STREAM_WSS_PRIMARY (differs from fallback), that URL is tried
+ * first. Since 2026-12-13 (PR 2) the whole primary-first ladder -- url list,
+ * 15s ledger watchdog, 3-strike fail limit with staged backoff, 30s
+ * background primary retry and the /api/walker-node-fallback ping -- lives
+ * in static/js/wss_ladder.js, shared with the /tokens and /wallet sockets.
+ * This file is a LEDGER CLIENT on top of it: subscribe payload, ledger
+ * parsing, the three-state source sentence, and the subscriber API.
+ * templates/_head_meta.html loads the module immediately before this file.
+ *
+ * Keeping a second copy of the ladder here is what let the page sockets and
+ * this file drift apart, and the background-retry bug fixed in PR 2 existed
+ * in both copies independently. One copy now.
  *
  * Anything that needs server-derived data (load_factor, XRP/USD oracle,
  * Postgres-backed counters) still polls the JSON API on a slower cadence.
@@ -29,66 +33,40 @@
   'use strict';
   if (window.LiveStream) return;
 
-  // Bundled URL list. CSP allows all three (see _CSP_CONNECT_SRC in app.py).
-  // If window.LIVE_STREAM_WSS_PRIMARY is set (and differs), it is prepended.
-  var WS_URLS = [
-    'wss://xrplcluster.com',
-    'wss://s2.ripple.com',
-    'wss://s1.ripple.com'
-  ];
+  // ── THE LADDER NOW LIVES IN static/js/wss_ladder.js ──────────────────
+  //
+  // Migrated 2026-12-13 (PR 2). Everything about WHICH url to be on and
+  // WHEN to give up or come back -- the bundled url list, the primary
+  // prepend, the 15s watchdog, PRIMARY_FAIL_LIMIT, the staged backoff, the
+  // 30s background retry and the /api/walker-node-fallback telemetry -- is
+  // the module's. This file is now only a LEDGER CLIENT: the subscribe
+  // payload, the ledger parsing, the three-state source sentence and the
+  // subscriber API.
+  //
+  // Why migrate at all: tokens.html and wallet.html were pointed at the
+  // module in PR 1 while this file kept its own copy, and a duplicated
+  // ladder is how the two drifted in the first place. The retry bug fixed
+  // in the previous commit existed in BOTH copies, independently.
+  //
+  // The module MUST already be loaded: templates/_head_meta.html loads
+  // wss_ladder.js immediately before this file. If it is somehow absent we
+  // refuse to hand-roll a socket -- that is precisely the duplication this
+  // migration removes -- and say so once, loudly, rather than failing silent.
+  var Ladder = window.WssLadder;
 
   var PRIMARY_URL = (window.LIVE_STREAM_WSS_PRIMARY || '').trim();
   var PRIMARY_LABEL = window.LIVE_STREAM_WSS_PRIMARY_LABEL || '';
   var FALLBACK_LABEL = window.LIVE_STREAM_WSS_FALLBACK_LABEL || 'public XRPL cluster';
-  if (PRIMARY_URL && WS_URLS.indexOf(PRIMARY_URL) === -1) {
-    WS_URLS.unshift(PRIMARY_URL);
-  }
 
-  // Watchdog for primary: if the socket opens on the primary but no
-  // ledgerClosed arrives by this deadline, treat as failed and step to
-  // the next URL. Bumped 2026-09-23 from 10s
-  // to 15s — the 10s window was too tight for cold Cloudflare-tunnel
-  // handshakes, tripping ~24 false-positive fallback events / 24h.
-  var PRIMARY_LEDGER_WATCHDOG_MS = 15000;
-
-  // Background primary-retry interval — while on a fallback URL, quietly
-  // attempt to reconnect to the primary every N ms. If it succeeds + a
-  // ledger arrives, we switch back and clear the fallback banner.
-  var PRIMARY_RETRY_MS = 30000;
-
-  // Consecutive primary failures tolerated before stepping to public
-  //. Before this, ws.onclose did urlIdx++ on
-  // ANY close, so one blip on a long-open tab stepped straight to public
-  // data: 750 walker_node_fallback `browser_wss` rows in 7 days, ~107/day,
-  // every one of them a cascade away from our own relay. A tunnel
-  // re-handshake or a laptop wake is not our node being down.
-  //
-  // Sized against the 15s watchdog already in this file: 3 attempts is
-  // ~45s of watchdog plus 26s of backoff, so roughly 70s of genuinely
-  // trying our node before any public step, while a real outage still
-  // surfaces inside a couple of minutes. PRIMARY_RETRY_MS is unchanged,
-  // so recovery from a real outage stays automatic.
-  var PRIMARY_FAIL_LIMIT = 3;
-  var PRIMARY_BACKOFF_MS = [2000, 6000, 18000];
-
-  var urlIdx = 0;
-  var ws = null;
+  var ladder = null;
   var connected = false;
   var closed = false;
-  var reconnectDelay = 1500;
-  var MAX_RECONNECT_DELAY = 30000;
 
   var ledgerListeners = [];
   var statusListeners = [];
 
   var lastLedger = null;
   var lastLedgerReceivedAt = null;
-
-  var primaryWatchdogTimer = null;
-  var primaryRetryTimer = null;
-  var fallbackPinged = false;
-  // Consecutive primary failures since the last successful primary ledger.
-  var primaryFailures = 0;
 
   // Three-state source sequence:
   //   'connecting'  → "Connecting to our own node…"
@@ -112,26 +90,14 @@
     return '';
   }
 
+  // Both delegate to the ladder, which owns urlIdx. Before the module
+  // existed these read a local url list; the answers are identical.
   function currentUrl() {
-    return WS_URLS[urlIdx % WS_URLS.length];
+    return ladder ? ladder.currentUrl() : '';
   }
 
   function isOnPrimary() {
-    return !!PRIMARY_URL && currentUrl() === PRIMARY_URL;
-  }
-
-  function clearWatchdog() {
-    if (primaryWatchdogTimer) {
-      clearTimeout(primaryWatchdogTimer);
-      primaryWatchdogTimer = null;
-    }
-  }
-
-  function clearPrimaryRetry() {
-    if (primaryRetryTimer) {
-      clearTimeout(primaryRetryTimer);
-      primaryRetryTimer = null;
-    }
+    return ladder ? ladder.isOnPrimary() : false;
   }
 
   // 2026-10-05: the floating amber banner is GONE. It was a
@@ -157,70 +123,23 @@
   // new state machine so we never fire the fallback state spuriously.
   function hideFallbackBanner() { setBanner('hidden'); }
 
-  function pingFallbackTelemetry(reason) {
-    // Only fire once per session, and only after we've actually stepped
-    // to a non-primary URL — logging primary→primary was the bulk of
-    // the false-positive events last 24h.
-    if (fallbackPinged) return;
-    if (!PRIMARY_URL) return;
-    var fallbackUrl = currentUrl();
-    if (fallbackUrl === PRIMARY_URL) return; // still on primary — skip
-    fallbackPinged = true;
-    try {
-      var params = new URLSearchParams({
-        source: 'browser_wss',
-        primary: PRIMARY_URL,
-        fallback: fallbackUrl,
-        reason: reason || ''
-      });
-      var url = '/api/walker-node-fallback?' + params.toString();
-      if (navigator && typeof navigator.sendBeacon === 'function') {
-        navigator.sendBeacon(url);
-      } else {
-        fetch(url, { method: 'POST', keepalive: true }).catch(function () {});
-      }
-    } catch (e) {}
-  }
+  // The /api/walker-node-fallback ping and the 30s background primary retry
+  // both moved into static/js/wss_ladder.js (2026-12-13, PR 2). The module
+  // posts the FULL wss:// url, fires at most once per session and never
+  // while still on the primary -- the same three rules this file enforced,
+  // now enforced once for every socket on the site.
+  //
+  // The retry bug fixed in the previous commit is fixed in the module too,
+  // and pinned there by tests/test_wss_ladder.py. That is the whole point of
+  // having one copy.
 
-  // Called after a successful step to a fallback URL AND its first
-  // ledger — this is when the "fallback banner" state is genuinely
-  // correct. Callers who fire ON PRIMARY (watchdog trip, onerror)
-  // must NOT call this — they should just close + step, and this fires
-  // when the fallback URL's ledger actually lands.
-  function noteFallbackLive(reason) {
+  // Called after a successful step to a fallback URL AND its first ledger --
+  // this is when the "fallback" sentence is genuinely correct. Callers who
+  // fire ON PRIMARY (a watchdog trip, an onerror) must NOT call this; the
+  // ladder just closes and steps, and this fires when the fallback url's
+  // ledger actually lands.
+  function noteFallbackLive() {
     setBanner('fallback');
-    pingFallbackTelemetry(reason);
-    // Background retry to the primary — every PRIMARY_RETRY_MS, try to
-    // reconnect. If the retry succeeds + a ledger arrives, we'll switch
-    // back and clear the banner.
-    if (PRIMARY_URL && !primaryRetryTimer) {
-      primaryRetryTimer = setInterval(function () {
-        if (closed || isOnPrimary()) { clearPrimaryRetry(); return; }
-        // A deliberate retry is a FRESH attempt at our node, not a
-        // continuation of the run that made us concede.
-        //
-        // WITHOUT THIS RESET THE WHOLE BACKGROUND RETRY IS A NO-OP
-        // (fixed 2026-12-13, PR 2). On conceding, primaryFailures is left
-        // AT PRIMARY_FAIL_LIMIT. The two lines below set urlIdx back to the
-        // primary and close the socket -- but that close lands in
-        // stepOrRetryPrimary() with isOnPrimary() now true, increments to
-        // limit+1, fails the `< limit` test, and advances urlIdx straight
-        // back off the primary. A socket to our node was never opened: the
-        // retry only churned the fallback every PRIMARY_RETRY_MS, so a
-        // reader who fell back stayed on public data until they reloaded.
-        //
-        // This survived two earlier bug-fix rounds in this file because
-        // tests/js/live_stream_primary_first.test.js stubbed setInterval to
-        // `() => 0`, deleting the only path that could expose it. The
-        // harness now runs real intervals on the fake clock, and
-        // "the 30s background retry reaches the primary, not just urlIdx"
-        // fails without this line.
-        primaryFailures = 0;
-        // Reset urlIdx to primary; close current; reconnect will pick it up.
-        urlIdx = WS_URLS.indexOf(PRIMARY_URL);
-        if (ws) { try { ws.close(); } catch (e) {} }
-      }, PRIMARY_RETRY_MS);
-    }
   }
 
   function fireLedger(data) {
@@ -237,159 +156,139 @@
     }
   }
 
-  // Called on the FIRST ledger arrival for a given ws.onopen — decides
-  // whether to show/hide the banner state machine.
-  function onFirstLedgerForThisSocket() {
-    clearWatchdog();
-    if (isOnPrimary()) {
-      // Primary is delivering — hide any banner, stop the primary-retry
-      // background loop, and forgive accumulated failures so a blip an
-      // hour ago never contributes to a later step to public.
-      primaryFailures = 0;
-      setBanner('hidden');
-      clearPrimaryRetry();
-    } else {
-      // We're on a fallback URL and it's live — now (and only now)
-      // is the "fallback banner" state genuinely correct.
-      noteFallbackLive('fallback:first-ledger-on-non-primary');
-    }
-  }
-
-  function connect() {
-    if (closed) return;
-    if (typeof WebSocket === 'undefined') return;
-
-    var url = currentUrl();
-    // First-connect UX: if PRIMARY_URL is configured and we're aiming at
-    // it, immediately show the "Connecting to our own node…" state so the
-    // reader sees the primary intent, not a jarring "fallback" banner.
-    if (PRIMARY_URL && url === PRIMARY_URL && sourceState === 'hidden'
-        && !lastLedger) {
-      setBanner('connecting');
-    }
-    try { ws = new WebSocket(url); }
-    catch (e) { scheduleReconnect(); return; }
-
-    // Per-socket flag so onmessage's first-ledger hook only fires once
-    // per WebSocket lifetime (not for every ledgerClosed after the first).
-    ws.__gotFirstLedger = false;
-
-    ws.onopen = function () {
-      reconnectDelay = 1500;
-      connected = true;
-      fireStatus('open');
-      try {
-        ws.send(JSON.stringify({
-          id: 'live-stream',
-          command: 'subscribe',
-          streams: ['ledger']
-        }));
-      } catch (e) {}
-      // Primary-only watchdog: subscribe response usually carries an
-      // immediate ledger, so no ledger within PRIMARY_LEDGER_WATCHDOG_MS
-      // means the primary is half-open (TCP up, no data) — close and
-      // step to next. Do NOT fire fallback banner or telemetry here —
-      // fallback state fires only on FIRST-LEDGER-on-non-primary.
-      if (isOnPrimary()) {
-        clearWatchdog();
-        primaryWatchdogTimer = setTimeout(function () {
-          primaryWatchdogTimer = null;
-          if (lastLedger && lastLedgerReceivedAt &&
-              Date.now() - lastLedgerReceivedAt < PRIMARY_LEDGER_WATCHDOG_MS) {
-            return; // got a ledger in time
-          }
-          // Silent close ONLY. Do NOT advance urlIdx here: closing fires
-          // ws.onclose, which owns the step-or-retry decision. This used
-          // to do urlIdx++ as well, so a watchdog trip advanced TWO URLs
-          // and skipped a candidate outright -- primary straight to
-          // s2.ripple.com, never trying index 1 at all.
-          try { ws.close(); } catch (e) {}
-        }, PRIMARY_LEDGER_WATCHDOG_MS);
-      }
-    };
-
-    ws.onmessage = function (msg) {
-      var data;
-      try { data = JSON.parse(msg.data); } catch (e) { return; }
-      if (!data) return;
-      // Subscribe response carries the current validated ledger — fire
-      // immediately so the first paint isn't blank for 3.5s.
-      if (data.type === 'response' && data.result && data.result.ledger_index) {
-        if (!ws.__gotFirstLedger) {
-          ws.__gotFirstLedger = true;
-          onFirstLedgerForThisSocket();
-        }
-        fireLedger({
-          type: 'ledgerClosed',
-          ledger_index: data.result.ledger_index,
-          ledger_hash: data.result.ledger_hash,
-          ledger_time: data.result.ledger_time,
-          fee_base: data.result.fee_base,
-          reserve_base: data.result.reserve_base,
-          reserve_inc: data.result.reserve_inc,
-          _seed: true
-        });
-        return;
-      }
-      if (data.type === 'ledgerClosed') {
-        if (!ws.__gotFirstLedger) {
-          ws.__gotFirstLedger = true;
-          onFirstLedgerForThisSocket();
-        }
-        fireLedger(data);
-      }
-    };
-
-    ws.onerror = function () {
-      // Do NOT ping fallback telemetry or flip banner here — onerror
-      // is followed by onclose which handles the step. Firing on
-      // onerror while still on the primary URL was the source of the
-      // primary→primary false-positive telemetry rows.
-    };
-
-    ws.onclose = function () {
-      clearWatchdog();
-      connected = false;
-      fireStatus('closed');
-      if (closed) return;
-      stepOrRetryPrimary();
-    };
-  }
-
-  // Owns the "retry our node or step to public" decision for EVERY close,
-  // whether it came from a transport drop, an onerror, or a watchdog trip.
+  // Called on the FIRST ledger arrival for a given socket -- decides which
+  // source sentence the reader sees.
   //
-  // On the primary we retry IN PLACE up to PRIMARY_FAIL_LIMIT times with a
-  // staged backoff before conceding; anywhere downstream we step as before.
-  // onFirstLedgerForThisSocket() resets the counter on any successful
-  // primary ledger, so an occasional blip never accumulates toward a step.
-  function stepOrRetryPrimary() {
+  // The ladder independently clears its own watchdog, forgives accumulated
+  // primary failures and stops its background retry when a frame it counts
+  // as proof of life arrives (noteData). Since this file hands the ladder an
+  // isProofOfLife predicate that accepts exactly the ledger frames below,
+  // the two fire on the same frames -- so this function is now purely about
+  // the SENTENCE, and no longer touches any timer or counter.
+  function onFirstLedgerForThisSocket() {
     if (isOnPrimary()) {
-      primaryFailures++;
-      if (primaryFailures < PRIMARY_FAIL_LIMIT) {
-        // Stay on the primary and retry after the staged delay. urlIdx is
-        // deliberately NOT advanced.
-        var wait = PRIMARY_BACKOFF_MS[
-          Math.min(primaryFailures - 1, PRIMARY_BACKOFF_MS.length - 1)];
-        setTimeout(connect, wait);
-        return;
-      }
-      // Conceded after PRIMARY_FAIL_LIMIT tries: fall through and step.
+      // Primary is delivering -- nothing to report.
+      setBanner('hidden');
+    } else {
+      // On a fallback url and it is live: now, and only now, the fallback
+      // sentence is genuinely correct.
+      noteFallbackLive();
     }
-    urlIdx++;
-    scheduleReconnect();
   }
 
-  function scheduleReconnect() {
-    setTimeout(connect, reconnectDelay);
-    reconnectDelay = Math.min(reconnectDelay * 1.5, MAX_RECONNECT_DELAY);
+  // ── the socket, on the shared ladder ───────────────────────────
+  //
+  // WssLadder owns the url list, the 15s watchdog, PRIMARY_FAIL_LIMIT, the
+  // staged backoff, the 30s background primary retry and the fallback
+  // telemetry. What remains here is the ledger protocol and the sentence.
+
+  // Which frames count as proof of life. This watchdog has ALWAYS been a
+  // ledger watchdog, not a traffic watchdog: on the `ledger` stream a
+  // subscribe ack normally carries the current validated ledger, so the two
+  // coincide -- but an ERROR ack is a frame and not a ledger, and must not
+  // be allowed to keep a dead primary socket open. Hence the predicate.
+  function isLedgerFrame(msg) {
+    var data;
+    try { data = JSON.parse(msg.data); } catch (e) { return false; }
+    if (!data) return false;
+    if (data.type === 'ledgerClosed') return true;
+    return !!(data.type === 'response' && data.result &&
+              data.result.ledger_index);
+  }
+
+  function startLadder() {
+    if (typeof WebSocket === 'undefined') return;
+    if (!Ladder) {
+      // Refuse to hand-roll a socket: a second copy of the ladder is exactly
+      // what this migration removes. Fail LOUDLY rather than silently
+      // serving no ledgers, because every liveness surface depends on this.
+      try {
+        console.error('[live_stream] static/js/wss_ladder.js is not loaded, ' +
+                      'so the ledger stream is disabled. _head_meta.html ' +
+                      'must load the module before this file.');
+      } catch (e) {}
+      return;
+    }
+
+    ladder = Ladder.create({
+      primaryUrl: PRIMARY_URL,
+      // Passed explicitly rather than letting the module reach for
+      // window.WebSocket: this file is a classic script where the
+      // constructor is a bare global, and the node harness installs its
+      // fake the same way.
+      WebSocket: WebSocket,
+      isProofOfLife: isLedgerFrame,
+
+      onState: function (state, url) {
+        if (state === 'connecting') {
+          // First-connect UX: aiming at our own node should read as intent,
+          // never as a jarring "fallback".
+          if (PRIMARY_URL && url === PRIMARY_URL && sourceState === 'hidden'
+              && !lastLedger) {
+            setBanner('connecting');
+          }
+          return;
+        }
+        if (state === 'closed') {
+          connected = false;
+          fireStatus('closed');
+        }
+      },
+
+      onOpen: function (sock) {
+        connected = true;
+        fireStatus('open');
+        try {
+          sock.send(JSON.stringify({
+            id: 'live-stream',
+            command: 'subscribe',
+            streams: ['ledger']
+          }));
+        } catch (e) {}
+      },
+
+      onMessage: function (msg, sock) {
+        var data;
+        try { data = JSON.parse(msg.data); } catch (e) { return; }
+        if (!data) return;
+        // Subscribe response carries the current validated ledger -- fire
+        // immediately so the first paint isn't blank for 3.5s. The
+        // __gotFirstLedger flag is per SOCKET, so the hook runs once per
+        // socket lifetime rather than on every ledgerClosed after it.
+        if (data.type === 'response' && data.result &&
+            data.result.ledger_index) {
+          if (!sock.__gotFirstLedger) {
+            sock.__gotFirstLedger = true;
+            onFirstLedgerForThisSocket();
+          }
+          fireLedger({
+            type: 'ledgerClosed',
+            ledger_index: data.result.ledger_index,
+            ledger_hash: data.result.ledger_hash,
+            ledger_time: data.result.ledger_time,
+            fee_base: data.result.fee_base,
+            reserve_base: data.result.reserve_base,
+            reserve_inc: data.result.reserve_inc,
+            _seed: true
+          });
+          return;
+        }
+        if (data.type === 'ledgerClosed') {
+          if (!sock.__gotFirstLedger) {
+            sock.__gotFirstLedger = true;
+            onFirstLedgerForThisSocket();
+          }
+          fireLedger(data);
+        }
+      }
+    });
+
+    ladder.connect();
   }
 
   window.addEventListener('beforeunload', function () {
     closed = true;
-    clearWatchdog();
-    clearPrimaryRetry();
-    if (ws) { try { ws.close(); } catch (e) {} }
+    if (ladder) { ladder.stop(); }
   });
 
   window.LiveStream = {
@@ -439,5 +338,5 @@
     getLastLedgerReceivedAt: function () { return lastLedgerReceivedAt; }
   };
 
-  connect();
+  startLadder();
 })(window);

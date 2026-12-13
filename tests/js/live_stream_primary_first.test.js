@@ -99,6 +99,16 @@ function boot() {
     LIVE_STREAM_WSS_PRIMARY: PRIMARY
   };
 
+  // live_stream.js delegates the whole ladder to static/js/wss_ladder.js
+  // (2026-12-13, PR 2) and refuses to hand-roll a socket if it is missing,
+  // so the module must be attached to this fresh `window` BEFORE the require
+  // below. Both caches are cleared per scenario: the ladder closes over the
+  // `window` it was loaded with, so a stale copy would hold the previous
+  // scenario's fakes.
+  const lp = path.join(__dirname, '..', '..', 'static', 'js', 'wss_ladder.js');
+  delete require.cache[require.resolve(lp)];
+  global.window.WssLadder = require(lp);
+
   const p = path.join(__dirname, '..', '..', 'static', 'js', 'live_stream.js');
   delete require.cache[require.resolve(p)];
   require(p);

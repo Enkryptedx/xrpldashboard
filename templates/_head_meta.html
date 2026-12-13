@@ -46,4 +46,12 @@
     window.LIVE_STREAM_WSS_FALLBACK_LABEL = {{ live_stream_wss_fallback_label | tojson }};
   </script>
 {% endif %}
+{# The shared primary-first WSS retry ladder. MUST come before
+   live_stream.js: since 2026-12-13 (PR 2) that file delegates its whole
+   ladder here and REFUSES to hand-roll a socket if the module is absent,
+   logging an error instead -- so a wrong order disables the ledger stream
+   site-wide rather than degrading quietly. tests/test_wss_ladder.py pins
+   this ordering. Loaded for every page, which is also why /tokens and
+   /wallet get it without their own tag mattering. #}
+<script src="/static/js/wss_ladder.js"></script>
 <script src="/static/js/live_stream.js"></script>
