@@ -2235,6 +2235,11 @@
 
   </div>
 
+  {# Shared primary-first WSS retry ladder. MUST load before the inline
+     script below, whose wallet-socket IIFE calls WssLadder.create() at parse
+     time — a deferred or later tag would throw on window.WssLadder. Plain
+     src, no defer, matching _head_meta.html's live_stream.js tag. #}
+  <script src="/static/js/wss_ladder.js"></script>
   <script>
     /* Top-counterparty pill: click reveals full XRPL address inline.
        Saves vertical space — the strip stays one line until the user
@@ -2901,44 +2906,43 @@
       };
     })();
 
-    /* Live wallet WebSocket — Option B Milestone 2 (2026-09-26): subscribes
-       to our own-node relay's `wallet_transactions` named feed for this
-       wallet's account (relay validates the address, matches every
-       account the tx affects — same set a public per-account sub gives).
-       After CONSECUTIVE_FAIL_TO_FALLBACK sockets that never prove live,
-       falls back to the public cluster's per-account subscription for the
-       rest of the tab and logs a browser_wss fallback row. On every
-       validated transaction, bumps the 30d tx counter, the pulse
-       sparkline's today bin, and refreshes "last seen" to "just now".
-       One socket per open tab; closes on unload. */
+    /* Live wallet WebSocket — on the shared retry ladder since 2026-12-13
+       (PR 1). Subscribes to our own-node relay's `wallet_transactions` named
+       feed for this wallet's account (the relay validates the address and
+       matches every account the tx affects — the same set a public
+       per-account sub gives). On every validated transaction, bumps the 30d
+       tx counter, the pulse sparkline's today bin, and refreshes "last seen"
+       to "just now". One socket per open tab; closes on unload.
+
+       WAS: its own connect / backoff / concede machinery — CONSECUTIVE_FAIL_TO_FALLBACK
+       sockets that never proved live, then the SINGLE configured fallback for
+       the rest of the tab, with no half-open watchdog and no way back onto
+       our node. Those sockets are half of the 53 walker_node_fallback rows
+       carrying a bare primary label from 2026-11-23 to 2026-12-13.
+
+       NOW: static/js/wss_ladder.js owns which URL to be on. This block keeps
+       only what is its own: two different subscribe payloads and bump().
+       The relay's reject contract is what makes the swap faithful — a sub it
+       refuses is ALWAYS close 1008 (live_stream_relay.py:565, docstring :24)
+       and never an error frame, so the ladder's onclose counter reproduces
+       the old 3-strikes-then-public rule exactly, and the ack frame that
+       clears the 15s watchdog is genuine proof the sub was accepted rather
+       than merely a socket that opened. live_stream.js is deliberately
+       untouched here; migrating it is PR 2. */
     (function () {
       var addr = {{ data.address|tojson }};
       if (!addr || typeof WebSocket === 'undefined') return;
 
       var streamPrimary = {{ live_stream_wss_primary | tojson }};
-      var streamFallback = {{ live_stream_wss_fallback | tojson }};
-      var streamPrimaryLabel = {{ live_stream_wss_primary_label | tojson }};
-      var streamFallbackLabel = {{ live_stream_wss_fallback_label | tojson }};
-      var CONSECUTIVE_FAIL_TO_FALLBACK = 3;
-      var wsFailCount = 0;
-      var wsUsingFallback = (streamPrimary === streamFallback);
-      var ws = null;
-      var RECONNECT_MIN_MS = 3000;
-      var RECONNECT_MAX_MS = 60000;
-      var reconnectMs = RECONNECT_MIN_MS;
-      var reconnectTimer = null;
-      var closed = false;
-
-      function noteFallback() {
-        // Same telemetry the /tokens page emits: no PII, just labels.
-        try {
-          fetch('/api/walker-node-fallback?source=browser_wss&primary=' +
-                encodeURIComponent(streamPrimaryLabel) +
-                '&fallback=' + encodeURIComponent(streamFallbackLabel), {
-            method: 'POST', keepalive: true,
-          }).catch(function () {});
-        } catch (_e) {}
-      }
+      {# The named relay feed exists ONLY on our own node. With no own node
+         configured app.py defaults primary == fallback == xrplcluster, which
+         is why the old code seeded `wsUsingFallback = (streamPrimary ===
+         streamFallback)` and started on the public payload. To the ladder
+         urlIdx 0 is still "primary" in that config, so the payload must
+         branch on this flag and NOT on url === streamPrimary — otherwise an
+         unconfigured deploy would send xrplcluster a named feed it does not
+         serve. Same flag _head_meta.html:41 gates its primary block on. #}
+      var ownNode = {{ live_stream_wss_own_node | tojson }};
 
       function bump() {
         // Tx counter
@@ -2970,85 +2974,50 @@
         }
       }
 
-      function connect() {
-        if (closed) return;
-        var targetUrl = wsUsingFallback ? streamFallback : streamPrimary;
-        try { ws = new WebSocket(targetUrl); }
-        catch (_e) { return scheduleReconnect(); }
-        // Proof-of-life: a subscribe response or a transaction frame.
-        // TCP open is not proof (the relay may still reject the sub).
-        ws.__provenLive = false;
+      var ladder = window.WssLadder.create({
+        primaryUrl: streamPrimary,
 
-        ws.addEventListener('open', function () {
+        onOpen: function (ws, url) {
+          // Our relay takes the server-filtered named feed; a public node
+          // only understands a per-account subscription.
+          var ownRelay = (ownNode && url === streamPrimary);
           try {
-            ws.send(JSON.stringify(wsUsingFallback
-              ? { id: 'wallet-stream', command: 'subscribe', accounts: [addr] }
-              : { id: 'wallet-stream', command: 'subscribe',
-                  stream: 'wallet_transactions', accounts: [addr] }));
+            ws.send(JSON.stringify(ownRelay
+              ? { id: 'wallet-stream', command: 'subscribe',
+                  stream: 'wallet_transactions', accounts: [addr] }
+              : { id: 'wallet-stream', command: 'subscribe', accounts: [addr] }));
           } catch (_e) {}
-        });
+        },
 
-        ws.addEventListener('message', function (ev) {
+        onMessage: function (ev) {
           // Defensive: any throw inside bump() (DOM-manipulation, sparkline,
           // counter parsing) would otherwise break the handler binding for
           // the rest of the session, silently freezing the live feed.
+          //
+          // The ladder already counted this frame as proof of life before
+          // calling us, so the old __provenLive / wsFailCount / reconnectMs
+          // resets that used to live in both arms are gone — they are now
+          // noteData()'s job, and it is idempotent per socket.
           try {
             var msg = JSON.parse(ev.data);
             if (!msg) return;
             if (msg.type === 'response' && msg.id === 'wallet-stream'
                 && msg.status === 'success') {
-              ws.__provenLive = true;
-              wsFailCount = 0;
-              reconnectMs = RECONNECT_MIN_MS;
               return;
             }
             if (msg.type === 'transaction' && msg.validated) {
-              ws.__provenLive = true;
-              wsFailCount = 0;
-              reconnectMs = RECONNECT_MIN_MS;
               bump();
             }
           } catch (_e) { /* swallow — next tick keeps streaming */ }
-        });
+        }
 
-        ws.addEventListener('close', function () {
-          if (closed) return;
-          if (ws && ws.__provenLive === true) {
-            wsFailCount = 0;
-          } else {
-            wsFailCount++;
-            if (!wsUsingFallback && wsFailCount >= CONSECUTIVE_FAIL_TO_FALLBACK) {
-              wsUsingFallback = true;
-              reconnectMs = RECONNECT_MIN_MS;
-              noteFallback();
-            }
-          }
-          scheduleReconnect();
-        });
-        ws.addEventListener('error', function () {
-          try { ws.close(); } catch (_e) {}
-        });
-      }
-
-      function scheduleReconnect() {
-        if (closed || reconnectTimer) return;
-        var delay = reconnectMs;
-        reconnectTimer = setTimeout(function () {
-          reconnectTimer = null;
-          connect();
-        }, delay);
-        // Exponential backoff capped at RECONNECT_MAX_MS so a long XRPL
-        // outage doesn't hammer xrplcluster.com every 3s indefinitely.
-        reconnectMs = Math.min(reconnectMs * 2, RECONNECT_MAX_MS);
-      }
-
-      window.addEventListener('beforeunload', function () {
-        closed = true;
-        if (reconnectTimer) clearTimeout(reconnectTimer);
-        if (ws) try { ws.close(); } catch (_e) {}
+        {# No onState: this page has never shown a connection chip, and PR 1
+           is not the place to add reader-visible wording. #}
       });
 
-      connect();
+      window.addEventListener('beforeunload', function () { ladder.stop(); });
+
+      ladder.connect();
     })();
 
     // ============================================================
