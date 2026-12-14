@@ -1,4 +1,4 @@
-"""Three self-declaring crawlers are labelled, not dumped in UNLISTED.
+"""Self-declaring crawlers are labelled, not dumped in UNLISTED.
 
 WHY. The 2026-12-13 traffic review found UNLISTED dominated by our own
 homepage auto-refresh polls plus three crawlers that announce themselves:
@@ -10,11 +10,35 @@ homepage auto-refresh polls plus three crawlers that announce themselves:
     stylecrawl-pilot   1,110 hits /      1 visitor hash   /   866 paths
                       single day 2026-12-07, berkeley.edu contact address
 
-LABELING ONLY -- every row of all three was ALREADY is_bot=TRUE all-time, so
+SECOND WAVE, same day 22:14 ET. The follow-up review found UNLISTED had
+TRIPLED (660 -> 2,388) on the very day the first wave shrank it, because four
+more self-declaring crawlers had arrived. Sized read-only all-time via jj_ro
+on 2026-12-13:
+
+    RiverBot           1,442 hits /  49 visitor hashes / 1,104 paths
+                       2026-10-24 -> 2026-12-13, declares river.ai/bot
+    SpiderLing         1,685 hits /  34 visitor hashes /   798 paths
+                       2026-10-08 -> 2026-12-13, declares sketchengine.eu
+    pircrawl           1,130 hits /   1 visitor hash   /   882 paths
+                       single day 2026-12-13, berkeley.edu contact
+    KakaoBot             739 hits / 478 visitor hashes /   511 paths
+                       2026-10-14 -> 2026-12-13, declares cs.kakao.com
+
+LABELING ONLY -- every row of all seven was ALREADY is_bot=TRUE all-time, so
 the human pv/visitors they contribute is 0/0 and no human-count leak is being
-fixed. What changes is that a bot-category breakdown stops filing three known
-crawlers under "unclassified", which is what makes the UNLISTED number worth
-reading at all.
+fixed. (KakaoBot showed 19 is_bot=NULL rows at sizing time, stamped
+22:19:57-22:22:13 ET against an is_bot_writer watermark of 22:19:50 ET: writer
+lag past the watermark, not unclassified traffic -- the same shape as
+ExaSearchBot's 6 rows in the first wave.) What changes is that a bot-category
+breakdown stops filing known crawlers under "unclassified", which is what
+makes the UNLISTED number worth reading at all.
+
+BUCKETS COME FROM THE OPERATOR'S OWN DECLARED PURPOSE, read at the URL in each
+UA on 2026-12-13 -- not guessed from traffic shape. That is what makes
+RiverBot 'training' (its page: pages "we use to train and evaluate our AI
+models") while SpiderLing and pircrawl, whose pages explicitly DISCLAIM
+training, are 'scraper'. Getting this backwards would either inflate the
+training metric or hide a stated training use.
 
 THE INVARIANT THIS FILE EXISTS FOR. Labelling a crawler takes TWO entries and
 one without the other is silently useless:
@@ -55,6 +79,26 @@ OBSERVED = {
         "stylecrawl-pilot/0.1 (+shinwonl@berkeley.edu)",
         "scraper",
     ),
+    # Second wave, 2026-12-13 22:21 ET.
+    "riverbot": (
+        "RiverBot/1.0 (+https://river.ai/bot)",
+        "training",
+    ),
+    "spiderling": (
+        "Mozilla/5.0 (compatible; SpiderLing; "
+        "+https://www.sketchengine.eu/crawler/)",
+        "scraper",
+    ),
+    "pircrawl": (
+        "pircrawl/0.1 (+https://swlee.me/pircrawl/; "
+        "pirwebcrawl@berkeley.edu)",
+        "scraper",
+    ),
+    "kakaobot": (
+        "Mozilla/5.0 (compatible; KakaoBot/1.0; "
+        "+https://cs.kakao.com/helps_html/1073213012)",
+        "search-seo",
+    ),
 }
 
 
@@ -91,7 +135,10 @@ def test_the_real_ua_classifies_end_to_end(fragment):
 
 
 def test_every_one_of_the_three_is_in_BOTH_dicts():
-    """The pairing invariant, stated once over the whole set."""
+    """The pairing invariant, stated once over the whole set.
+
+    Named for the first wave of three; now covers all seven.
+    """
     missing = [
         fr for fr in OBSERVED
         if fr not in atrl.AI_CRAWLER_UA_SUBSTRINGS
@@ -134,11 +181,49 @@ def test_a_plain_browser_ua_is_not_classified_at_all():
         "(KHTML, like Gecko) Version/27.2 Safari/605.1.15") is None
 
 
+def test_riverbot_is_training_because_its_operator_says_so():
+    """The one DECLARED training crawler of the second wave.
+
+    river.ai/bot states the pages are ones "we use to train and evaluate our
+    AI models". Filing it ai-answer would inflate the citation metric; filing
+    it scraper would hide a stated training use. Its two same-wave siblings
+    whose pages explicitly disclaim training must NOT be training.
+    """
+    assert atrl.CRAWLER_BUCKETS["riverbot"] == "training"
+    training = {k for k, v in atrl.CRAWLER_BUCKETS.items() if v == "training"}
+    assert "spiderling" not in training, (
+        "sketchengine.eu states it is 'not a generative-AI or search-engine "
+        "crawler', so it is corpus-building, not training"
+    )
+    assert "pircrawl" not in training, (
+        "swlee.me/pircrawl states the pages are 'not used to train "
+        "machine-learning models'"
+    )
+
+
+def test_sketchengine_is_not_a_fragment_so_spiderling_keeps_its_label():
+    """Regression guard for a substring collision that would silently relabel.
+
+    Lexical Computing documents 'SketchEngine' as an alternate UA token for
+    the SAME crawler, but it has never been seen here as a User-Agent: an
+    ILIKE '%sketchengine%' probe returns exactly SpiderLing's 1,685 rows,
+    because the string occurs inside SpiderLing's own operator URL. Since
+    AI_CRAWLER_UA_SUBSTRINGS returns on FIRST match, adding 'sketchengine'
+    above 'spiderling' would relabel every one of those rows.
+    """
+    assert "sketchengine" not in atrl.AI_CRAWLER_UA_SUBSTRINGS
+    ua, _ = OBSERVED["spiderling"]
+    assert "sketchengine" in ua.lower(), "fixture must retain the colliding URL"
+    assert atrl.classify_ai_crawler(ua) == "spiderling"
+
+
 def test_the_existing_buckets_were_not_disturbed():
     """Spot-check the four bucket populations against the 2026-12-13 sizes."""
     from collections import Counter
     sizes = Counter(atrl.CRAWLER_BUCKETS.values())
     assert sizes["ai-answer"] == 24, "ai-answer must stay at 24 classes"
-    assert sizes["training"] == 3
-    assert sizes["search-seo"] == 8, "7 before + exasearchbot"
-    assert sizes["scraper"] == 5, "3 before + shapbot + stylecrawl-pilot"
+    assert sizes["training"] == 4, "3 before + riverbot"
+    assert sizes["search-seo"] == 9, "7 + exasearchbot + kakaobot"
+    assert sizes["scraper"] == 7, (
+        "3 + shapbot + stylecrawl-pilot + spiderling + pircrawl"
+    )

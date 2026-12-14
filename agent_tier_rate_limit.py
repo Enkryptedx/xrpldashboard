@@ -158,6 +158,36 @@ AI_CRAWLER_UA_SUBSTRINGS = (
     "exasearchbot",
     "shapbot",
     "stylecrawl-pilot",
+    # ── Charlie go 2026-12-13 22:21 ET: the four crawlers the 22:14 traffic
+    # review found dominating UNLISTED the SAME day #292 shrank it. Again
+    # LABELING ONLY -- all four were already is_bot=TRUE, so the human
+    # pv/visitors they contribute is 0/0 and no leak is being closed. Sized
+    # read-only all-time 2026-12-13 via jj_ro:
+    #
+    #   RiverBot      1,442 hits /  49 visitor hashes / 1,104 paths
+    #                 2026-10-24 -> 2026-12-13, declares river.ai/bot
+    #   SpiderLing    1,685 hits /  34 visitor hashes /   798 paths
+    #                 2026-10-08 -> 2026-12-13, declares sketchengine.eu
+    #   pircrawl      1,130 hits /   1 visitor hash   /   882 paths
+    #                 single day 2026-12-13, berkeley.edu contact
+    #   KakaoBot        739 hits / 478 visitor hashes /   511 paths
+    #                 2026-10-14 -> 2026-12-13, declares cs.kakao.com
+    #
+    # KakaoBot also showed 19 is_bot=NULL rows at sizing time, stamped
+    # 22:19:57-22:22:13 ET against an is_bot_writer watermark of 22:19:50 ET
+    # -- writer lag past the watermark, not unclassified traffic. Same shape
+    # as ExaSearchBot's 6 rows in #292.
+    #
+    # NOT added: "sketchengine", the alternate UA token Lexical Computing
+    # documents for the SAME crawler. It has never been seen here as a UA --
+    # an ILIKE '%sketchengine%' probe returns exactly SpiderLing's 1,685 rows
+    # because the string occurs in SpiderLing's own operator URL. Adding it
+    # ABOVE "spiderling" would relabel every one of those rows "sketchengine",
+    # since this tuple returns on first match.
+    "riverbot",
+    "spiderling",
+    "pircrawl",
+    "kakaobot",
     # MCP-Cloud probe
     "mcp-cloud",
     # ── Charlie ruling 2026-09-23 Wed 09:27 ET: search-index crawlers
@@ -280,6 +310,33 @@ CRAWLER_BUCKETS = {
                                        # public_analytics_filters.py, which
                                        # is why it still read as UNLISTED --
                                        # that layer does not feed bucket_for
+    # Charlie go 2026-12-13 22:21: see the second sizing block in
+    # AI_CRAWLER_UA_SUBSTRINGS. Labeling only -- all four were already
+    # is_bot=TRUE. Each bucket below is taken from the operator's OWN
+    # declared purpose at the URL in its UA, read 2026-12-13, not inferred.
+    "riverbot":          "training",   # river.ai/bot: pages "we use to train
+                                       # and evaluate our AI models". The one
+                                       # DECLARED training crawler of the set;
+                                       # ai-answer would inflate the
+                                       # citation metric, scraper would hide
+                                       # a stated training use
+    "spiderling":        "scraper",    # sketchengine.eu/crawler: corpus text
+                                       # for linguistic analysis, and states
+                                       # "not a generative-AI or search-engine
+                                       # crawler" -- so explicitly NOT
+                                       # training and NOT search-seo
+    "pircrawl":          "scraper",    # swlee.me/pircrawl: Berkeley private-
+                                       # information-retrieval research
+                                       # snapshot, and states the pages are
+                                       # "not used to train machine-learning
+                                       # models" -- so not training. Same
+                                       # operator as stylecrawl-pilot above,
+                                       # which its page names as its earlier
+                                       # crawl, so it inherits that bucket
+    "kakaobot":          "search-seo", # cs.kakao.com help page; Kakao's
+                                       # portal/search index crawler. Widest
+                                       # hash spread of the four (478 over
+                                       # 511 paths), the index-crawl shape
     # Charlie ruling 2026-09-23 Wed 13:32 ET: behavioral fingerprint
     # class for generic-browser UAs with a session shape that reads as
     # scraping (no static-asset fetches + high hit count + narrow path
