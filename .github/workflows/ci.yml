@@ -2635,3 +2635,25 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_live_stream_primary_first.py -q
+
+      # /rwa BlackRock exclusion copy (2026-12-14). The served reason claimed
+      # "BlackRock issues no trust-line tokens on XRPL" while the wallet the
+      # sentence names is issuing BUIDL (998,999,979,000.03), BlackRock
+      # (5,999,999,018,597.41) and Wormhole obligations on the validated
+      # ledger -- an absence claim the ledger refutes, on the page whose job
+      # is explaining exclusions. The second clause ("BUIDL is Ethereum-only
+      # via Securitize") was dropped rather than reworded because Securitize's
+      # pages are JS-rendered and returned 10 bytes on two URLs, so there was
+      # no primary source either way.
+      #
+      # The test AST-parses app.py's real exclude_list literal rather than a
+      # copy of the sentence, pins the preserved "Vanity wallet rBLACK…"
+      # prefix and its U+2026, and guards the error CLASS (any future wording
+      # that reasserts an absence of tokens) rather than only the retired
+      # string. It also pins why no catalog changed: unlike #291, this copy is
+      # a plain Python value rendered as a bare {{ item.reason }}, not a
+      # {% trans %} msgid, so no nine-catalog sync applies.
+      - name: /rwa BlackRock exclusion states what the ledger shows (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_rwa_blackrock_exclusion_copy.py -q
