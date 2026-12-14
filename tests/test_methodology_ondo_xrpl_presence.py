@@ -69,7 +69,7 @@ EXPECTED = (
     "This same wallet also issues a fabricated ONDO token (no ONDO token exists on\n"
     "  XRPL; Ondo's own XRPL token is OUSG) and pairs with the BlackRock and Franklin\n"
     "  Templeton vanity wallets in self-referential spoof pools. After adding OUSG\n"
-    "  and ONDO to the verified-brand allowlist, all 12 spoof pool sides auto-flag\n"
+    "  and ONDO to the curated brand-protection list, all 12 spoof pool sides auto-flag\n"
     '  with \u26a0 on <a href="/pools">/pools</a>.'
 )
 
