@@ -6329,9 +6329,9 @@ def rwa():
 
     exclude_list = [
         {"name": "BlackRock", "status": "excluded",
-         "reason": "Vanity wallet rBLACK… exists on-ledger, but BlackRock "
-                   "issues no trust-line tokens on XRPL. BUIDL is Ethereum-only "
-                   "via Securitize."},
+         "reason": "Vanity wallet rBLACK… exists on-ledger and issues tokens "
+                   "named BUIDL and BlackRock, but has no first-party "
+                   "relationship with BlackRock."},
         {"name": "Ripple Treasury (3 variants)", "status": "excluded",
          "reason": "Three spellings (Ripple Treasury / XRPLTreasury / "
                    "XRPTreasury) across unlabeled wallets. No Ripple Labs "
