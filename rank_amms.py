@@ -143,20 +143,43 @@ def load_token_pegs():
 
 
 def load_verified_brands():
-    """Return dict[currency_hex] -> set of TOML-attested issuers.
+    """Return dict[currency_hex] -> set of curator-declared allowed issuers.
 
-    A currency_hex is a 'protected brand' if any token_names.json entry
-    for it has verified_via pointing to an xrp-ledger.toml (or an
-    xrpscan@ provenance tier). The display label decoded from the hex
-    (e.g. 'RLUSD') is only trustworthy when the issuer is on the
-    per-brand allowlist; any other issuer rendering that hex on /pools
-    is currency-code spoofing the brand.
+    This is the CURATED BRAND-PROTECTION LIST. Membership is a
+    DECLARATION, not a verification result: a currency_hex is a
+    'protected brand' only when a token_names.json entry sets
+    `brand_protected: true`, and the allowed issuers come from that
+    entry's `brand_allowlist` (falling back to the issuer half of the
+    composite key when the field is absent).
+
+    It does NOT gate on `verified_via`, and it does NOT consult the
+    two-way TOML chain. Those are separate things:
+
+      * `verified_via` is a one-way citation -- a URL where a curation
+        claim was found. Across token_names.json it also carries values
+        that are not attestations at all (`lp_derived`,
+        `TODO_curation_pass`, `curator_inferred_from_activity`).
+      * the two-way proof (on-ledger Domain -> TOML at that domain ->
+        that same address back in [[ISSUERS]]) lives in the issuer-facts
+        layer as `domain_two_way_proof` ('pass' | 'fail' | 'unchecked'),
+        maintained by two_way_toml_verifier_walker. Nothing in this
+        function reads it.
+
+    Gating on `verified_via` is what this function USED to do, and the
+    EXPLICIT ENROLMENT comment below records why that was removed on
+    2026-11-22: writing a citation silently enrolled a brand.
+
+    The display label decoded from the hex (e.g. 'RLUSD') is only
+    trustworthy when the issuer is on the per-brand allowlist; any other
+    issuer rendering that hex on /pools is currency-code spoofing the
+    brand.
 
     Null-canonical brands: an entry with empty issuer (composite key
-    '<hex>:') registers the brand with an empty allowlist, so every
-    XRPL issuer of that currency code fails membership and flags. Used
-    for tokens whose canonical issuance is off-XRPL (e.g. ONDO is
-    Ethereum-only)."""
+    '<hex>:') registers the brand with an empty allowlist, so every XRPL
+    issuer of that currency code fails membership and flags. Used for
+    tokens with no canonical XRPL issuance -- e.g. ONDO, whose entry
+    carries `brand_allowlist: []` because Ondo's own published TOML
+    lists OUSG as its XRPL token and no ONDO-issuing wallet."""
     brands = {}
     raw = load_json(TOKEN_NAMES_PATH, {})
     for key, entry in raw.items():

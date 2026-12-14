@@ -2678,3 +2678,23 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_methodology_ondo_xrpl_presence.py -q
+
+      # "curated brand-protection list" wording (2026-12-14). /methodology and
+      # /rwa both called the brand-spoof gate the "verified-brand allowlist",
+      # but nothing on that path is verified: rank_amms.load_verified_brands()
+      # gates on `brand_protected: true` + `brand_allowlist` in
+      # token_names.json -- a curator DECLARATION. It does not gate on
+      # `verified_via` (removed 2026-11-22 because writing a citation silently
+      # enrolled a brand: 70 of 73 families were enrolled that way), and it
+      # never reads `domain_two_way_proof`, the actual two-way TOML chain
+      # maintained by two_way_toml_verifier_walker in the issuer-facts layer.
+      #
+      # Both sentences are {% trans %} msgids, so this test pins the #291
+      # invariant for BOTH: template body == catalog msgid in all nine, with
+      # msgstrs still empty. It also pins the function's rewritten docstring,
+      # which previously described the removed `verified_via` gate directly
+      # above the comment explaining it was removed.
+      - name: brand list is called curated, not verified (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_curated_brand_protection_wording.py -q
