@@ -2657,3 +2657,24 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_rwa_blackrock_exclusion_copy.py -q
+
+      # /methodology Ondo XRPL-presence copy (2026-12-14), sibling of the #297
+      # fix. The page claimed "Ondo's governance token is Ethereum-only -- no
+      # XRPL presence" three lines BELOW its own statement that Ondo's TOML
+      # names a canonical OUSG issuer on XRPL. Three primary sources refute the
+      # "no XRPL presence" reading: Ondo's own xrp-ledger.toml ([[TOKENS]]
+      # OUSG / rHuiXXjHLpMP8ZE9sSQU5aADQVWDwv6h5p), their own docs' "### XRP
+      # Ledger" section, and the validated ledger (OUSG 1,568,403.07
+      # outstanding, Domain=ondo.finance). "Ethereum-only" was unverifiable
+      # from Ondo's own documentation, same dead end as the Securitize claim
+      # removed in #297, so the verified half is kept instead.
+      #
+      # Unlike #297 this copy IS a gettext msgid, so the test pins the #291
+      # invariant: the template body and all nine catalog msgids must be the
+      # same string, or the next `pybabel update` orphans the old entry and
+      # adds the new one as a separate untranslated string. Each msgstr is
+      # asserted still empty so no translation is invented.
+      - name: /methodology does not deny Ondo's XRPL presence (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_methodology_ondo_xrpl_presence.py -q

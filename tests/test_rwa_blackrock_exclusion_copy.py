@@ -177,16 +177,32 @@ def test_no_gettext_sync_was_required_for_this_string():
     assert "_(item.reason)" not in html.replace(" ", "")
 
 
-def test_methodology_sibling_claim_is_still_present_and_untouched():
-    """Known-present sibling, deliberately NOT changed by this PR.
+def test_methodology_sibling_claim_has_now_been_fixed_too():
+    """SUPERSEDED EXPECTATION, retired deliberately. See the history.
 
-    templates/methodology.html carries its own unsourced 'Ethereum-only'
-    sentence naming the BlackRock vanity wallet. It sits inside a {% trans %}
-    block, so changing it requires the nine-catalog sync #291 did. Pinned as
-    present so that editing it later is deliberate; if this test fails,
-    someone has already changed it and the catalogs must be checked.
+    As shipped in #297 this test asserted the opposite -- that
+    templates/methodology.html STILL carried its own unsourced 'Ethereum-only'
+    sentence -- because that PR was scoped to one sentence on /rwa and the
+    sibling needed the nine-catalog {% trans %} sync before it could be
+    touched. Its docstring said: "if this test fails, someone has already
+    changed it and the catalogs must be checked."
+
+    That is exactly what happened. The follow-up PR changed the parenthetical
+    to "(no ONDO token exists on XRPL; Ondo's own XRPL token is OUSG)" and
+    synced all nine catalogs, so the guard fired on precisely the change it
+    was built to catch. The expectation is therefore retired rather than
+    deleted: it now pins the POST-fix state, so the unsourced claim cannot
+    come back via either page.
+
+    tests/test_methodology_ondo_xrpl_presence.py owns the full pinning of that
+    paragraph and of the nine-catalog msgid invariant.
     """
     meth = os.path.join(REPO, "templates", "methodology.html")
     html = open(meth, encoding="utf-8").read()
-    assert "is Ethereum-only" in html
+    assert "is Ethereum-only" not in html, (
+        "the unsourced 'Ethereum-only' claim is back on /methodology; Ondo's "
+        "own TOML, their own docs and the validated ledger all show a live "
+        "OUSG issuer on XRPL"
+    )
+    # the spoof-pool pairing sentence itself is unchanged by either PR
     assert "BlackRock and Franklin" in html
