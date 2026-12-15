@@ -168,6 +168,24 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_roll_call_card.py tests/test_amendments_rollcall_enabled_name.py -q
+      # Unrecognized roll-call row (2026-12-15). The recorder tallies every hash
+      # UNL validators attach to a validation, including hashes our own node has
+      # no definition for — absent from the `feature` RPC, so they never enter
+      # state.in_flight and build_card has no name for them. The row degraded to
+      # a bare 8-char prefix: on 2026-12-15 the live page showed
+      # "7300E101  8  8 / 29  short by 21", a hex string beside a real vote count
+      # with nothing saying why it has no name.
+      #
+      # The label must NOT claim a "newer build": checked against the recorder's
+      # server_version column, the 8 yes-voters reported 0x183b030500c00000, the
+      # SAME encoded version as the 26 abstainers, and the one validator on a
+      # higher version was not among the yes votes. This step pins that, pins the
+      # approved wording, and pins that the count stays TEMPLATED (the defect
+      # PR #300 removed from this same page).
+      - name: unrecognized roll-call row label (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_roll_call_unrecognized_row.py -q
       # amendments vote/state caches (2026-10-08): upstream fetch runs
       # OUTSIDE the lock; last good data served while one background
       # refresh runs; failures never cached. Hermetic (patched httpx).

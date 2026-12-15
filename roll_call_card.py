@@ -315,8 +315,27 @@ def build_card(rounds: list[dict], in_flight: list[dict], now: dt.datetime | Non
         # ledger -> "Countdown restarted". None = hash not tracked by the
         # majority walker -> template omits the headline. Never vote-derived.
         ledger_holding = majority_active.get(h)  # True / False / None
+        # UNRECOGNIZED (2026-12-15): the recorder tallies every hash UNL
+        # validators attach to a validation, including hashes our own node has
+        # no definition for -- those are absent from the `feature` RPC, so the
+        # in_flight loop (which requires info['supported']) never sees them and
+        # `name_by_hash` has no entry. Until now such a row degraded silently to
+        # a bare 8-char prefix (`7300E101`) with a live vote count beside it and
+        # nothing saying why it has no name, which is the row most likely to be
+        # misread as an amendment the page simply failed to label.
+        #
+        # Deliberately NOT called "newer build". Checked 2026-12-15 against the
+        # recorder's own `server_version` column: the 8 validators voting yes on
+        # 7300E101... reported 0x183b030500c00000, the SAME encoded version as
+        # the 26 validators not voting for it, and the single validator on a
+        # higher version (0x183b030501000000) was NOT among the yes votes. A
+        # newer binary is therefore disproven, not merely unproven -- the likely
+        # cause is an explicit hash in those operators' rippled.cfg
+        # [amendments] stanza. The label states only what we can show.
+        is_unrecognized = h not in name_by_hash
         rows.append({
             "hash": h, "name": name_by_hash.get(h) or h[:8],
+            "unrecognized": is_unrecognized,
             "enabled": is_enabled_amendment,
             "yes_round": yr, "yes_carried": yc, "passes": passes,
             "prev_passes": prev_passes, "status": status,
