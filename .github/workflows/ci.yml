@@ -2698,3 +2698,25 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_curated_brand_protection_wording.py -q
+      # No typed vote counts in /amendments copy (2026-12-15). Three entries in
+      # the hand-written `summaries` block of templates/amendments.html had
+      # tallies typed into the prose: CryptoConditionsSuite "0 of 35",
+      # XChainBridge "6 of 35 ... needs 29 of 35" and fixXChainRewardRounding
+      # "12 of 35 ... needs 29 of 35". Nothing recomputed them — the 6 and the
+      # 12 were those amendments' data.xrpl.org UNL counts in October 2026
+      # (both are in the signed snapshots for 10-01 and 10-17) and were still
+      # rendering in December, above a live roll-call table reading 0 for all
+      # three. The copy also mis-attributed the figure, calling a Foundation
+      # vote-feed number "our node's roll call" and citing xrpl.org Known
+      # Amendments, which carries no tally at all.
+      #
+      # The template already stated the rule ~60 lines below the violations:
+      # "NUMBERS ARE TEMPLATED, never typed. A literal '29 of 35' rots the...".
+      # This step enforces that comment. Its own step, NOT appended to the
+      # trust-critical step, because that one runs under
+      # -k "trust_critical or amendment" and would deselect three of the four
+      # guards here (only the scan itself matches "amendment").
+      - name: no typed vote counts in /amendments copy (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_amendments_copy_no_typed_counts.py -q
