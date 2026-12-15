@@ -128,7 +128,25 @@ def _parse_amendments(payload: dict, source_url: str, fetched_iso: str) -> dict:
     for a in amendments:
         if not isinstance(a, dict):
             continue
+        # UPSTREAM-RETIRED / OBSOLETE (2026-12-15). These used to be dropped on
+        # the floor. Dropping them is indistinguishable downstream from "we
+        # never fetched it", so /amendments rendered NOTHING for XChainBridge
+        # and fixXChainRewardRounding -- and the only number a reader saw was a
+        # typed October figure in the hand-written copy (removed in #300).
+        #
+        # Emit a marker entry instead, carrying NO count. The module contract
+        # that a MISSING entry means "not fetched" is unchanged; a PRESENT
+        # entry without `count` means "upstream publishes this amendment as
+        # retired/obsolete, so there is no tally to show". Consumers must test
+        # for `count` before reading it.
+        hash_id_flagged = a.get("id")
         if a.get("retired") or a.get("obsolete"):
+            if isinstance(hash_id_flagged, str) and hash_id_flagged:
+                out[hash_id_flagged.upper()] = {
+                    "upstream_status": "retired" if a.get("retired") else "obsolete",
+                    "as_of_iso": fetched_iso,
+                    "source_url": source_url,
+                }
             continue
 
         thr = _parse_threshold(a.get("threshold"))

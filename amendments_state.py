@@ -235,6 +235,13 @@ def fetch_amendments_state(fetcher=None):
     enabled = []
     in_flight = []
     superseded = []
+    # Amendments the UPSTREAM vote feed publishes as retired/obsolete. Our node
+    # still reports them supported-but-not-enabled, so they used to sit in the
+    # in-flight list forever with no vote line at all (the parser dropped the
+    # flagged entries), which is why XChainBridge and fixXChainRewardRounding
+    # showed a live roll-call 0 under a typed October figure. They are a
+    # separate state, not in-flight work: nobody is voting them in.
+    upstream_obsolete = []
     for h, info in features.items():
         if not isinstance(info, dict):
             continue
@@ -247,12 +254,23 @@ def fetch_amendments_state(fetcher=None):
             entry = {"hash": h, "name": name}
             net_vote = network_votes.get((h or "").upper())
             if net_vote is not None:
+                # A marker entry (no `count`) means the aggregator publishes
+                # this amendment as retired/obsolete. Classify it out of
+                # in-flight rather than showing it as something still being
+                # voted on. Absence of the key still means "not fetched".
+                if net_vote.get("upstream_status"):
+                    entry["upstream_status"] = net_vote["upstream_status"]
+                    entry["upstream_status_as_of_iso"] = net_vote.get("as_of_iso")
+                    entry["upstream_status_source_url"] = net_vote.get("source_url")
+                    upstream_obsolete.append(entry)
+                    continue
                 entry["network_vote"] = net_vote
             in_flight.append(entry)
 
     enabled.sort(key=lambda x: (x["name"] or "").lower())
     in_flight.sort(key=lambda x: (x["name"] or "").lower())
     superseded.sort(key=lambda x: (x["name"] or "").lower())
+    upstream_obsolete.sort(key=lambda x: (x["name"] or "").lower())
 
     # Canonical enabled count comes from the Amendments ledger object, not
     # from feature-RPC matches. Any amendment enabled on-chain that the
@@ -334,6 +352,8 @@ def fetch_amendments_state(fetcher=None):
         },
         "superseded": superseded,
         "superseded_count": len(superseded),
+        "upstream_obsolete": upstream_obsolete,
+        "upstream_obsolete_count": len(upstream_obsolete),
         "in_development": IN_DEVELOPMENT_AMENDMENTS,
         "in_development_count": len(IN_DEVELOPMENT_AMENDMENTS),
         "majorities": majorities,
