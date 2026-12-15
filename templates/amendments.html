@@ -411,6 +411,14 @@
 
     /* Superseded amendments — collapsed-by-default historical bucket.
        Same chevron pattern as /health incident card, neutral muted tone. */
+    .rc-table .rc-unrecognized {
+      display: block;
+      margin-top: 3px;
+      font-size: 0.78rem;
+      line-height: 1.35;
+      color: var(--muted);
+      white-space: normal;
+    }
     details.superseded-section {
       background: var(--card); border: 1px solid var(--border);
       border-radius: 10px; padding: 12px 18px; margin: 8px 0 24px;
@@ -1162,7 +1170,26 @@
           <tbody>
             {% for r in roll_call.rows %}
               <tr data-roll-call-row="{{ r.status }}">
-                <td class="name">{{ r.name }}</td>
+                {# UNRECOGNIZED row (2026-12-15). The recorder tallies every hash
+                   UNL validators attach to a validation, including hashes our
+                   own node has no definition for. Those never enter
+                   state.in_flight (that loop requires feature['supported']), so
+                   the row had no name and fell back to the bare 8-char prefix
+                   -- e.g. "7300E101" sitting beside a live vote count with
+                   nothing explaining why it has no name.
+
+                   The count here is TEMPLATED from the tally, never typed (same
+                   rule as the roll-call bar above). The label deliberately does
+                   NOT say "newer build": checked 2026-12-15 against the
+                   recorder's server_version column, the validators voting yes on
+                   7300E101... ran the SAME encoded version as those not voting
+                   for it, and the one validator on a higher version was not among
+                   the yes votes -- so a newer binary is disproven, not unproven. #}
+                <td class="name">{{ r.name }}
+                  {% if r.unrecognized %}
+                    <span class="rc-unrecognized" data-roll-call-unrecognized="{{ r.hash }}">{{ _('Not in our node\'s software') }} — {{ ngettext('%(n)d validator votes yes', '%(n)d validators vote yes', r.yes_carried, n=r.yes_carried) }}. {{ _('Our node does not carry a definition for this amendment, so we can show the vote count but not what it does.') }}</span>
+                  {% endif %}
+                </td>
                 <td class="mono num">{{ r.yes_round }}</td>
                 {# r.needed is the SAME bar the headline prints (roll_call
                    .needed_heard). It used to read roll_call.needed - the
