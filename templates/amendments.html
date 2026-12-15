@@ -419,6 +419,11 @@
       color: var(--muted);
       white-space: normal;
     }
+    .rc-bar-source { font-size: 0.82rem; font-style: italic; }
+    .rc-reconcile {
+      display: block; margin-top: 6px; font-size: 0.85rem;
+      color: var(--muted); line-height: 1.4;
+    }
     details.superseded-section {
       background: var(--card); border: 1px solid var(--border);
       border-radius: 10px; padding: 12px 18px; margin: 8px 0 24px;
@@ -1123,6 +1128,15 @@
            the validators we HEARD, not the full published UNL. #}
         {% if roll_call.needed_heard %}· {{ _('needs') }} <strong>{{ roll_call.needed_heard }} {{ _('of') }} {{ roll_call.seen }}</strong>{% endif %}
         <span class="dim">({{ _('xrpld takes 80 percent of the validators it heard and requires strictly more than that') }})</span>
+        {# BAR SOURCE (2026-12-15). This page prints TWO majority bars, from two
+           sources, against two different denominators: this one, counted from
+           our own node's validations stream, and the Foundation feed's further
+           down. On 2026-12-10 they disagreed outright -- that day's signed leaf
+           carries roll_call votes_needed 29 of unl_size 35 alongside a
+           Foundation threshold_display of "25/30". Both were right for their
+           own source. Unlabelled, they read as one number contradicting
+           itself, so each bar now names whose count it is. #}
+        <br><span class="rc-bar-source dim" data-bar-source="own-node">{{ _('Counted from our own node\'s validations stream.') }}</span>
       </p>
       {% if roll_call.stale %}
         <p style="margin: 0 0 8px; color: #ef4444;">
@@ -1453,7 +1467,13 @@
             </p>
             <p class="meta">{{ _('hash') }}: <code>{{ amend.hash }}</code></p>
           {% endif %}
-          {% if amend.network_vote %}
+          {# `count is defined` guards the marker entries the vote parser now
+             emits for upstream-retired/obsolete amendments (they carry a
+             status and NO tally). Those are classified out of in_flight by
+             amendments_state, so this branch should not see one -- the guard
+             is here so a future classification gap degrades to the "not
+             published" line instead of raising on a missing nv.count. #}
+          {% if amend.network_vote and amend.network_vote.count is defined %}
             {% set nv = amend.network_vote %}
             {% set pct = (nv.count * 100) // nv.validations %}
             {% set is_stale = state.network_votes_source and state.network_votes_source.status == 'stale' %}
@@ -1468,8 +1488,26 @@
                 <strong style="color: #c99a2e;">{{ _('(stale)') }}</strong>
               {% endif %}
               <br>
+              {# RECONCILIATION (2026-12-15). The Foundation feed carries its own
+                 UNL denominator, which drifts independently of the one our
+                 recorder observes. When the two differ, say so in ONE line
+                 instead of leaving two bare "needs N of M" figures looking like
+                 a contradiction. Equal denominators print nothing.
+
+                 Keyed on `roll_call.seen`, NOT `unl_size` (owner wording
+                 2026-12-15: "while our node heard [M]"). `seen` is what our
+                 node actually heard and is the denominator the bar above
+                 prints ("needs {needed_heard} of {seen}"); `unl_size` is the
+                 published list size used by the attendance line. Printing
+                 unl_size under the word "heard" would be wrong on any round
+                 below full attendance -- at 34 heard of 35 it would claim we
+                 heard 35. Gate and value use the same field so the line
+                 appears exactly when the two PRINTED denominators differ. #}
+              {% if roll_call and roll_call.seen and nv.validations and nv.validations != roll_call.seen %}
+                <br><span class="rc-reconcile" data-bar-reconcile="{{ nv.validations }}-vs-{{ roll_call.seen }}">{{ _('This bar and the roll-call bar above count against different lists: the Foundation feed counted') }} <strong>{{ nv.validations }}</strong> {{ _('validators, while our node heard') }} <strong>{{ roll_call.seen }}</strong>.</span>
+              {% endif %}
               <span class="dim" style="font-size: 0.85rem;">
-                {{ _('Source: XRPL Foundation validator history · fetched') }}
+                {{ _('Counted by the XRPL Foundation validator history · fetched') }}
                 {% if nv.as_of_iso %}<time datetime="{{ nv.as_of_iso }}">{{ nv.as_of_iso | datetime_to_et_first_html }}</time>{% else %}<span class="mono">{{ nv.as_of_iso }}</span>{% endif %}
                 {% if is_stale and state.network_votes_source.stale_age_seconds %}
                   · {{ _('last successful fetch') }}
@@ -1490,6 +1528,41 @@
       </details>
     {% endfor %}
   </div>
+
+  {# UPSTREAM-RETIRED / OBSOLETE (2026-12-15), rendered FROM DATA.
+     amendments_network_votes used to drop the aggregator's retired/obsolete
+     entries silently, which downstream was indistinguishable from "never
+     fetched": /amendments therefore showed no vote line at all for
+     XChainBridge and fixXChainRewardRounding, and the only figure a reader
+     saw was a typed October number in the hand-written copy (removed in
+     #300). The parser now emits a marker entry carrying the status and no
+     tally, and amendments_state classifies those out of the in-flight list
+     into state.upstream_obsolete. Empty list -> this block does not render,
+     so if the aggregator un-retires one it returns to in-flight by itself,
+     with no hardcoded name list to maintain. #}
+  {% if state.upstream_obsolete %}
+    <h2 class="section-h" data-upstream-obsolete-section>{{ _('Retired upstream — not being voted in') }}</h2>
+    <p class="dim" style="margin: 0 0 10px; font-size: 0.9rem;">
+      {{ ngettext('Our node still reports %(n)d amendment as supported but not enabled, while the vote aggregator publishes it as retired or obsolete. It is not in-flight work — nobody is voting it in.', 'Our node still reports %(n)d amendments as supported but not enabled, while the vote aggregator publishes them as retired or obsolete. They are not in-flight work — nobody is voting them in.', state.upstream_obsolete | length, n=state.upstream_obsolete | length) }}
+    </p>
+    <div class="inflight-list">
+      {% for amend in state.upstream_obsolete %}
+        <div class="countdown" data-upstream-obsolete="{{ amend.hash }}">
+          <div class="tag">{{ _('retired upstream') if amend.upstream_status == 'retired' else _('obsolete upstream') }}</div>
+          <p style="margin-top: 8px;"><strong>{{ amend.name or amend.hash[:8] }}</strong></p>
+          <p class="upstream-obsolete-note dim">
+            {{ _('The vote aggregator publishes this amendment as') }}
+            <strong>{{ amend.upstream_status }}</strong>{{ _(', so it reports no tally for it. Our own node still lists it as supported but not enabled, which is why it appears here rather than in the in-flight list above.') }}
+          </p>
+          <p class="meta">{{ _('hash') }}: <code>{{ amend.hash }}</code></p>
+          <p class="meta dim" style="font-size: 0.85rem;">
+            {{ _('Status read from the XRPL Foundation validator history · fetched') }}
+            {% if amend.upstream_status_as_of_iso %}<time datetime="{{ amend.upstream_status_as_of_iso }}">{{ amend.upstream_status_as_of_iso | datetime_to_et_first_html }}</time>{% endif %}
+          </p>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
 
   {% if state.superseded and state.superseded|length > 0 %}
     <details class="superseded-section">

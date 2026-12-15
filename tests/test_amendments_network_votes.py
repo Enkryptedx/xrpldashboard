@@ -175,7 +175,23 @@ def test_schema_drift_missing_threshold_skips_entry():
     assert env["data"] == {}
 
 
-def test_retired_and_obsolete_are_skipped():
+def test_retired_and_obsolete_yield_no_tally():
+    """Retired/obsolete amendments contribute NO vote count.
+
+    Superseded 2026-12-15 (was `test_retired_and_obsolete_are_skipped`,
+    asserting `env["data"] == {}`). Dropping these entries entirely made them
+    indistinguishable downstream from "never fetched", so /amendments showed
+    no vote line at all for XChainBridge and fixXChainRewardRounding while our
+    node still reported them supported-but-not-enabled -- they sat in the
+    in-flight list at a live roll-call 0, under a typed October figure in the
+    hand-written copy (removed in #300).
+
+    The parser now emits a MARKER entry carrying the status and no tally. The
+    invariant this test has always protected is unchanged and is asserted more
+    strictly here than before: a retired or obsolete amendment must never
+    produce a vote count. `data == {}` only ever implied that; these
+    assertions state it.
+    """
     payload = {
         "amendments": [
             _amendment(VAULT_HASH, "SingleAssetVault", retired=True),
@@ -188,7 +204,16 @@ def test_retired_and_obsolete_are_skipped():
     ):
         env = anv.fetch_network_vote_tallies_cached()
 
-    assert env["data"] == {}
+    data = env["data"]
+    assert set(data) == {VAULT_HASH.upper(), LENDING_HASH.upper()}
+    # The protected invariant: no tally, by any key, for either entry.
+    for h in (VAULT_HASH.upper(), LENDING_HASH.upper()):
+        assert "count" not in data[h]
+        assert "validations" not in data[h]
+        assert "threshold" not in data[h]
+        assert "needed" not in data[h]
+    assert data[VAULT_HASH.upper()]["upstream_status"] == "retired"
+    assert data[LENDING_HASH.upper()]["upstream_status"] == "obsolete"
 
 
 def test_fetch_failure_no_prior_returns_unavailable():

@@ -193,6 +193,28 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amendments_network_votes_nonblocking.py tests/test_amendments_network_votes.py -q
+      # Upstream-retired amendments + bar source labels (2026-12-15). Two
+      # defects, one root. (1) _parse_amendments SKIPPED every entry the
+      # aggregator marks retired/obsolete; downstream that is
+      # indistinguishable from "never fetched", so /amendments showed no vote
+      # line at all for XChainBridge and fixXChainRewardRounding while our node
+      # kept reporting them supported-but-not-enabled — they sat in the
+      # in-flight list at a live roll-call 0, under a typed October figure in
+      # the copy (removed in #300). (2) The page prints TWO majority bars from
+      # two sources against two different denominators and neither said whose
+      # count it was; the 2026-12-10 signed leaf carries roll_call votes_needed
+      # 29 of unl_size 35 beside a Foundation threshold_display of "25/30".
+      #
+      # Pins: the parser keeps the status and emits NO tally, a live amendment
+      # still parses normally, a missing hash still means "not fetched", the
+      # state layer moves flagged amendments out of in_flight without emptying
+      # it, each bar names its source, the reconciliation line stays gated on a
+      # real difference, and the obsolete section is driven by state rather
+      # than a hardcoded amendment-name list.
+      - name: upstream-obsolete amendments + bar source labels (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_amendments_upstream_obsolete_and_bar_sources.py -q
       # Majority walker (2026-10-08): record the TRUE enable point — the
       # EnableAmendment pseudo-tx ledger/time/hash — and backfill observed
       # rows; page shows it with a tx link. Hermetic (fake RPC + DB).
