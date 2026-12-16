@@ -2777,3 +2777,21 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amendments_redesign_layout.py -q
+
+      # /amendments page-changes suite (2026-12-15). This file was NEVER named
+      # by any step, so nothing ran it after the one-off local run that wrote
+      # it -- and four of its tests had been failing silently:
+      #   * one real time-bomb: a typed activation date (2026-10-28) that was
+      #     "well in the future" when written and became the past, after which
+      #     countdown_to correctly rendered 'past';
+      #   * three stale expectations guarding behaviour deleted on purpose --
+      #     the bare threshold number (37be208), step 2's ledger figures while
+      #     the flag ledger is days away (8526a6a), and the generic
+      #     finished-state timeline specimen (87f5321).
+      # All four were repaired against the CURRENT deliberate behaviour (the
+      # stale ones inverted to pin the deletions), so registering the file
+      # now keeps it honest instead of letting it rot unobserved again.
+      - name: /amendments page changes + timeline + ET filter (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_amendments_page_changes.py -q

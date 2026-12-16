@@ -166,7 +166,18 @@ def _flag_counter(current=107393113):
     return roll_call_card.flag_ledger_counter(current)
 
 
-def _render_amendments(roll_call, flag_counter="__default__"):
+def _render_amendments(roll_call, flag_counter="__default__",
+                       activation_eta_iso="2026-10-28T15:30:00Z",
+                       majority_reached_iso="2026-10-14T15:30:00Z"):
+    """Render /amendments with stubbed state.
+
+    The two dates DEFAULT to fixed literals on purpose: several sibling tests
+    pin the Eastern-first rendering of those exact instants ("Wed Oct 28,
+    11:30 AM ET"), and a relative date would make those assertions
+    unwritable. Only the countdown-value test overrides them, because it is
+    the one assertion whose meaning depends on the date still being in the
+    FUTURE - see test_change1_countdown_server_rendered_real_value.
+    """
     import app
     from flask import render_template
     if flag_counter == "__default__":
@@ -177,8 +188,8 @@ def _render_amendments(roll_call, flag_counter="__default__"):
         "unrecognized_enabled": [], "unrecognized_enabled_count": 0,
         "in_flight": [], "superseded": [], "majorities": [{
             "hash": "ABC123", "name": "BatchV1_1", "recognized": True,
-            "majority_reached_iso": "2026-10-14T15:30:00Z",
-            "activation_eta_iso": "2026-10-28T15:30:00Z",
+            "majority_reached_iso": majority_reached_iso,
+            "activation_eta_iso": activation_eta_iso,
         }], "network_votes_source": {}, "in_development": [],
     }
     with app.app.test_request_context("/amendments"):
@@ -186,6 +197,13 @@ def _render_amendments(roll_call, flag_counter="__default__"):
             "amendments.html", state=state, majority_history=[],
             page_sourcing="sovereign", roll_call=roll_call,
             flag_counter=flag_counter, cite=None, cache_ttl_seconds=300)
+
+
+def _iso_from_now(days=0, hours=0):
+    """A real instant relative to the CURRENT clock, for the one assertion
+    that needs a date which is still in the future whenever it runs."""
+    return (dt.datetime.now(dt.timezone.utc)
+            + dt.timedelta(days=days, hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def test_template_quotes_block_verbatim():
@@ -235,7 +253,18 @@ def test_template_validator_counts_are_live_not_hardcoded():
     # floor(0.8*40)=32, needed=33
     assert "33 of the" in html
     assert "40" in html
-    assert "threshold of" in html and "32" in html
+    # RETIRED + INVERTED 2026-12-15 (owner-approved). This used to assert the
+    # page ALSO printed the bare threshold: `"threshold of" in html and "32"`.
+    # Commit 37be208 "amendments: drop the bare threshold number, always say
+    # needs N of M" removed that deliberately, after Crinance printed "above
+    # its displayed 28-vote threshold" - the bare threshold is precisely the
+    # number a reader mistakes for the votes NEEDED. So the assertion now pins
+    # its ABSENCE; restoring the old one would put that number back on the
+    # page. ("threshold of" survives only in the number-free fallback branch,
+    # which this fixture's unl_full=40 does not render.)
+    assert "threshold of" not in html, (
+        "the bare threshold was dropped in 37be208; it must not return")
+    assert "32 of the" not in html, "the page must state needs-N-of-M, not the threshold"
     # And it must NOT still say the old hardcoded "29 of the 35" when N=40.
     assert "29 of the 35" not in html
 
@@ -428,7 +457,16 @@ def test_timeline_case_just_reached():
     c = _tl(majority_reached_iso=_iso_ago(0, 0), activation_eta_iso="2026-10-16T20:00:00Z", enabled=False)
     assert c["steps"] == {1: "now", 2: "waiting", 3: "waiting", 4: "waiting", 5: "waiting", 6: "waiting"}
     assert c["days_elapsed"] == 0
-    assert c["ledgers_remaining"] == 167
+    # RETIRED 2026-12-15 (owner-approved). This expected 167. Commit 8526a6a
+    # "/amendments step 2: gate its ledger numbers like steps 3/4" withholds
+    # the ledger figures while the enabling flag ledger is still days away:
+    # at 0 days elapsed "167 ledgers remaining" is a false number, for exactly
+    # the reason flag_plus_1/flag_plus_2 are None on the next line.
+    #
+    # NOT a clock bomb: `now`, `flag_counter` and `activation_eta_iso` in this
+    # case are all literals, so it had been failing identically on every date
+    # since that commit - nothing in CI named the file, so nobody saw it.
+    assert c["ledgers_remaining"] is None
     # PART A: at 0 days the enabling flag is days away and unknown -> no numbers.
     assert c["flag_plus_1"] is None and c["flag_plus_2"] is None
 
@@ -471,9 +509,17 @@ def test_timeline_case_restarted():
 
 
 def test_timeline_renders_in_template_countdown_and_finished():
-    """The real template renders the macro for a countdown amendment AND a
-    finished (enabled) state, with DONE/NOW/WAITING badges and the reused
-    verified quotes; the owner title/note slots do NOT render any placeholder."""
+    """The real template renders the macro for a countdown amendment, with
+    DONE/NOW/WAITING badges and the reused verified quotes; the owner
+    title/note slots do NOT render any placeholder.
+
+    RETIRED 2026-12-15 (owner-approved): this used to assert a SECOND,
+    finished-state timeline rendered too. Commit 87f5321 "recently-enabled
+    step 2 ... drop the generic DONE-steps example" removed that specimen
+    deliberately - "Recently enabled" became a real dated list, so a timeline
+    belonging to no amendment illustrated nothing. The enabled case is still
+    passed in below and must NOT render; that absence is now the assertion.
+    """
     import app
     from flask import render_template
     # PART A: use a 14-done (clock complete, not enabled) countdown case so the
@@ -498,11 +544,15 @@ def test_timeline_renders_in_template_countdown_and_finished():
             "amendments.html", state=state, majority_history=[],
             page_sourcing="sovereign", roll_call=None, flag_counter=_FC,
             timeline_by_hash=tbh, cite=None, cache_ttl_seconds=300)
-    # Two timelines: the countdown one and the finished one.
-    assert html.count("data-activation-timeline") == 2
-    # Finished state => six DONE badges; countdown (14 done, waiting) => step1
-    # DONE + step2 NOW + steps 3-6 WAITING = 1 extra DONE, 1 NOW, 4 WAITING.
-    assert html.count(">DONE<") == 7
+    # ONE timeline: the countdown one. The finished-state specimen was dropped
+    # in 87f5321, so passing tl_enabled must render nothing extra.
+    assert html.count("data-activation-timeline") == 1, (
+        "the generic finished-state timeline was removed in 87f5321; a second "
+        "one here means a specimen belonging to no amendment is back")
+    # Countdown case (14 days done, waiting on the flag ledger) => step1 DONE,
+    # step2 NOW, steps 3-6 WAITING. The six extra DONEs in the old expectation
+    # were the removed finished-state specimen's.
+    assert html.count(">DONE<") == 1
     assert html.count(">NOW<") == 1
     assert html.count(">WAITING<") == 4
     # Reused verified quotes appear in the timeline (steps 2 and 6).
@@ -514,7 +564,11 @@ def test_timeline_renders_in_template_countdown_and_finished():
     assert "item-timeline-title-" not in html
     assert "item-timeline-note-" not in html
     # No-JS safe: the timeline is pure server HTML (no <script> needed to show).
-    assert "<ol class=\"timeline-steps\">" in html
+    # RETIRED 2026-12-15: the bare `<ol class="timeline-steps">` became
+    # `timeline-steps timeline-steps-compact` in caaa41f "Compact the
+    # /amendments activation-timeline steps into one wrapping row". The
+    # property under test is unchanged - server-rendered, no-JS-safe markup.
+    assert '<ol class="timeline-steps timeline-steps-compact">' in html
 
 
 def test_timeline_quotes_do_not_drift_from_word_for_word_block():
@@ -874,8 +928,17 @@ def test_change1_countdown_before_date_before_sentence():
 def test_change1_countdown_server_rendered_real_value():
     """CHANGE 1: the primary countdown is server-rendered with a REAL d/h/m/s
     value (not empty, not a JS placeholder) so no-JS readers and crawlers see
-    a countdown. activation_eta is 2026-10-28, well in the future."""
-    html = _render_amendments(_full_roll_call())
+    a countdown.
+
+    TIME-BOMB FIXED 2026-12-15 (owner-approved): the activation date is now
+    computed RELATIVE to the current clock. It used to read "activation_eta is
+    2026-10-28, well in the future" - true when written, false from Oct 28
+    onward, after which `countdown_to` correctly rendered 'past' and this
+    assertion failed every run. The sibling ET-formatting tests keep their
+    FIXED literals on purpose, so only this test overrides the fixture.
+    """
+    html = _render_amendments(_full_roll_call(),
+                              activation_eta_iso=_iso_from_now(days=13, hours=9))
     m = _re7.search(
         r'<div class="live-countdown"[^>]*data-countdown-primary>([^<]*)</div>',
         html)
