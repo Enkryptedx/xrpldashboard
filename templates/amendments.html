@@ -424,6 +424,66 @@
       display: block; margin-top: 6px; font-size: 0.85rem;
       color: var(--muted); line-height: 1.4;
     }
+    /* PR 1 of the /amendments redesign (2026-12-15): phone-first layout.
+       The four counters become links, and the roll-call table + in-flight
+       list merge into one ranked card per amendment. Nothing here changes a
+       number or a source line - only where they sit and how they read. */
+    .stats-linked .stat { text-decoration: none; display: block; }
+    .stats-linked a.stat:hover, .stats-linked a.stat:focus-visible {
+      border-color: var(--cyan); }
+    .stats-linked a.stat:focus-visible { outline: 2px solid var(--cyan);
+      outline-offset: 2px; }
+    .race-list { display: grid; gap: 10px; margin: 10px 0 18px; }
+    .race-card { background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 14px; }
+    .race-card[data-race-status="reset"] { border-color: rgba(239,68,68,0.5); }
+    .race-head { display: flex; flex-wrap: wrap; gap: 4px 10px;
+      align-items: baseline; justify-content: space-between; }
+    .race-name { font-weight: 600; word-break: break-word; }
+    .race-name a { color: var(--text); text-decoration: none;
+      border-bottom: 1px dotted var(--muted); }
+    .race-name a:hover { color: var(--cyan); border-bottom-color: var(--cyan); }
+    .race-count { font-size: 0.86rem; color: var(--muted); white-space: nowrap; }
+    .race-plain { font-size: 0.9rem; color: var(--text); margin: 6px 0 0;
+      line-height: 1.5; }
+    /* The bar is drawn out of `seen` with a marker at `needed_heard` - the
+       same bar the roll-call card states as "needs N of M". */
+    .race-bar { position: relative; height: 8px; margin: 10px 0 6px;
+      background: rgba(148,163,184,0.18); border-radius: 999px;
+      overflow: visible; }
+    .race-fill { position: absolute; left: 0; top: 0; bottom: 0;
+      background: var(--cyan); border-radius: 999px; }
+    .race-card[data-race-status="passing"] .race-fill { background: #22c55e; }
+    .race-card[data-race-status="reset"] .race-fill { background: #ef4444; }
+    .race-mark { position: absolute; top: -3px; bottom: -3px; width: 2px;
+      background: var(--text); opacity: 0.75; }
+    .race-scale { font-size: 0.8rem; }
+    .race-source { font-size: 0.8rem; font-style: italic; margin-top: 4px; }
+    .race-card .rc-unrecognized { display: block; margin-top: 6px; }
+    .race-note { font-size: 0.86rem; margin-top: 6px; }
+    /* Folded detail sections (the rule, majority history, in development,
+       retired upstream, recently enabled, roll call, in-flight). */
+    details.fold-section { background: var(--card);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 0 14px; margin: 10px 0; }
+    details.fold-section > summary { cursor: pointer; padding: 12px 0;
+      list-style: none; display: flex; flex-wrap: wrap; gap: 2px 10px;
+      align-items: baseline; justify-content: space-between; }
+    details.fold-section > summary::-webkit-details-marker { display: none; }
+    details.fold-section > summary::after { content: "+"; color: var(--muted);
+      font-family: var(--mono); }
+    details.fold-section[open] > summary::after { content: "\2212"; }
+    .fold-title { font-weight: 600; }
+    .fold-hint { color: var(--muted); font-size: 0.8rem; }
+    .fold-body { padding-bottom: 12px; }
+    .fold-body > h2:first-child { margin-top: 0; }
+    details.maj-history-more { margin-top: 10px; }
+    details.maj-history-more > summary { cursor: pointer;
+      color: var(--muted); font-size: 0.86rem; }
+    @media (max-width: 420px) {
+      .race-head { flex-direction: column; }
+      .race-count { white-space: normal; }
+    }
     details.superseded-section {
       background: var(--card); border: 1px solid var(--border);
       border-radius: 10px; padding: 12px 18px; margin: 8px 0 24px;
@@ -802,25 +862,48 @@
 
   {% include "_amendments_live_banner.html" %}
 
-  <div class="stats">
-    <div class="stat">
-      <div class="num">{{ state.enabled_count }}</div>
-      <div class="lbl">{{ _('amendments live on mainnet') }}</div>
-    </div>
-    <div class="stat">
-      <div class="num">{{ state.in_flight_count }}</div>
-      <div class="lbl">{{ _('in-flight (supported, not yet enabled)') }}</div>
-    </div>
-    <div class="stat">
-      <div class="num">{{ state.majorities | length }}</div>
-      <div class="lbl">{{ _('in 14-day activation countdown') }}</div>
-    </div>
-    <div class="stat">
-      <div class="num mono">{{ state.ledger_index }}</div>
-      <div class="lbl">{{ _('validated ledger at fetch') }}</div>
-    </div>
-  </div>
+  {# PR 1 of the /amendments redesign (Charlie 2026-12-15). The four counters
+     become the page's navigation: each tile links to the section that
+     explains its own number, so the figure a reader cares about is one tap
+     from the detail behind it. Numbers and denominators stay TEMPLATED,
+     never typed (the #300 rule).
 
+     Tile 4 reports what our own node HEARD in the latest round
+     (roll_call.seen / roll_call.unl_size) - the same pair the roll-call card
+     prints - and links to /network. When the roll-call card is unavailable
+     (Postgres down / card disabled) there is no attendance figure to print,
+     so the tile falls back to the validated ledger the state fetch already
+     carries rather than inventing one. #}
+  <div class="stats stats-linked">
+    <a class="stat" href="#recently-enabled">
+      <div class="num">{{ state.enabled_count }}</div>
+      <div class="lbl">{{ _('live on mainnet') }}</div>
+    </a>
+    <a class="stat" href="#vote-race">
+      <div class="num">{{ state.in_flight_count }}</div>
+      <div class="lbl">{{ _('being voted on') }}</div>
+    </a>
+    <a class="stat" href="#in-countdown">
+      <div class="num">{{ state.majorities | length }}</div>
+      <div class="lbl">{{ _('in countdown') }}</div>
+    </a>
+    {% if roll_call and roll_call.seen %}
+      <a class="stat" href="/network">
+        <div class="num mono">{{ roll_call.seen }}/{{ roll_call.unl_size }}</div>
+        <div class="lbl">{{ _('validators heard') }}</div>
+      </a>
+    {% else %}
+      <a class="stat" href="/network">
+        <div class="num mono">{{ state.ledger_index }}</div>
+        <div class="lbl">{{ _('validated ledger at fetch') }}</div>
+      </a>
+    {% endif %}
+  </div>
+  {# The validated ledger keeps its place even when tile 4 shows attendance:
+     same number, same existing label, one dim line. #}
+  <p class="dim stats-ledger-line" style="margin: -8px 0 16px; font-size: 0.86rem;">
+    {{ _('validated ledger at fetch') }} <span class="mono">{{ state.ledger_index }}</span>
+  </p>
   {% if state.unrecognized_enabled_count and state.unrecognized_enabled_count > 0 %}
     <div class="truth-note" style="margin: -8px 0 18px;">
       <span class="lbl">{{ _('truth-first note') }}</span>
@@ -840,8 +923,88 @@
     </div>
   {% endif %}
 
+  {# THE VOTE RACE (PR 1 of 4, Charlie 2026-12-15). One card per in-flight
+     amendment, merging the two surfaces that used to sit far apart: the
+     roll-call TABLE (counts, no explanation) and the in-flight LIST
+     (explanation, no counts). Ranked by yes votes, high to low.
+
+     EVERY number is templated from roll_call.rows - the same tallies the
+     roll-call table prints further down - so the two surfaces cannot
+     disagree. The bar is drawn out of `seen` (what our node HEARD) with its
+     marker at `needed` (= roll_call.needed_heard, carried per row), which is
+     exactly the bar the roll-call card states as "needs N of M". `seen`, not
+     `unl_size`: the published list size would overstate the bar on any round
+     below full attendance (the #302 lesson).
+
+     NO trend tags: nothing on this page records a per-round delta yet, so
+     there is no honest arrow to draw. That is PR 3's data question.
+
+     A row the recorder tallied but our node cannot name keeps the #301 label
+     verbatim. In-flight amendments our own node has no tally for are listed
+     after the ranked cards with the honest no-tally line - never a bar built
+     from a number we do not have. Each card links to its in-flight entry for
+     now; PR 2 gives every amendment its own page. #}
+  <h2 id="vote-race">{{ _('The vote race') }}</h2>
+  <p class="dim" style="font-size: 0.92rem;">
+    {{ _('Ranked by yes votes. The line on each bar marks the number needed.') }}
+  </p>
+  {% if roll_call and roll_call.rows %}
+    {% set race_rows = roll_call.rows | sort(attribute='yes_carried', reverse=true) | list %}
+    <div class="race-list" data-race-list>
+      {% for r in race_rows %}
+        {% set r_meta = summaries.get(r.name) if r.name else none %}
+        {% set r_inflight = ((state.in_flight | selectattr('hash', 'equalto', r.hash) | list | length) > 0) if state.in_flight else false %}
+        {% set pct_yes = ((r.yes_carried * 100) // roll_call.seen) if roll_call.seen else 0 %}
+        {% set pct_need = ((r.needed * 100) // roll_call.seen) if roll_call.seen else 0 %}
+        <div class="race-card" data-race-card="{{ r.hash }}" data-race-status="{{ r.status }}">
+          <div class="race-head">
+            <span class="race-name">{% if r_inflight %}<a href="#{{ r.name }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</span>
+            <span class="race-count mono">{{ r.yes_carried }} {{ _('yes') }}{% if r.enabled %} · {{ _('enabled') }}{% elif r.status == 'reset' %} · {{ r.short_by }} {{ _('short') }}{% elif r.short_by %} · {{ r.short_by }} {{ _('short') }}{% else %} · {{ _('majority') }}{% endif %}</span>
+          </div>
+          {% if r_meta and r_meta.plain %}
+            <div class="race-plain">{{ r_meta.plain }}</div>
+          {% endif %}
+          {# Bar out of `seen`, marker at `needed`. Both percentages are
+             integer-floored from the live tallies; no figure is typed. #}
+          <div class="race-bar">
+            <span class="race-fill" style="width: {{ pct_yes }}%;"></span>
+            <span class="race-mark" style="left: {{ pct_need }}%;"></span>
+          </div>
+          <div class="race-scale dim">{{ r.yes_carried }} {{ _('of') }} {{ roll_call.seen }} {{ _('heard') }} · {{ _('needs') }} {{ r.needed }}</div>
+          {% if r.unrecognized %}
+            {# #301 label, word for word. Its own data attribute so the
+               existing roll-call-row test keeps slicing its original row. #}
+            <span class="rc-unrecognized" data-race-unrecognized="{{ r.hash }}">{{ _('Not in our node\'s software') }} — {{ ngettext('%(n)d validator votes yes', '%(n)d validators vote yes', r.yes_carried, n=r.yes_carried) }}. {{ _('Our node does not carry a definition for this amendment, so we can show the vote count but not what it does.') }}</span>
+          {% endif %}
+          {# #302 bar-source label, word for word: this bar is OUR node's. #}
+          <div class="race-source dim" data-bar-source="own-node">{{ _('Counted from our own node\'s validations stream.') }}</div>
+        </div>
+      {% endfor %}
+    </div>
+    {# In-flight amendments our own node has no tally for. They are real
+       in-flight work, so they are listed - with the page's existing honest
+       no-tally wording, and no bar. #}
+    {% for amend in (state.in_flight or []) %}
+      {% if (roll_call.rows | selectattr('hash', 'equalto', amend.hash) | list | length) == 0 %}
+        <div class="race-card" data-race-card="{{ amend.hash }}" data-race-status="untallied">
+          <div class="race-head">
+            <span class="race-name"><a href="#{{ amend.name }}">{{ amend.name }}</a></span>
+          </div>
+          {% set u_meta = summaries.get(amend.name) if amend.name else none %}
+          {% if u_meta and u_meta.plain %}
+            <div class="race-plain">{{ u_meta.plain }}</div>
+          {% endif %}
+          <p class="race-note dim" style="margin: 6px 0 0;">{{ _('Not in our node\'s roll call — present in the ledger\'s Majorities but not recognized by our node, so it carries no vote tally here.') }}</p>
+        </div>
+      {% endif %}
+    {% endfor %}
+  {% else %}
+    {# No recorded round (card disabled / Postgres down). Say so; never draw
+       an empty race as though nobody were voting. #}
+    <p class="dim">{{ _('No roll-call round is recorded right now, so there is nothing to rank. The in-flight list and its Foundation-sourced vote strips are below.') }}</p>
+  {% endif %}
   {% if state.majorities %}
-    <h2>{{ _('In countdown') }}</h2>
+    <h2 id="in-countdown">{{ _('In countdown') }}</h2>
     {# ITEM 6 (Charlie 2026-10-02): the validator numbers are NO LONGER
        hardcoded "29 of the 35". N = the live trusted-validator count from the
        roll-call card (roll_call.unl_full); needed = floor(0.8*N)+1; the 80%
@@ -999,7 +1162,7 @@
       </div>
     {% endfor %}
   {% else %}
-    <h2>{{ _('In countdown') }}</h2>
+    <h2 id="in-countdown">{{ _('In countdown') }}</h2>
     <p class="dim">{{ _('Nothing in the 14-day activation window right now. The Amendments ledger object shows no current Majority entries.') }}</p>
   {% endif %}
 
@@ -1102,6 +1265,290 @@
      existing client localizer renders ET first with UTC alongside
      (same pattern as the countdown timers above). ALL human-facing copy
      below is placeholder — Charlie writes the final wording. #}
+    <details class="fold-section">
+      <summary>
+        <span class="fold-title">{{ _('Majority history') }}</span>
+        <span class="fold-hint">{{ majority_history|length if majority_history else 0 }} {{ _('recorded rounds') }} · {{ _('tap to open') }}</span>
+      </summary>
+      <div class="fold-body">
+  {% if majority_history and majority_history|length > 0 %}
+    <h2>{{ _('Majority history') }}</h2>
+    {# PLACEHOLDER COPY — Charlie to write. Suggested intent: explain that
+       a 14-day countdown restarts if support drops below threshold, so a
+       date cited elsewhere may differ from the live projection. #}
+    <p class="dim" style="font-size: 0.92rem;">
+      {{ _('Each amendment\'s majority window, as recorded from the ledger. If validator support drops to 80 percent of the validators heard or below, the majority is removed and the 14-day countdown restarts from the next time it is regained — which moves the projected activation date.') }}
+      {# The MAJORITY RULE as a plain standing sentence (Charlie 2026-12-10),
+         replacing the dated "Correction 2026-09-25" block that had been on
+         the page for 76 days and read as a current erratum. The rule is
+         permanent; the correction about it was not.
+
+         NUMBERS ARE TEMPLATED, never typed. A literal "29 of 35" rots the
+         moment the UNL size changes — the same failure class as the CLARITY
+         "Monday" bug. Source is roll_call (already in this route's context,
+         app.py:7793): `seen` = validators we actually HEARD and
+         `needed_heard` = votes_needed(seen), i.e. heard*80//100 + 1. Heard,
+         not the full published UNL, per Charlie 2026-10-10 — quoting
+         "29 of 35" while only 34 were heard overstates the bar.
+
+         No %-interpolation inside _(): a stray % in a gettext string is a
+         render-killer on this codebase, so the values are emitted as
+         separate expressions the way the rows below already do it.
+
+         FALLBACK: when roll_call is absent or a round has not been recorded,
+         print the number-free form rather than a stale denominator. #}
+      {%- set _heard = roll_call.seen if roll_call else None %}
+      {%- set _needed = roll_call.needed_heard if roll_call else None %}
+      {% if _heard and _needed %}
+      {{ _('A majority needs more than 80 percent of the validators heard —') }}
+      {{ _needed }} {{ _('of') }} {{ _heard }} {{ _('today;') }}
+      {{ _needed - 1 }} {{ _('is not enough.') }}
+      {% else %}
+      {{ _('A majority needs more than 80 percent of the validators heard, not exactly 80 percent.') }}
+      {% endif %}
+    </p>
+    {% for mh in majority_history %}
+      {# PR 1 (2026-12-15): the newest three rounds stay visible; the rest
+         move behind one 'show all' fold. Same rows, same order, same
+         numbers - the <details> simply opens before the 4th row and
+         closes after the loop, so no row markup is duplicated. #}
+      {% if loop.index == 4 %}
+      <details class="maj-history-more">
+        <summary>{{ _('Show all') }} {{ majority_history|length }} {{ _('recorded rounds') }}</summary>
+      {% endif %}
+      <div class="maj-history-row{{ ' regained' if not mh.active and false else '' }}"
+           data-amendment-hash="{{ mh.hash }}"
+           data-majority-close-iso="{{ mh.majority_close_iso }}"
+           {# Charlie ruling 2026-09-25: a superseded (removed) run's projected
+              activation is history, not a live date — only the ACTIVE run carries
+              data-activation-iso so a stale projection never leaks into the DOM. #}
+           {% if mh.active %}data-activation-iso="{{ mh.activation_eta_iso }}"{% endif %}
+           data-first-seen-iso="{{ mh.first_seen_iso }}"
+           {% if mh.removed_iso %}data-removed-iso="{{ mh.removed_iso }}"{% endif %}
+           {% if mh.enabled %}data-enabled-iso="{{ mh.enabled_iso }}"{% endif %}
+           style="border-left: 3px solid {{ 'var(--cyan)' if mh.active else ('#22c55e' if mh.enabled else 'var(--muted)') }}; padding: 6px 0 6px 10px; margin: 8px 0;">
+        <div class="name" style="font-weight: 600;">
+          {# (a) Charlie ruling 2026-09-25: unrecognized hash shows the hash +
+             "present but unnamed in our node's feature list (rippled <ver>)". #}
+          {{ mh.name or (mh.hash[:8] ~ '… — ' ~ _('present but unnamed in our node’s feature list (xrpld 3.3.0-rc1)')) }}
+          {# 2026-10-07: three terminal states, not two. enabled_* is set by the
+             walker when the hash left Majorities AND appeared in the ledger's
+             Amendments array — the 14-day window COMPLETED and the amendment
+             turned on. That is never a loss. #}
+          {% if mh.enabled %}
+            <span class="tag" style="color: #22c55e; border-color: rgba(34,197,94,0.5);">{{ _('enabled on ledger') }}</span>
+          {% elif mh.active %}
+            <span class="tag">{{ _('active majority') }}</span>
+          {% else %}
+            <span class="tag" style="opacity: 0.7;">{{ _('majority lost — superseded') }}</span>
+          {% endif %}
+        </div>
+        {# Charlie 2026-09-27: plain-words first line; ledger index + UTC live in
+           a collapsed <details>. ET-first is applied client-side from the
+           data-*-iso attrs (kept below); the inline plain text is the readable
+           default for no-JS / crawlers. #}
+        <div class="maj-history-timeline" style="font-size: 0.9rem; color: var(--text); margin-top: 3px;">
+          {# owner ruling: render these instants Eastern-first with UTC in
+             parentheses ON THE SERVER via the single datetime_to_et_first
+             filter (no client localizer exists, so the server text is what a
+             visitor actually sees). data-iso keeps the raw UTC instant as a
+             machine attribute, like a <time datetime>. #}
+          {% if mh.enabled %}
+            <span class="maj-plain">
+              <strong>{{ _('Enabled') }}</strong> <span class="maj-enabled" data-iso="{{ mh.enabled_iso }}">{{ mh.enabled_iso | datetime_to_et_first_html }}</span>:
+              {{ _('the 14-day window completed and the amendment is live on mainnet') }}{% if mh.enabled_seen_ledger %} — {% if mh.enabled_tx_hash %}{{ _('enabled at ledger') }} {{ "{:,}".format(mh.enabled_seen_ledger) }} (<a href="https://livenet.xrpl.org/transactions/{{ mh.enabled_tx_hash }}" rel="noopener" target="_blank" class="mono">EnableAmendment {{ mh.enabled_tx_hash[:8] }}…</a>){% else %}{{ _('recorded enabled by our node at ledger') }} {{ "{:,}".format(mh.enabled_seen_ledger) }}{% endif %}{% endif %}.
+            </span>
+          {% elif mh.removed_iso %}
+            <span class="maj-plain">
+              <strong>{{ _('Lost') }}</strong> <span class="maj-removed" data-iso="{{ mh.removed_iso }}">{{ mh.removed_iso | datetime_to_et_first_html }}</span>:
+              {{ _('support dropped below') }} {{ mh.unl_threshold + 1 }}
+              {# Charlie 2026-09-27: 'for one roll call' is only true when the
+                 majority re-formed almost immediately (Batch, same-day). When
+                 there is a distinct regained timestamp (mh.regained_iso, set
+                 server-side to the next active run's majority_close_iso), say
+                 how long it was down instead — never claim 'one roll call'
+                 for a multi-hour gap (PD: lost Sep 23, regained Sep 24). #}
+              {% if mh.regained_iso %}
+                — {{ _('countdown restarted; majority regained') }} <span class="maj-regained" data-iso="{{ mh.regained_iso }}">{{ mh.regained_iso | datetime_to_et_first_html }}</span>.
+              {% else %}
+                {{ _('for one roll call — countdown restarted.') }}
+              {% endif %}
+            </span>
+          {% else %}
+            <span class="maj-plain">
+              <strong>{{ _('Majority reached') }}</strong> <span class="maj-gained" data-iso="{{ mh.majority_close_iso }}">{{ mh.majority_close_iso | datetime_to_et_first_html }}</span>
+              — {{ _('now projected') }} <span class="maj-activation" data-iso="{{ mh.activation_eta_iso }}">{{ mh.activation_eta_iso | datetime_to_et_first_html }}</span>.
+            </span>
+          {% endif %}
+          {% if mh.desc %}
+            <div class="maj-desc dim" style="font-size: 0.82rem; margin-top: 3px;">
+              {{ _(mh.desc) }}
+              {% if mh.source_label %}<span style="opacity:0.8;"> — {{ _('source:') }} {% if mh.source_url %}<a href="{{ mh.source_url }}" rel="nofollow noopener" target="_blank">{{ mh.source_label }}</a>{% else %}{{ mh.source_label }}{% endif %}</span>{% endif %}
+            </div>
+          {% endif %}
+          {# Technical detail, collapsed: ledger index + time + source-labeled vote count.
+             owner ruling: the three majority instants render Eastern-first with
+             UTC in parentheses via datetime_to_et_first (no bare ISO left in
+             visible text). The ledger CLOSE times (first_seen_close_iso /
+             removed_close_iso) stay as their raw close-time strings here because
+             they are ledger-audit values paired with a ledger index — flagged
+             to the owner in the report rather than reformatted unasked. #}
+          <details class="maj-detail" style="margin-top: 4px;">
+            <summary style="font-size: 0.8rem; color: var(--muted); cursor: pointer;">{{ _('Ledger detail') }}</summary>
+            <div class="mono" style="font-size: 0.8rem; color: var(--muted); margin-top: 4px; line-height: 1.5;">
+              {# Audit #1 (2026-09-27): first_seen_ledger is the walker's FIRST OBSERVATION, not the flag
+                 ledger where the majority formed. When the walker saw it later than the reach time
+                 (it started 2026-09-20), say so instead of calling it the flag ledger. #}
+              {{ _('Majority reached') }} {% if mh.majority_close_iso %}<time datetime="{{ mh.majority_close_iso }}">{{ mh.majority_close_iso | datetime_to_et_first_html }}</time>{% endif %}{% if mh.first_seen_ledger %} · {% if mh.first_seen_close_iso and not mh.first_seen_is_flag %}{{ _('first seen by our walker at ledger') }} {{ mh.first_seen_ledger }}, {{ mh.first_seen_close_iso }}{% else %}{{ _('flag ledger') }} {{ mh.first_seen_ledger }}{% if mh.first_seen_close_iso %}, {{ _('close') }} {{ mh.first_seen_close_iso }}{% endif %}{% endif %}{% endif %}<br>
+              {% if mh.enabled %}{{ _('Enabled') }} <time datetime="{{ mh.enabled_iso }}">{{ mh.enabled_iso | datetime_to_et_first_html }}</time>{% if mh.enabled_seen_ledger %} · {% if mh.enabled_tx_hash %}{{ _('EnableAmendment at ledger') }} {{ mh.enabled_seen_ledger }}, {{ _('tx') }} {{ mh.enabled_tx_hash }}{% else %}{{ _('first seen in the Amendments array at ledger') }} {{ mh.enabled_seen_ledger }}{% endif %}{% if mh.enabled_close_iso %}, {{ _('close') }} {{ mh.enabled_close_iso }}{% endif %}{% endif %}<br>{% elif mh.removed_iso %}{{ _('Majority lost') }} <time datetime="{{ mh.removed_iso }}">{{ mh.removed_iso | datetime_to_et_first_html }}</time>{% if mh.removed_seen_ledger %} · {{ _('flag ledger') }} {{ mh.removed_seen_ledger }}{% if mh.removed_close_iso %}, {{ _('close') }} {{ mh.removed_close_iso }}{% endif %}{% endif %}<br>{% else %}{{ _('Projected activation') }} {% if mh.activation_eta_iso %}<time datetime="{{ mh.activation_eta_iso }}">{{ mh.activation_eta_iso | datetime_to_et_first_html }}</time>{% endif %}<br>{% endif %}
+              {% if mh.vote_count_at_first and mh.unl_threshold %}
+              {# Source label (Charlie 2026-09-27, CORRECTED AGAIN): the ledger's
+                 Majorities entry holds ONLY Amendment + CloseTime — no vote count.
+                 vote_count_at_first is filled by the walker's _vote_at() from
+                 amendment_tally_reconstructions (unl_votes_count), whose source
+                 column is 'vhs_current_at_date_*' = XRPL Foundation daily vote
+                 data. The previous 'read from the ledger's Majority entry' label
+                 was false. If a count ever lacks a traceable source, the row sets
+                 vote_count_at_first to None and no count renders. #}
+              {{ mh.vote_count_at_first }} {{ _('yes') }} · {{ _('needs') }} {{ mh.unl_threshold + 1 }}
+              · <span class="dim">{{ _('source: XRPL Foundation daily vote data') }}</span>
+              {% endif %}
+            </div>
+          </details>
+          {% if mh.correction_note %}
+            <div class="maj-correction" style="font-size: 0.78rem; color: var(--amber, #c90); margin-top: 3px;">
+              {{ mh.correction_note }}
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    {% endfor %}
+    {% if majority_history|length > 3 %}</details>{% endif %}
+  {% endif %}
+
+      </div>
+    </details>
+
+    <details class="fold-section">
+      <summary>
+        <span class="fold-title">{{ _('In development — not yet on-chain') }}</span>
+        <span class="fold-hint">{{ state.in_development|length if state.in_development else 0 }} {{ _('specs') }} · {{ _('tap to open') }}</span>
+      </summary>
+      <div class="fold-body">
+  {# In-development amendments. XLS specs published by XRPLF that
+     haven't shipped in a rippled release yet — they're not in the
+     `feature` RPC, so the in-flight loop below won't surface them.
+     Entries are curated in amendments_state.IN_DEVELOPMENT_AMENDMENTS.
+     When the list is empty (initial scaffold), the entire section
+     does not render — no header, no markup, no whitespace surface. #}
+  {% if state.in_development and state.in_development|length > 0 %}
+    <h2>{{ _('In development — not yet on-chain') }}</h2>
+    <p class="dim" style="font-size: 0.92rem;">
+      {{ _('XLS specifications published by XRPLF that haven\'t shipped in a rippled release yet. These amendments don\'t appear in the public') }} <code>feature</code> {{ _('RPC because no released binary carries their definition, but the spec is public and the design is far enough along that they\'re worth surfacing alongside the in-flight list.') }}
+    </p>
+    <div class="amend-list">
+      {% for entry in state.in_development %}
+        <details class="amend">
+          <summary>
+            <span class="name">{{ entry.xls_number }} · {{ entry.name }}</span>
+            <span class="kind {{ entry.kind }}">{{ _(entry.kind) if entry.kind == 'feature' else _('fix') }}</span>
+          </summary>
+          <div class="body">
+            <p>{{ entry.summary }}</p>
+            {% if entry.dependencies %}
+              <p class="meta">
+                {{ _('Depends on') }}:
+                {% for dep in entry.dependencies %}{{ dep }}{% if not loop.last %}, {% endif %}{% endfor %}
+              </p>
+            {% endif %}
+            <p class="meta">
+              {{ _('Source') }}:
+              <a href="{{ entry.source_url }}" rel="nofollow noopener" target="_blank">{{ entry.source_label }}</a>
+              · {{ _('status') }}: {{ _('in development, no on-chain hash') }}
+            </p>
+          </div>
+        </details>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+      </div>
+    </details>
+
+    <details class="fold-section">
+      <summary>
+        <span class="fold-title">{{ _('Retired upstream — not being voted in') }}</span>
+        <span class="fold-hint">{{ state.upstream_obsolete|length if state.upstream_obsolete else 0 }} · {{ _('tap to open') }}</span>
+      </summary>
+      <div class="fold-body">
+  {# UPSTREAM-RETIRED / OBSOLETE (2026-12-15), rendered FROM DATA.
+     amendments_network_votes used to drop the aggregator's retired/obsolete
+     entries silently, which downstream was indistinguishable from "never
+     fetched": /amendments therefore showed no vote line at all for
+     XChainBridge and fixXChainRewardRounding, and the only figure a reader
+     saw was a typed October number in the hand-written copy (removed in
+     #300). The parser now emits a marker entry carrying the status and no
+     tally, and amendments_state classifies those out of the in-flight list
+     into state.upstream_obsolete. Empty list -> this block does not render,
+     so if the aggregator un-retires one it returns to in-flight by itself,
+     with no hardcoded name list to maintain. #}
+  {% if state.upstream_obsolete %}
+    <h2 class="section-h" data-upstream-obsolete-section>{{ _('Retired upstream — not being voted in') }}</h2>
+    <p class="dim" style="margin: 0 0 10px; font-size: 0.9rem;">
+      {{ ngettext('Our node still reports %(n)d amendment as supported but not enabled, while the vote aggregator publishes it as retired or obsolete. It is not in-flight work — nobody is voting it in.', 'Our node still reports %(n)d amendments as supported but not enabled, while the vote aggregator publishes them as retired or obsolete. They are not in-flight work — nobody is voting them in.', state.upstream_obsolete | length, n=state.upstream_obsolete | length) }}
+    </p>
+    <div class="inflight-list">
+      {% for amend in state.upstream_obsolete %}
+        <div class="countdown" data-upstream-obsolete="{{ amend.hash }}">
+          <div class="tag">{{ _('retired upstream') if amend.upstream_status == 'retired' else _('obsolete upstream') }}</div>
+          <p style="margin-top: 8px;"><strong>{{ amend.name or amend.hash[:8] }}</strong></p>
+          <p class="upstream-obsolete-note dim">
+            {{ _('The vote aggregator publishes this amendment as') }}
+            <strong>{{ amend.upstream_status }}</strong>{{ _(', so it reports no tally for it. Our own node still lists it as supported but not enabled, which is why it appears here rather than in the in-flight list above.') }}
+          </p>
+          <p class="meta">{{ _('hash') }}: <code>{{ amend.hash }}</code></p>
+          <p class="meta dim" style="font-size: 0.85rem;">
+            {{ _('Status read from the XRPL Foundation validator history · fetched') }}
+            {% if amend.upstream_status_as_of_iso %}<time datetime="{{ amend.upstream_status_as_of_iso }}">{{ amend.upstream_status_as_of_iso | datetime_to_et_first_html }}</time>{% endif %}
+          </p>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+      </div>
+    </details>
+
+    <details class="fold-section" id="recently-enabled">
+      <summary>
+        <span class="fold-title">{{ _('Recently enabled') }}</span>
+        <span class="fold-hint">{{ _('tap to open') }}</span>
+      </summary>
+      <div class="fold-body">
+  <h2>{{ _('Recently enabled') }}</h2>
+  {% include "_amendments_recently_enabled.html" %}
+  <div class="recent-callout">
+    <div class="label">{{ _('live on mainnet now') }}</div>
+    <p style="margin: 4px 0 0;">
+      {{ _('The XRP Ledger\'s institutional stack — Credentials, PermissionedDomains, PermissionedDEX, and TokenEscrow — activated in earlier release windows and is live on mainnet today.') }}
+      <a href="/institutional">{{ _('See the institutional page') }} →</a>
+      <br>
+      <a href="/credentials">{{ _('Live Credentials tracker') }} → /credentials</a>
+      <br><br>
+      <strong>{{ _('XLS-47 PriceOracle') }}</strong> {{ _('is also live — lets oracle providers publish signed price feeds as native ledger objects. DIA is currently the one production provider publishing to mainnet.') }}
+      <a href="/price-data">{{ _('Live price feed decoder') }} → /price-data</a>
+    </p>
+  </div>
+
+      </div>
+    </details>
+
+    <details class="fold-section">
+      <summary>
+        <span class="fold-title">{{ _('Validator roll call') }}</span>
+        <span class="fold-hint">{{ _('counts per voting ledger') }} · {{ _('tap to open') }}</span>
+      </summary>
+      <div class="fold-body">
   {# Validator roll call — our own node's validations stream, recorded per
      voting ledger (every 256th ledger) by the Lenovo roll-call recorder
      (design approved 2026-09-25). COUNTS ONLY on this surface (standing
@@ -1247,189 +1694,15 @@
     </div>
   {% endif %}
 
-  {% if majority_history and majority_history|length > 0 %}
-    <h2>{{ _('Majority history') }}</h2>
-    {# PLACEHOLDER COPY — Charlie to write. Suggested intent: explain that
-       a 14-day countdown restarts if support drops below threshold, so a
-       date cited elsewhere may differ from the live projection. #}
-    <p class="dim" style="font-size: 0.92rem;">
-      {{ _('Each amendment\'s majority window, as recorded from the ledger. If validator support drops to 80 percent of the validators heard or below, the majority is removed and the 14-day countdown restarts from the next time it is regained — which moves the projected activation date.') }}
-      {# The MAJORITY RULE as a plain standing sentence (Charlie 2026-12-10),
-         replacing the dated "Correction 2026-09-25" block that had been on
-         the page for 76 days and read as a current erratum. The rule is
-         permanent; the correction about it was not.
-
-         NUMBERS ARE TEMPLATED, never typed. A literal "29 of 35" rots the
-         moment the UNL size changes — the same failure class as the CLARITY
-         "Monday" bug. Source is roll_call (already in this route's context,
-         app.py:7793): `seen` = validators we actually HEARD and
-         `needed_heard` = votes_needed(seen), i.e. heard*80//100 + 1. Heard,
-         not the full published UNL, per Charlie 2026-10-10 — quoting
-         "29 of 35" while only 34 were heard overstates the bar.
-
-         No %-interpolation inside _(): a stray % in a gettext string is a
-         render-killer on this codebase, so the values are emitted as
-         separate expressions the way the rows below already do it.
-
-         FALLBACK: when roll_call is absent or a round has not been recorded,
-         print the number-free form rather than a stale denominator. #}
-      {%- set _heard = roll_call.seen if roll_call else None %}
-      {%- set _needed = roll_call.needed_heard if roll_call else None %}
-      {% if _heard and _needed %}
-      {{ _('A majority needs more than 80 percent of the validators heard —') }}
-      {{ _needed }} {{ _('of') }} {{ _heard }} {{ _('today;') }}
-      {{ _needed - 1 }} {{ _('is not enough.') }}
-      {% else %}
-      {{ _('A majority needs more than 80 percent of the validators heard, not exactly 80 percent.') }}
-      {% endif %}
-    </p>
-    {% for mh in majority_history %}
-      <div class="maj-history-row{{ ' regained' if not mh.active and false else '' }}"
-           data-amendment-hash="{{ mh.hash }}"
-           data-majority-close-iso="{{ mh.majority_close_iso }}"
-           {# Charlie ruling 2026-09-25: a superseded (removed) run's projected
-              activation is history, not a live date — only the ACTIVE run carries
-              data-activation-iso so a stale projection never leaks into the DOM. #}
-           {% if mh.active %}data-activation-iso="{{ mh.activation_eta_iso }}"{% endif %}
-           data-first-seen-iso="{{ mh.first_seen_iso }}"
-           {% if mh.removed_iso %}data-removed-iso="{{ mh.removed_iso }}"{% endif %}
-           {% if mh.enabled %}data-enabled-iso="{{ mh.enabled_iso }}"{% endif %}
-           style="border-left: 3px solid {{ 'var(--cyan)' if mh.active else ('#22c55e' if mh.enabled else 'var(--muted)') }}; padding: 6px 0 6px 10px; margin: 8px 0;">
-        <div class="name" style="font-weight: 600;">
-          {# (a) Charlie ruling 2026-09-25: unrecognized hash shows the hash +
-             "present but unnamed in our node's feature list (rippled <ver>)". #}
-          {{ mh.name or (mh.hash[:8] ~ '… — ' ~ _('present but unnamed in our node’s feature list (xrpld 3.3.0-rc1)')) }}
-          {# 2026-10-07: three terminal states, not two. enabled_* is set by the
-             walker when the hash left Majorities AND appeared in the ledger's
-             Amendments array — the 14-day window COMPLETED and the amendment
-             turned on. That is never a loss. #}
-          {% if mh.enabled %}
-            <span class="tag" style="color: #22c55e; border-color: rgba(34,197,94,0.5);">{{ _('enabled on ledger') }}</span>
-          {% elif mh.active %}
-            <span class="tag">{{ _('active majority') }}</span>
-          {% else %}
-            <span class="tag" style="opacity: 0.7;">{{ _('majority lost — superseded') }}</span>
-          {% endif %}
-        </div>
-        {# Charlie 2026-09-27: plain-words first line; ledger index + UTC live in
-           a collapsed <details>. ET-first is applied client-side from the
-           data-*-iso attrs (kept below); the inline plain text is the readable
-           default for no-JS / crawlers. #}
-        <div class="maj-history-timeline" style="font-size: 0.9rem; color: var(--text); margin-top: 3px;">
-          {# owner ruling: render these instants Eastern-first with UTC in
-             parentheses ON THE SERVER via the single datetime_to_et_first
-             filter (no client localizer exists, so the server text is what a
-             visitor actually sees). data-iso keeps the raw UTC instant as a
-             machine attribute, like a <time datetime>. #}
-          {% if mh.enabled %}
-            <span class="maj-plain">
-              <strong>{{ _('Enabled') }}</strong> <span class="maj-enabled" data-iso="{{ mh.enabled_iso }}">{{ mh.enabled_iso | datetime_to_et_first_html }}</span>:
-              {{ _('the 14-day window completed and the amendment is live on mainnet') }}{% if mh.enabled_seen_ledger %} — {% if mh.enabled_tx_hash %}{{ _('enabled at ledger') }} {{ "{:,}".format(mh.enabled_seen_ledger) }} (<a href="https://livenet.xrpl.org/transactions/{{ mh.enabled_tx_hash }}" rel="noopener" target="_blank" class="mono">EnableAmendment {{ mh.enabled_tx_hash[:8] }}…</a>){% else %}{{ _('recorded enabled by our node at ledger') }} {{ "{:,}".format(mh.enabled_seen_ledger) }}{% endif %}{% endif %}.
-            </span>
-          {% elif mh.removed_iso %}
-            <span class="maj-plain">
-              <strong>{{ _('Lost') }}</strong> <span class="maj-removed" data-iso="{{ mh.removed_iso }}">{{ mh.removed_iso | datetime_to_et_first_html }}</span>:
-              {{ _('support dropped below') }} {{ mh.unl_threshold + 1 }}
-              {# Charlie 2026-09-27: 'for one roll call' is only true when the
-                 majority re-formed almost immediately (Batch, same-day). When
-                 there is a distinct regained timestamp (mh.regained_iso, set
-                 server-side to the next active run's majority_close_iso), say
-                 how long it was down instead — never claim 'one roll call'
-                 for a multi-hour gap (PD: lost Sep 23, regained Sep 24). #}
-              {% if mh.regained_iso %}
-                — {{ _('countdown restarted; majority regained') }} <span class="maj-regained" data-iso="{{ mh.regained_iso }}">{{ mh.regained_iso | datetime_to_et_first_html }}</span>.
-              {% else %}
-                {{ _('for one roll call — countdown restarted.') }}
-              {% endif %}
-            </span>
-          {% else %}
-            <span class="maj-plain">
-              <strong>{{ _('Majority reached') }}</strong> <span class="maj-gained" data-iso="{{ mh.majority_close_iso }}">{{ mh.majority_close_iso | datetime_to_et_first_html }}</span>
-              — {{ _('now projected') }} <span class="maj-activation" data-iso="{{ mh.activation_eta_iso }}">{{ mh.activation_eta_iso | datetime_to_et_first_html }}</span>.
-            </span>
-          {% endif %}
-          {% if mh.desc %}
-            <div class="maj-desc dim" style="font-size: 0.82rem; margin-top: 3px;">
-              {{ _(mh.desc) }}
-              {% if mh.source_label %}<span style="opacity:0.8;"> — {{ _('source:') }} {% if mh.source_url %}<a href="{{ mh.source_url }}" rel="nofollow noopener" target="_blank">{{ mh.source_label }}</a>{% else %}{{ mh.source_label }}{% endif %}</span>{% endif %}
-            </div>
-          {% endif %}
-          {# Technical detail, collapsed: ledger index + time + source-labeled vote count.
-             owner ruling: the three majority instants render Eastern-first with
-             UTC in parentheses via datetime_to_et_first (no bare ISO left in
-             visible text). The ledger CLOSE times (first_seen_close_iso /
-             removed_close_iso) stay as their raw close-time strings here because
-             they are ledger-audit values paired with a ledger index — flagged
-             to the owner in the report rather than reformatted unasked. #}
-          <details class="maj-detail" style="margin-top: 4px;">
-            <summary style="font-size: 0.8rem; color: var(--muted); cursor: pointer;">{{ _('Ledger detail') }}</summary>
-            <div class="mono" style="font-size: 0.8rem; color: var(--muted); margin-top: 4px; line-height: 1.5;">
-              {# Audit #1 (2026-09-27): first_seen_ledger is the walker's FIRST OBSERVATION, not the flag
-                 ledger where the majority formed. When the walker saw it later than the reach time
-                 (it started 2026-09-20), say so instead of calling it the flag ledger. #}
-              {{ _('Majority reached') }} {% if mh.majority_close_iso %}<time datetime="{{ mh.majority_close_iso }}">{{ mh.majority_close_iso | datetime_to_et_first_html }}</time>{% endif %}{% if mh.first_seen_ledger %} · {% if mh.first_seen_close_iso and not mh.first_seen_is_flag %}{{ _('first seen by our walker at ledger') }} {{ mh.first_seen_ledger }}, {{ mh.first_seen_close_iso }}{% else %}{{ _('flag ledger') }} {{ mh.first_seen_ledger }}{% if mh.first_seen_close_iso %}, {{ _('close') }} {{ mh.first_seen_close_iso }}{% endif %}{% endif %}{% endif %}<br>
-              {% if mh.enabled %}{{ _('Enabled') }} <time datetime="{{ mh.enabled_iso }}">{{ mh.enabled_iso | datetime_to_et_first_html }}</time>{% if mh.enabled_seen_ledger %} · {% if mh.enabled_tx_hash %}{{ _('EnableAmendment at ledger') }} {{ mh.enabled_seen_ledger }}, {{ _('tx') }} {{ mh.enabled_tx_hash }}{% else %}{{ _('first seen in the Amendments array at ledger') }} {{ mh.enabled_seen_ledger }}{% endif %}{% if mh.enabled_close_iso %}, {{ _('close') }} {{ mh.enabled_close_iso }}{% endif %}{% endif %}<br>{% elif mh.removed_iso %}{{ _('Majority lost') }} <time datetime="{{ mh.removed_iso }}">{{ mh.removed_iso | datetime_to_et_first_html }}</time>{% if mh.removed_seen_ledger %} · {{ _('flag ledger') }} {{ mh.removed_seen_ledger }}{% if mh.removed_close_iso %}, {{ _('close') }} {{ mh.removed_close_iso }}{% endif %}{% endif %}<br>{% else %}{{ _('Projected activation') }} {% if mh.activation_eta_iso %}<time datetime="{{ mh.activation_eta_iso }}">{{ mh.activation_eta_iso | datetime_to_et_first_html }}</time>{% endif %}<br>{% endif %}
-              {% if mh.vote_count_at_first and mh.unl_threshold %}
-              {# Source label (Charlie 2026-09-27, CORRECTED AGAIN): the ledger's
-                 Majorities entry holds ONLY Amendment + CloseTime — no vote count.
-                 vote_count_at_first is filled by the walker's _vote_at() from
-                 amendment_tally_reconstructions (unl_votes_count), whose source
-                 column is 'vhs_current_at_date_*' = XRPL Foundation daily vote
-                 data. The previous 'read from the ledger's Majority entry' label
-                 was false. If a count ever lacks a traceable source, the row sets
-                 vote_count_at_first to None and no count renders. #}
-              {{ mh.vote_count_at_first }} {{ _('yes') }} · {{ _('needs') }} {{ mh.unl_threshold + 1 }}
-              · <span class="dim">{{ _('source: XRPL Foundation daily vote data') }}</span>
-              {% endif %}
-            </div>
-          </details>
-          {% if mh.correction_note %}
-            <div class="maj-correction" style="font-size: 0.78rem; color: var(--amber, #c90); margin-top: 3px;">
-              {{ mh.correction_note }}
-            </div>
-          {% endif %}
-        </div>
       </div>
-    {% endfor %}
-  {% endif %}
+    </details>
 
-  {# In-development amendments. XLS specs published by XRPLF that
-     haven't shipped in a rippled release yet — they're not in the
-     `feature` RPC, so the in-flight loop below won't surface them.
-     Entries are curated in amendments_state.IN_DEVELOPMENT_AMENDMENTS.
-     When the list is empty (initial scaffold), the entire section
-     does not render — no header, no markup, no whitespace surface. #}
-  {% if state.in_development and state.in_development|length > 0 %}
-    <h2>{{ _('In development — not yet on-chain') }}</h2>
-    <p class="dim" style="font-size: 0.92rem;">
-      {{ _('XLS specifications published by XRPLF that haven\'t shipped in a rippled release yet. These amendments don\'t appear in the public') }} <code>feature</code> {{ _('RPC because no released binary carries their definition, but the spec is public and the design is far enough along that they\'re worth surfacing alongside the in-flight list.') }}
-    </p>
-    <div class="amend-list">
-      {% for entry in state.in_development %}
-        <details class="amend">
-          <summary>
-            <span class="name">{{ entry.xls_number }} · {{ entry.name }}</span>
-            <span class="kind {{ entry.kind }}">{{ _(entry.kind) if entry.kind == 'feature' else _('fix') }}</span>
-          </summary>
-          <div class="body">
-            <p>{{ entry.summary }}</p>
-            {% if entry.dependencies %}
-              <p class="meta">
-                {{ _('Depends on') }}:
-                {% for dep in entry.dependencies %}{{ dep }}{% if not loop.last %}, {% endif %}{% endfor %}
-              </p>
-            {% endif %}
-            <p class="meta">
-              {{ _('Source') }}:
-              <a href="{{ entry.source_url }}" rel="nofollow noopener" target="_blank">{{ entry.source_label }}</a>
-              · {{ _('status') }}: {{ _('in development, no on-chain hash') }}
-            </p>
-          </div>
-        </details>
-      {% endfor %}
-    </div>
-  {% endif %}
-
+    <details class="fold-section">
+      <summary>
+        <span class="fold-title">{{ _('In-flight amendments') }}</span>
+        <span class="fold-hint">{{ state.in_flight_count if state.in_flight_count else 0 }} · {{ _('full detail, sources and Foundation vote') }}</span>
+      </summary>
+      <div class="fold-body">
   <h2>{{ _('In-flight amendments') }}</h2>
   <p class="dim" style="font-size: 0.92rem;">
     {{ _('Currently supported by our node but not yet enabled. The vote count on each row is the XRPL Foundation\'s validator history (fetched time shown per row); our own roll call is above. Plain-language summaries below are hand-edited from primary sources; click each one to read.') }}
@@ -1529,40 +1802,8 @@
     {% endfor %}
   </div>
 
-  {# UPSTREAM-RETIRED / OBSOLETE (2026-12-15), rendered FROM DATA.
-     amendments_network_votes used to drop the aggregator's retired/obsolete
-     entries silently, which downstream was indistinguishable from "never
-     fetched": /amendments therefore showed no vote line at all for
-     XChainBridge and fixXChainRewardRounding, and the only figure a reader
-     saw was a typed October number in the hand-written copy (removed in
-     #300). The parser now emits a marker entry carrying the status and no
-     tally, and amendments_state classifies those out of the in-flight list
-     into state.upstream_obsolete. Empty list -> this block does not render,
-     so if the aggregator un-retires one it returns to in-flight by itself,
-     with no hardcoded name list to maintain. #}
-  {% if state.upstream_obsolete %}
-    <h2 class="section-h" data-upstream-obsolete-section>{{ _('Retired upstream — not being voted in') }}</h2>
-    <p class="dim" style="margin: 0 0 10px; font-size: 0.9rem;">
-      {{ ngettext('Our node still reports %(n)d amendment as supported but not enabled, while the vote aggregator publishes it as retired or obsolete. It is not in-flight work — nobody is voting it in.', 'Our node still reports %(n)d amendments as supported but not enabled, while the vote aggregator publishes them as retired or obsolete. They are not in-flight work — nobody is voting them in.', state.upstream_obsolete | length, n=state.upstream_obsolete | length) }}
-    </p>
-    <div class="inflight-list">
-      {% for amend in state.upstream_obsolete %}
-        <div class="countdown" data-upstream-obsolete="{{ amend.hash }}">
-          <div class="tag">{{ _('retired upstream') if amend.upstream_status == 'retired' else _('obsolete upstream') }}</div>
-          <p style="margin-top: 8px;"><strong>{{ amend.name or amend.hash[:8] }}</strong></p>
-          <p class="upstream-obsolete-note dim">
-            {{ _('The vote aggregator publishes this amendment as') }}
-            <strong>{{ amend.upstream_status }}</strong>{{ _(', so it reports no tally for it. Our own node still lists it as supported but not enabled, which is why it appears here rather than in the in-flight list above.') }}
-          </p>
-          <p class="meta">{{ _('hash') }}: <code>{{ amend.hash }}</code></p>
-          <p class="meta dim" style="font-size: 0.85rem;">
-            {{ _('Status read from the XRPL Foundation validator history · fetched') }}
-            {% if amend.upstream_status_as_of_iso %}<time datetime="{{ amend.upstream_status_as_of_iso }}">{{ amend.upstream_status_as_of_iso | datetime_to_et_first_html }}</time>{% endif %}
-          </p>
-        </div>
-      {% endfor %}
-    </div>
-  {% endif %}
+      </div>
+    </details>
 
   {% if state.superseded and state.superseded|length > 0 %}
     <details class="superseded-section">
@@ -1599,21 +1840,6 @@
       </div>
     </details>
   {% endif %}
-
-  <h2>{{ _('Recently enabled') }}</h2>
-  {% include "_amendments_recently_enabled.html" %}
-  <div class="recent-callout">
-    <div class="label">{{ _('live on mainnet now') }}</div>
-    <p style="margin: 4px 0 0;">
-      {{ _('The XRP Ledger\'s institutional stack — Credentials, PermissionedDomains, PermissionedDEX, and TokenEscrow — activated in earlier release windows and is live on mainnet today.') }}
-      <a href="/institutional">{{ _('See the institutional page') }} →</a>
-      <br>
-      <a href="/credentials">{{ _('Live Credentials tracker') }} → /credentials</a>
-      <br><br>
-      <strong>{{ _('XLS-47 PriceOracle') }}</strong> {{ _('is also live — lets oracle providers publish signed price feeds as native ledger objects. DIA is currently the one production provider publishing to mainnet.') }}
-      <a href="/price-data">{{ _('Live price feed decoder') }} → /price-data</a>
-    </p>
-  </div>
 
   {# Sovereign-fallback disclosure banner (Charlie 2026-09-25 own-node switch).
      Same mechanism as /lending: shows only when the amendment fetch cascaded
