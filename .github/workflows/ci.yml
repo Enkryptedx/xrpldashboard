@@ -2760,3 +2760,20 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amendments_copy_no_typed_counts.py -q
+
+      # /amendments redesign PR 1 of 4 (2026-12-15): layout only. Pins the
+      # owner's top-to-bottom order (title+intro+cite, four LINKED counter
+      # tiles, the merged vote race, then closed-by-default folds), that the
+      # race ranks by yes votes, and that its bar is drawn out of `seen` --
+      # the validators we HEARD -- never `unl_size`, the published list size.
+      # That last one is the #302 field lesson applied to a bar: at 34 heard
+      # of 35 an unl_size denominator understates support and contradicts the
+      # roll-call card directly above it.
+      #
+      # Its own step, NOT appended to the trust-critical step, because that
+      # one runs under -k "trust_critical or amendment" and would deselect
+      # most of these guards by name.
+      - name: /amendments redesign layout, PR 1 (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_amendments_redesign_layout.py -q
