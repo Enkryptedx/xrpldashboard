@@ -5,7 +5,6 @@
   "count": 106,
   "unregistered": [
     "test_ai_crawler_hits.py",
-    "test_amendments_page_changes.py",
     "test_amendments_permalink.py",
     "test_amendments_sourcing_banner.py",
     "test_amendments_state_with_network_votes.py",
