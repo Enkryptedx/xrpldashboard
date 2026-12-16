@@ -2795,3 +2795,20 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amendments_page_changes.py -q
+
+      # /amendments tile-vs-race reconciliation, hash wrapping, and TEMPLATED
+      # node version (2026-12-15). Three defects found live after the redesign:
+      #   * the "being voted on" tile counted only amendments our node can NAME
+      #     (7) above a race listing 8 -- the #302 two-bars problem again;
+      #   * the hash break rule was scoped to `details.amend .body .meta`, so
+      #     the retired-upstream hash lines had none and ran 613px wide at a
+      #     390px viewport, clipped and silently truncated;
+      #   * our node's version was TYPED ("xrpld 3.3.0-rc1", "our node runs
+      #     3.4.1") and the 3.5.0 upgrade made every instance wrong at once.
+      # The last guard is the important one: it pins that release-provenance
+      # strings stay TYPED, because templating "arrived in xrpld 3.4.1" from
+      # the live node rewrites true history into a lie on every upgrade.
+      - name: /amendments tile count + hash wrap + node version (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_amendments_tile_count_and_node_version.py -q
