@@ -7702,6 +7702,16 @@ def amendments():
     # the 2026-09-26 standing rule). Double-gated: ROLL_CALL_CARD_ENABLED env
     # + hard NOT_BEFORE (24 h after the first recorded round). Best-effort
     # read — None hides the card, never 500s the page.
+    # Live node build, for the version strings this page used to TYPE
+    # (2026-12-15). Initialised outside the roll-call try below, because that
+    # block can fail on its own and must not take the version with it.
+    #
+    # GATED ON SOURCING: fetch_pulse_cached is sovereign-FIRST but falls back
+    # to public XRPL infra, and build_version always describes whichever node
+    # answered. Printing it as "our node" without this check would name a
+    # stranger's build as ours in exactly the situation where our node was
+    # unreachable. None -> the template omits the version rather than guessing.
+    node_version = None
     try:
         import roll_call_card
         # LEDGER TRUTH for the per-amendment Holding/Countdown-restarted headline:
@@ -7738,6 +7748,8 @@ def amendments():
             _pulse = fetch_pulse_cached()
             if _pulse and not _pulse.get("error"):
                 _live_ledger = _pulse.get("ledger_index")
+                if _pulse.get("sourcing") == "sovereign":
+                    node_version = _pulse.get("build_version") or None
         except Exception as e:  # noqa: BLE001
             _log_silent_guard("network_pulse (flag counter)", e)
             _live_ledger = None
@@ -7857,6 +7869,7 @@ def amendments():
         live_banner=live_banner,
         live_fingerprint=live_fingerprint,
         recent_enabled=recent_enabled,
+        node_version=node_version,
         cache_ttl_seconds=amendments_state.CACHE_TTL,
     ))
     # Align browser + edge cache with backend TTL: fetch_amendments_state_cached

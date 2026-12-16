@@ -406,6 +406,16 @@
       font-family: var(--mono); font-size: 0.78rem; color: var(--dim);
       margin: 8px 0 0; word-break: break-all;
     }
+    /* HASH WRAP (2026-12-15). The rule above is scoped to
+       `details.amend .body .meta`, so it never reached the hash lines in the
+       retired-upstream cards, which are plain `.meta` outside any
+       details.amend. A 64-char hash cannot wrap on its own, so at a 390px
+       viewport those two lines measured a right edge of 613px -- clipped by
+       an ancestor, so the page never scrolled sideways and nothing looked
+       broken, but the hash was silently truncated. Measured 2026-12-15:
+       exactly 2 overflowing nodes, one per obsolete card. Scope-free rule so
+       any future .meta hash wraps wherever it is rendered. */
+    .meta code { overflow-wrap: anywhere; word-break: break-all; }
     details.amend .body .meta a { color: var(--muted); }
     details.amend .body .meta a:hover { color: var(--cyan); }
 
@@ -874,13 +884,34 @@
      (Postgres down / card disabled) there is no attendance figure to print,
      so the tile falls back to the validated ledger the state fetch already
      carries rather than inventing one. #}
+  {# RACE COUNT, computed ONCE and shared by the tile and the race below
+     (2026-12-15), so the counter and the list it links to cannot disagree.
+     Same two inputs the race loops over: every row our recorder tallied, plus
+     any in-flight amendment we have no tally for. `race_unnamed` drives the
+     templated note under the race heading. With no recorded round, roll_call
+     is None and this degrades to the in-flight list alone. #}
+  {% set _rc_rows = (roll_call.rows if roll_call and roll_call.rows else []) %}
+  {% set _rc_hashes = _rc_rows | map(attribute='hash') | list %}
+  {% set _untallied = (state.in_flight | rejectattr('hash', 'in', _rc_hashes) | list) if state.in_flight else [] %}
+  {% set race_total = (_rc_rows | length) + (_untallied | length) %}
+  {% set race_unnamed = _rc_rows | selectattr('unrecognized') | list | length %}
   <div class="stats stats-linked">
     <a class="stat" href="#recently-enabled">
       <div class="num">{{ state.enabled_count }}</div>
       <div class="lbl">{{ _('live on mainnet') }}</div>
     </a>
+    {# TILE/RACE RECONCILIATION (2026-12-15). This tile used to print
+       `state.in_flight_count`, which counts only what our node can NAME, while
+       the race below lists one card per amendment our node heard a vote FOR --
+       including hashes it carries no definition for. On 2026-12-15 that read
+       "7" above a list of 8. Both were right for their own source, which is
+       exactly the failure #302 fixed for the two majority bars: a count that
+       disagrees with the list under it reads as a bug in the page.
+
+       `race_total` is computed once, above, from the same two inputs the race
+       itself loops over, so the tile cannot drift from the cards again. #}
     <a class="stat" href="#vote-race">
-      <div class="num">{{ state.in_flight_count }}</div>
+      <div class="num">{{ race_total }}</div>
       <div class="lbl">{{ _('being voted on') }}</div>
     </a>
     <a class="stat" href="#in-countdown">
@@ -947,6 +978,13 @@
   <h2 id="vote-race">{{ _('The vote race') }}</h2>
   <p class="dim" style="font-size: 0.92rem;">
     {{ _('Ranked by yes votes. The line on each bar marks the number needed.') }}
+    {# Templated reconciliation for the counter tile: say WHY the count can
+       exceed the number of amendments our node can name, rather than leaving
+       a reader to spot the difference. Count and plural are templated; the
+       line disappears by itself when every hash is recognised. #}
+    {% if race_unnamed and race_unnamed > 0 %}
+      <span class="race-unnamed-note" data-race-unnamed="{{ race_unnamed }}">{{ ngettext('This count includes %(n)d amendment our node cannot name yet, shown by its hash.', 'This count includes %(n)d amendments our node cannot name yet, shown by their hashes.', race_unnamed, n=race_unnamed) }}</span>
+    {% endif %}
   </p>
   {% if roll_call and roll_call.rows %}
     {% set race_rows = roll_call.rows | sort(attribute='yes_carried', reverse=true) | list %}
@@ -1057,7 +1095,13 @@
             {# Charlie ruling 2026-09-25: no "Unrecognized amendment" label —
                show the short-form hash + the "present but unnamed" framing so
                the block reads as a fact about our node, not a mystery. #}
-            {{ m.hash[:8] }}… <span class="dim" style="font-size: 0.78rem; font-weight: 400;">{{ _('present but unnamed in our node’s feature list (xrpld 3.3.0-rc1)') }}</span>
+            {# VERSION TEMPLATED (2026-12-15): this read "(xrpld 3.3.0-rc1)" as
+               typed copy. It was already wrong at 3.4.1 and the 3.5.0 upgrade
+               made every such string wrong at once -- the rot-by-typing defect
+               #300 removed for vote counts. `node_version` is the live build
+               of OUR node, and is None unless the fetch was sovereign, in
+               which case the parenthetical is omitted rather than guessed. #}
+            {{ m.hash[:8] }}… <span class="dim" style="font-size: 0.78rem; font-weight: 400;">{{ _('present but unnamed in our node’s feature list') }}{% if node_version %} (xrpld {{ node_version }}){% endif %}</span>
           {% endif %}
         </div>
         <div class="hash">{{ m.hash }}</div>
@@ -1168,7 +1212,11 @@
 
   {# Charlie 2026-10-07: 3.3.0 callout moved below the countdown too. #}
   <div id="rippled-3-3-0" class="recent-callout" style="border-color: rgba(34,211,238,0.24); background: linear-gradient(180deg, rgba(34,211,238,0.04), var(--card));">
-    <div class="label" style="color: var(--cyan);">{{ _('rippled 3.3.0 amendment set · six new amendments · our node runs 3.4.1') }}</div>
+    {# "our node runs" is now templated from the live build; the "rippled
+       3.3.0 amendment set" half is HISTORY (which release introduced them)
+       and stays typed on purpose -- templating that would rewrite a true
+       statement about 3.3.0 into a false one on every upgrade. #}
+    <div class="label" style="color: var(--cyan);">{{ _('rippled 3.3.0 amendment set · six new amendments') }}{% if node_version %} · {{ _('our node runs') }} {{ node_version }}{% endif %}</div>
     <p style="margin: 6px 0 0;">
       {{ _('The 3.3.0 release bundles six amendments aimed at institutional Multi-Purpose-Token tokenization:') }}
       <code>BatchV1_1</code>, <code>ConfidentialTransfer</code>, <code>DynamicMPT</code>,
@@ -1176,7 +1224,7 @@
       {{ _('fixCleanup3_3_0 is already enabled on mainnet; the other five still have to hold more than 80 percent of trusted validators for 14 consecutive days before activation.') }}
     </p>
     <p style="margin: 10px 0 0; color: var(--muted); font-size: 0.92rem;">
-      {{ _('All six are recognised by our node (xrpld 3.4.1) from the') }}
+      {{ _('All six are recognised by our node') }}{% if node_version %} (xrpld {{ node_version }}){% endif %} {{ _('from the') }}
       <code>feature</code> {{ _('RPC and are tracked below in the in-flight list with their live trusted-validator vote counts. No manual edit here — the page follows the wire.') }}
     </p>
     <p style="margin: 12px 0 0; font-size: 0.86rem; color: var(--dim);">
@@ -1330,7 +1378,9 @@
         <div class="name" style="font-weight: 600;">
           {# (a) Charlie ruling 2026-09-25: unrecognized hash shows the hash +
              "present but unnamed in our node's feature list (rippled <ver>)". #}
-          {{ mh.name or (mh.hash[:8] ~ '… — ' ~ _('present but unnamed in our node’s feature list (xrpld 3.3.0-rc1)')) }}
+          {# Same templated version as the countdown card above. #}
+          {% set _unnamed_note = _('present but unnamed in our node’s feature list') ~ ((' (xrpld ' ~ node_version ~ ')') if node_version else '') %}
+          {{ mh.name or (mh.hash[:8] ~ '… — ' ~ _unnamed_note) }}
           {# 2026-10-07: three terminal states, not two. enabled_* is set by the
              walker when the hash left Majorities AND appeared in the ledger's
              Amendments array — the 14-day window COMPLETED and the amendment

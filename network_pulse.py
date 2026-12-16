@@ -188,6 +188,17 @@ def fetch_pulse():
         "complete_ledgers": complete_ledgers,
         "status": status,
         "status_text": status_text,
+        # The responding node's own build (2026-12-15). Surfaced so pages can
+        # TEMPLATE the version instead of typing it: /amendments carried
+        # "xrpld 3.3.0-rc1" and "our node runs 3.4.1" as hand-written copy,
+        # and the 3.5.0 upgrade made all of them wrong at once -- the same
+        # rot-by-typing defect as the vote counts removed in #300.
+        #
+        # Pair it with `sourcing`: this is the build of whichever node ANSWERED,
+        # so it is only "our node" when sourcing == "sovereign". A caller that
+        # prints it as ours without checking would name a public node's build
+        # as our own exactly when our node was unreachable.
+        "build_version": si.get("build_version"),
         "sourcing": fetcher.sourcing,
     }
 
