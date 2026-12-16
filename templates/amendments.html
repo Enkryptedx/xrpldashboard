@@ -700,6 +700,33 @@
   {% endif %}
 
   {# amendment summaries dict — defined up here because the countdown boxes read it before the list does. #}
+  {# fixCleanup3_5_0 entry added 2026-12-16 (Charlie's approved copy, 18:00 ET).
+     NOTE FOR EDITORS, learned the hard way twice while adding this entry:
+     (1) this dict is a Jinja EXPRESSION, so a Jinja comment cannot go inside
+     it -- one placed between entries raises TemplateSyntaxError and 500s the
+     page; and (2) never write a literal statement-block delimiter inside a
+     comment either (an empty if-block spelled out in prose), because the
+     lexer still reads it and fails with "Expected an expression". Say
+     "if-guarded" in words instead. The no-uncatalogued test only PARSES this
+     file for keys, so it passes on a template that cannot render at all --
+     compile through app.app.jinja_env to catch that.
+
+     WHY fixCleanup3_5_0 WAS MISSING: our node could not NAME that hash until
+     the Lenovo went to xrpld 3.5.0 at 02:44 ET on 2026-12-16. The moment it
+     could, the amendment entered state.in_flight with no summary on file, the
+     no-uncatalogued test went red on main, and Render's "Wait for CI" gate
+     correctly refused to deploy anything behind it -- including that
+     afternoon's OFAC sanctions refresh. Meanwhile the live page rendered the
+     honest "uncatalogued" fallback to readers. The commit that tripped CI (the
+     OFAC walker's) changed no code at all; the node's own capability changed
+     underneath a test that reads live state.
+
+     Its entry carries prose in `summary` ONLY, Charlie's wording verbatim.
+     `plain` and `explain` are deliberately ABSENT: both are if-guarded in the
+     markup, so omitting them renders nothing rather than inventing copy
+     nobody approved. `summary`, `source_label` and `source_url` all render
+     UNGATED, so those three had to be supplied; the source pair reuses the
+     "xrpl.org · Known Amendments" strings already used elsewhere here. #}
   {% set summaries = {
     "Batch": {
       "kind": "feature",
@@ -842,6 +869,12 @@
       "summary": _("Bundles amendment-gated fixes shipped in xrpld 3.4.0 (2026-09-16), including: DisallowIncomingTrustline now applies to OfferCreate; the Permissioned-DEX invariant ignores deleted domain offers; two AMMClawback fixes (MPT rounding, owner-reserve bypass); rejects tfMPTUnauthorize on a locked MPToken; enforces the MPT balance/transfer invariants; NFT-offer and permissioned-domain checks; escrow reserve recycling; distinct signing prefixes for counterparty/sponsor signatures; vault precision fixes. The same release retires fixAMMOverflowOffer."),
       "source_label": "xrpl.org · xrpld 3.4.0 release notes (2026-09-16)",
       "source_url": "https://xrpl.org/blog/2026/xrpld-3.4.0"
+    },
+    "fixCleanup3_5_0": {
+      "kind": "fix",
+      "summary": _("A bundle of security and bug fixes from xrpld 3.5.0, covering transaction signing, payments, AMMs, tokens (MPTs), escrow, vaults and lending."),
+      "source_label": "xrpl.org · Known Amendments",
+      "source_url": "https://xrpl.org/resources/known-amendments"
     },
     "LendingProtocolV1_1": {
       "kind": "feature",
