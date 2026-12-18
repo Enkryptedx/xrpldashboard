@@ -189,6 +189,18 @@
       </div>
     {% endif %}
   </div>
+  {#  Dated snapshot link, moved here 2026-12-18 (second move). It sits
+      directly under the two count boxes and ABOVE the reconciliation line and
+      the chart, so it reads unambiguously as the citation for those counts.
+
+      Deliberately OUTSIDE the chart's if/else and outside the reconciliation
+      guard -- its only condition is whether a cite date exists at all. Inside
+      either of those, it would disappear exactly when it is most needed: the
+      chart is empty for the four amendments with no rounds in the window, and
+      the reconciliation line renders only when the two denominators differ. #}
+  {% if cite and cite.date %}
+    <p class="meta"><a href="/amendments/{{ cite.date }}" data-amend-snapshot="{{ cite.date }}">{{ _('Cite these vote counts (dated snapshot)') }}</a></p>
+  {% endif %}
   {% if rc_row and roll_call and roll_call.seen and amend.network_vote
         and amend.network_vote.count is defined and amend.network_vote.validations
         and amend.network_vote.validations != roll_call.seen %}
@@ -280,17 +292,6 @@
     </details>
   {% else %}
     <p class="dim">{{ _('No roll-call rounds recorded in this window.') }}</p>
-  {% endif %}
-
-  {#  Dated snapshot link, moved here 2026-12-18. It used to sit in the Source
-      line next to the xrpl.org reference, which read as though xrpl.org were
-      what you cite for OUR vote counts. It is not: xrpl.org sources the
-      amendment's description, while the counts above come from our own node's
-      validations stream. Placed after the bar, the two counts and the chart so
-      it reads as the citation for all three, and OUTSIDE the chart's
-      if/else so it still renders on an empty window. #}
-  {% if cite and cite.date %}
-    <p class="meta"><a href="/amendments/{{ cite.date }}" data-amend-snapshot="{{ cite.date }}">{{ _('Cite this day') }}</a></p>
   {% endif %}
 
   {# ------------------------------------------------------ majority history #}
