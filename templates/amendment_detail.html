@@ -282,6 +282,17 @@
     <p class="dim">{{ _('No roll-call rounds recorded in this window.') }}</p>
   {% endif %}
 
+  {#  Dated snapshot link, moved here 2026-12-18. It used to sit in the Source
+      line next to the xrpl.org reference, which read as though xrpl.org were
+      what you cite for OUR vote counts. It is not: xrpl.org sources the
+      amendment's description, while the counts above come from our own node's
+      validations stream. Placed after the bar, the two counts and the chart so
+      it reads as the citation for all three, and OUTSIDE the chart's
+      if/else so it still renders on an empty window. #}
+  {% if cite and cite.date %}
+    <p class="meta"><a href="/amendments/{{ cite.date }}" data-amend-snapshot="{{ cite.date }}">{{ _('Cite this day') }}</a></p>
+  {% endif %}
+
   {# ------------------------------------------------------ majority history #}
   {% if history and history|length > 0 %}
     <h2>{{ _('Majority history') }}</h2>
@@ -300,8 +311,9 @@
   {# ------------------------------------------------------------- sources #}
   <h2>{{ _('Source') }}</h2>
   <p class="meta">
+    {# xrpl.org only. The dated snapshot link moved up under the vote bar /
+       chart, because it cites our vote counts rather than this reference. #}
     {% if meta and meta.source_url %}<a href="{{ meta.source_url }}" rel="nofollow noopener" target="_blank">{{ meta.source_label }}</a>{% endif %}
-    {% if cite and cite.date %} · <a href="/amendments/{{ cite.date }}" data-amend-snapshot="{{ cite.date }}">{{ _('Cite this day') }}</a>{% endif %}
   </p>
   <p class="meta">{{ _('hash') }}: <code>{{ amend.hash }}</code></p>
 
