@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="{{ current_locale }}"{% if is_rtl %} dir="rtl"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {#  PER-AMENDMENT PAGE  /amendments/<name>  (redesign PR 2, 2026-12-17)
+
+      COUNTS ONLY. Every figure is a tally: our own node's yes count out of what
+      it HEARD, and the Foundation feed's count out of its own denominator. No
+      variable in this template's context carries validator identity, so the
+      "never which validator voted which way" rule holds by construction rather
+      than by filtering.
+
+      COPY REUSE: all prose comes from _amendment_summaries.html -- the SAME
+      dict /amendments renders -- imported (not included, which does not export
+      variables back) so the approved wording has exactly one source. The two
+      vote-count source labels are the #302 strings word for word.
+
+      NO CHART: the history chart is PR 3. Majority epochs render as text.
+
+      Standalone document, not an extends: this codebase has no base.html and
+      every page carries its own <style>. CSS below is the subset of
+      amendments.html's classes this page actually uses. #}
+  <title>{{ amend.name }} · XRPL amendment · xrpldashboard</title>
+  {% set meta_title = amend.name ~ " — XRPL amendment vote counts · xrpldashboard" %}
+  {% set meta_description = "Live trusted-validator vote counts for the XRPL amendment " ~ amend.name ~ ": our own node's roll call, the XRPL Foundation's count, and recorded majority history." %}
+  {% include "_head_meta.html" %}
+  <style>
+    :root {
+      --bg: #0a0e27; --card: #141832; --border: rgba(255,255,255,0.08);
+      --text: #e6e9f2; --muted: #8090b0; --dim: #7a8ca8; --cyan: #22d3ee;
+      --green: #4ade80; --red: #f87171; --amber: #fbbf24;
+      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --sys: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
+                 font-family: var(--sys); font-size: 16px; line-height: 1.6; }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { font-size: 1.7rem; margin: 0 0 8px; font-weight: 700; letter-spacing: -0.02em;
+         word-break: break-word; }
+    h2 { font-size: 1.15rem; margin: 28px 0 10px; }
+    .lede { color: var(--muted); margin: 0 0 20px; }
+    a { color: var(--cyan); } a:hover { color: var(--text); }
+    .mono { font-family: var(--mono); font-size: 0.9rem; }
+    .dim { color: var(--dim); font-size: 0.9rem; }
+    code { font-family: var(--mono); font-size: 0.88em; color: var(--text); }
+    .meta { font-family: var(--mono); font-size: 0.78rem; color: var(--dim);
+            margin: 8px 0 0; }
+    /* Hash lines must wrap: a 64-char hash cannot break on its own and ran
+       613px wide at a 390px viewport before this rule existed. */
+    .meta code { overflow-wrap: anywhere; word-break: break-all; }
+    .explain { margin: 6px 0 0; font-size: 0.92rem; line-height: 1.5;
+               overflow-wrap: anywhere; }
+    .kind { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em;
+            padding: 2px 7px; border-radius: 4px; white-space: nowrap;
+            margin-right: 6px; }
+    .kind.feature { color: var(--cyan); border: 1px solid rgba(34,211,238,0.35); }
+    .kind.fix     { color: var(--muted); border: 1px solid rgba(160,180,210,0.25); }
+    /* Two-count comparison tiles */
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+             gap: 10px; margin: 10px 0 6px; }
+    .stat { background: var(--card); border: 1px solid var(--border);
+            border-radius: 10px; padding: 12px 14px; }
+    .stat .num { font-family: var(--mono); font-size: 1.5rem; color: var(--text);
+                 line-height: 1.2; }
+    .stat .lbl { color: var(--muted); font-size: 0.78rem; margin-top: 4px; }
+    /* Roll-call bar — identical geometry to the /amendments race card */
+    .race-card { background: var(--card); border: 1px solid var(--border);
+                 border-radius: 10px; padding: 12px 14px; margin: 10px 0 18px; }
+    .race-card[data-race-status="reset"] { border-color: rgba(239,68,68,0.5); }
+    .race-head { display: flex; flex-wrap: wrap; gap: 4px 10px;
+                 align-items: baseline; justify-content: space-between; }
+    .race-name { font-weight: 600; }
+    .race-count { font-size: 0.86rem; color: var(--muted); white-space: nowrap; }
+    .race-bar { position: relative; height: 8px; margin: 10px 0 6px;
+                background: rgba(148,163,184,0.18); border-radius: 999px; }
+    .race-fill { position: absolute; left: 0; top: 0; bottom: 0;
+                 background: var(--cyan); border-radius: 999px; }
+    .race-card[data-race-status="passing"] .race-fill { background: #22c55e; }
+    .race-card[data-race-status="reset"] .race-fill { background: #ef4444; }
+    .race-mark { position: absolute; top: -3px; bottom: -3px; width: 2px;
+                 background: var(--text); opacity: 0.75; }
+    .race-scale { font-size: 0.8rem; }
+    .race-source { font-size: 0.8rem; font-style: italic; margin-top: 4px; }
+    .rc-unrecognized { display: block; margin-top: 6px; font-size: 0.86rem;
+                       color: var(--muted); }
+    .rc-reconcile { font-size: 0.86rem; margin: 2px 0 0; }
+    .maj-history-row { padding: 6px 0 6px 10px; margin: 8px 0; }
+    @media (max-width: 420px) {
+      .race-head { flex-direction: column; }
+      .race-count { white-space: normal; }
+    }
+  </style>
+</head>
+<body>
+{% import "_amendment_summaries.html" as _amd_summaries with context %}
+{% set summaries = _amd_summaries.summaries %}
+{% set meta = summaries.get(amend.name) %}
+<div class="wrap">
+
+  {% include "_nav.html" %}
+
+  <p class="dim" style="margin: 0 0 4px;">
+    <a href="/amendments">{{ _('XRPL amendments, live') }}</a>
+  </p>
+  <h1>{{ amend.name }}</h1>
+
+  <p class="lede">
+    {% if meta %}<span class="kind {{ meta.kind }}">{{ _(meta.kind) if meta.kind == 'feature' else _('fix') }}</span>{% endif %}
+    {% if meta and meta.plain %}{{ meta.plain }}{% endif %}
+  </p>
+
+  {# ------------------------------------------------- our node's live bar #}
+  {#  Drawn out of `seen` -- validators we HEARD -- with the marker at
+      `needed`, exactly as the race card does it. `seen`, never `unl_size`:
+      the published list size overstates the bar on any round below full
+      attendance (the #302 field lesson). #}
+  <h2>{{ _('Validator roll call') }}</h2>
+  {% if rc_row and roll_call and roll_call.seen %}
+    {% set pct_yes = (rc_row.yes_carried * 100) // roll_call.seen %}
+    {% set pct_need = (rc_row.needed * 100) // roll_call.seen %}
+    <div class="race-card" data-amend-bar="{{ amend.hash }}" data-race-status="{{ rc_row.status }}">
+      <div class="race-head">
+        <span class="race-name">{{ amend.name }}</span>
+        <span class="race-count mono">{{ rc_row.yes_carried }} {{ _('yes') }}{% if rc_row.enabled %} · {{ _('enabled') }}{% elif rc_row.short_by %} · {{ rc_row.short_by }} {{ _('short') }}{% else %} · {{ _('majority') }}{% endif %}</span>
+      </div>
+      <div class="race-bar">
+        <span class="race-fill" style="width: {{ pct_yes }}%;"></span>
+        <span class="race-mark" style="left: {{ pct_need }}%;"></span>
+      </div>
+      <div class="race-scale dim">{{ rc_row.yes_carried }} {{ _('of') }} {{ roll_call.seen }} {{ _('heard') }} · {{ _('needs') }} {{ rc_row.needed }}</div>
+      {% if rc_row.unrecognized %}
+        <span class="rc-unrecognized" data-amend-unrecognized="{{ amend.hash }}">{{ _('Not in our node\'s software') }} — {{ ngettext('%(n)d validator votes yes', '%(n)d validators vote yes', rc_row.yes_carried, n=rc_row.yes_carried) }}. {{ _('Our node does not carry a definition for this amendment, so we can show the vote count but not what it does.') }}</span>
+      {% endif %}
+      <div class="race-source dim" data-bar-source="own-node">{{ _('Counted from our own node\'s validations stream.') }}</div>
+    </div>
+  {% else %}
+    {# Trimmed variant, Charlie 2026-12-17 19:04 ET. /amendments uses the
+       longer sentence, whose second clause ("the in-flight list ... below")
+       is true there and FALSE here -- this page has no list below it. Same
+       first clause, nothing invented. #}
+    <p class="dim">{{ _('No roll-call round is recorded right now.') }}</p>
+  {% endif %}
+
+  {# ------------------------------------- the two counts, with their sources #}
+  {#  Our node's count beside the Foundation's. They legitimately differ: the
+      feed carries its own UNL denominator, which drifts from what our recorder
+      heard. The reconciliation line below says so when the two disagree. #}
+  <h2>{{ _('Trusted-validator vote:') }}</h2>
+  <div class="stats" data-amend-counts>
+    {% if rc_row and roll_call and roll_call.seen %}
+      <div class="stat">
+        <div class="num mono">{{ rc_row.yes_carried }}/{{ roll_call.seen }}</div>
+        <div class="lbl">{{ _('Counted from our own node\'s validations stream.') }}</div>
+      </div>
+    {% endif %}
+    {% if amend.network_vote and amend.network_vote.count is defined %}
+      {% set nv = amend.network_vote %}
+      <div class="stat">
+        <div class="num mono">{{ nv.count }}/{{ nv.validations }}</div>
+        <div class="lbl">{{ _('Counted by the XRPL Foundation validator history') }}{% if state.network_votes_source and state.network_votes_source.status == 'stale' %} <strong>{{ _('(stale)') }}</strong>{% endif %}</div>
+      </div>
+    {% endif %}
+  </div>
+  {% if rc_row and roll_call and roll_call.seen and amend.network_vote
+        and amend.network_vote.count is defined and amend.network_vote.validations
+        and amend.network_vote.validations != roll_call.seen %}
+    <p class="rc-reconcile dim" data-amend-reconcile="{{ amend.network_vote.validations }}-vs-{{ roll_call.seen }}">{{ _('This bar and the roll-call bar above count against different lists: the Foundation feed counted') }} <strong>{{ amend.network_vote.validations }}</strong> {{ _('validators, while our node heard') }} <strong>{{ roll_call.seen }}</strong>.</p>
+  {% endif %}
+
+  {# ------------------------------------------------------ majority history #}
+  {% if history and history|length > 0 %}
+    <h2>{{ _('Majority history') }}</h2>
+    {% for mh in history %}
+      <div class="maj-history-row" data-amend-history="{{ mh.majority_close_iso }}"
+           style="border-left: 3px solid {{ 'var(--cyan)' if mh.active else ('#22c55e' if mh.enabled else 'var(--muted)') }};">
+        <p class="meta" style="margin: 0;">
+          <time datetime="{{ mh.majority_close_iso }}">{{ mh.majority_close_iso | datetime_to_et_first_html }}</time>
+          {% if mh.enabled %} · {{ _('the 14-day window completed and the amendment is live on mainnet') }}{% endif %}
+          {% if mh.removed_iso %} · {{ _('Countdown restarted') }}{% endif %}
+        </p>
+      </div>
+    {% endfor %}
+  {% endif %}
+
+  {# ------------------------------------------------------------- sources #}
+  <h2>{{ _('Source') }}</h2>
+  <p class="meta">
+    {% if meta and meta.source_url %}<a href="{{ meta.source_url }}" rel="nofollow noopener" target="_blank">{{ meta.source_label }}</a>{% endif %}
+    {% if cite and cite.date %} · <a href="/amendments/{{ cite.date }}" data-amend-snapshot="{{ cite.date }}">{{ _('Cite this day') }}</a>{% endif %}
+  </p>
+  <p class="meta">{{ _('hash') }}: <code>{{ amend.hash }}</code></p>
+
+  {% if meta and meta.summary %}
+    <h2>{{ _('What does this do?') }}</h2>
+    {% if meta.explain %}<p class="explain">{{ meta.explain }}</p>{% endif %}
+    <p>{{ meta.summary }}</p>
+  {% endif %}
+
+  {% include "_footer_dev_row.html" %}
+</div>
+</body>
+</html>

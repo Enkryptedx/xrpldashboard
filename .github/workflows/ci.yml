@@ -2812,3 +2812,24 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amendments_tile_count_and_node_version.py -q
+
+      # Per-amendment page /amendments/<name> — redesign PR 2 (2026-12-17).
+      # Three things it pins:
+      #   * ROUTE DISPATCH. /amendments/<name> shares ONE Werkzeug rule with the
+      #     signed dated permalink, because two rules over the identical
+      #     pattern /amendments/<string> resolve by registration order rather
+      #     than by URL. The dated path must keep working bit-for-bit incl. its
+      #     cache contract, and unknown/malformed names must 404.
+      #   * COUNTS ONLY. Per-validator votes are never rendered (roll-call
+      #     standing rule 2026-09-26); the guards ban validator-identity keys
+      #     from both the template and the render.
+      #   * ONE SOURCE OF COPY. The summaries dict now lives in
+      #     templates/_amendment_summaries.html so this page and /amendments
+      #     render the same approved prose instead of a divergent duplicate.
+      # The bar is asserted from fixtures, not the live card: roll_call_card is
+      # env-gated (ROLL_CALL_CARD_ENABLED, default OFF), so a route-level
+      # assertion would silently exercise the empty state instead of the bar.
+      - name: /amendments per-amendment page, PR 2 (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_amendment_detail_page.py -q

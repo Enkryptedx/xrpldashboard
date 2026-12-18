@@ -1,6 +1,7 @@
 """No hand-written amendment copy may carry a typed vote count.
 
-Why this guard exists (2026-12-15). `templates/amendments.html` holds a
+Why this guard exists (2026-12-15). `templates/_amendment_summaries.html`
+(until 2026-12-17, `templates/amendments.html`) holds a
 `{% set summaries = { ... } %}` block of hand-edited plain-English copy, one
 entry per amendment. Three of those entries had vote tallies TYPED INTO the
 prose:
@@ -30,7 +31,14 @@ from pathlib import Path
 
 import pytest
 
-TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "amendments.html"
+# Redesign PR 2 (2026-12-17): the `{% set summaries = { ... } %}` block moved
+# out of amendments.html into this partial so /amendments/<name> renders the
+# same approved copy. This guard follows the CONTENT, not the filename -- left
+# pointing at amendments.html it would raise on a missing block (as it did in
+# the chain run that caught this), or worse, pass vacuously once the old file
+# no longer contains the copy it exists to police.
+TEMPLATE = (Path(__file__).resolve().parent.parent
+            / "templates" / "_amendment_summaries.html")
 
 # The hand-written copy block. Anchored on the Jinja assignment so a renamed
 # or moved block fails loudly here rather than silently scanning nothing.

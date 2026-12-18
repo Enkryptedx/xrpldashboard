@@ -1,0 +1,179 @@
+{#  SHARED AMENDMENT SUMMARIES - single source of truth for the plain-English
+    copy. Extracted from amendments.html on 2026-12-17 (redesign PR 2) so the
+    per-amendment page at /amendments/<name> can render the SAME approved
+    prose instead of duplicating 26 entries. Charlie writes this copy, not JJ.
+
+    Consumed via `{% import %}` (Jinja exports top-level `set` names) rather
+    than `{% include %}`, which does not export variables back to the caller.
+    Imported WITH CONTEXT so the active locale reaches the _() calls.
+
+    The no-uncatalogued guard test parses THIS file for the dict keys; if you
+    move the block again, update tests/test_amendments_no_uncatalogued_in_flight.py
+    in the same commit or the guard silently stops protecting the page. #}
+  {% set summaries = {
+    "Batch": {
+      "kind": "feature",
+      "summary": _("Allows multiple transactions to be bundled into one atomic group. Either every transaction in the batch succeeds, or none of them do — no partial state. Designed for multi-leg AMM routing, coordinated payouts, and workflows where 'most succeeded' is worse than 'all rolled back'. Superseded by BatchV1_1, which fixes a critical bug discovered in the original implementation."),
+      "source_label": "XLS-56 Batch (XRPL-Standards)",
+      "source_url": "https://github.com/XRPLF/XRPL-Standards/tree/master/XLS-0056-batch"
+    },
+    "BatchV1_1": {
+      "kind": "feature",
+      "plain": _("Lets several transactions be bundled and sent together."),
+      "explain": _("Adds the Batch transaction, which lets an account submit up to 8 inner transactions, enabling patterns such as atomic swaps. It fixes and replaces the original Batch amendment, which was disabled in v3.1.1 after a critical bug was found; that first version never activated."),
+      "summary": _("Re-shipped Batch amendment: allows multiple transactions to be bundled into one atomic group (either every leg succeeds or none commit). Replaces the original Batch, fixing a critical bug discovered in the initial implementation — inner transactions inside a Batch were being flagged as having valid signatures when they should carry none of their own (they ride the outer Batch signature). Ships in rippled v3.3.0 with the fixBatchInnerSigs patch bundled in. Its majority window and projected activation date are shown live below from the ledger's Majorities entry — the countdown restarts from the ledger if validator support ever dips and re-forms."),
+      "source_label": "XLS-56 Batch (XRPL-Standards) · xrpl.org · Known Amendments",
+      "source_url": "https://github.com/XRPLF/XRPL-Standards/tree/master/XLS-0056-batch"
+    },
+    "ConfidentialTransfer": {
+      "kind": "feature",
+      "plain": _("Adds privacy to transfers of Multi-Purpose Tokens."),
+      "explain": _("Multi-Purpose Tokens (MPTs) are a token type on the XRP Ledger. Per xrpl.org: transaction amounts are encrypted; account balances are encrypted and only visible to the holder, issuer, and any configured auditors; validators and network observers see only encrypted ciphertexts and cryptographic proofs, never the underlying amounts, though they can tell when a balance holds the canonical encrypted zero. Who sent to whom is still visible: the ConfidentialMPTSend transaction carries the sender (Account) and Destination as ordinary account fields (XLS-0096 §9.2). Confidential transfers are only available for direct payments between accounts and do not work with the DEX, escrows, or checks."),
+      "summary": _("Provides institutional-grade privacy for Multi-Purpose Tokens (MPTs) using EC-ElGamal encryption and zero-knowledge proofs. Individual balances and transfer amounts stay shielded from the public ledger while designated parties (issuers, auditors, or authorized entities) can verify total supply and meet regulatory obligations. Targets tokenized-RWA and stablecoin issuers whose compliance requirements are incompatible with fully-public balances."),
+      "source_label": "xrpl.org · Confidential Transfers (docs)",
+      "source_url": "https://xrpl.org/docs/concepts/tokens/fungible-tokens/confidential-transfers"
+    },
+    "Sponsor": {
+      "kind": "feature",
+      "plain": _("Lets one account pay another account's fees and reserve."),
+      "explain": _("Under XLS-68, a sponsor can cover the transaction fees and the reserve (the XRP an account must hold) for another account, either by co-signing each transaction or by pre-funding a sponsorship, while the sponsored account keeps full control of its keys. A reserve-accounting bug found in Devnet testing (reported 2026-08-07) let a sponsor end a sponsorship without checking the owner could cover the reserve; the fix, in xrpld 3.4.0, means a sponsor can no longer end reserve sponsorship unilaterally. No funds were at risk: the amendment had not activated anywhere."),
+      "summary": _("Lets one account subsidize the transaction fees and reserve requirements of another account. Sponsors can co-sign transactions or pre-fund sponsorships, covering fees and reserves while sponsees retain full control of their accounts and keys. Removes the onboarding-friction wall where a new user must acquire XRP for the base reserve before receiving any other asset — the sponsor covers it, the user keeps custody."),
+      "source_label": "XLS-68 Sponsored Fees and Reserves (XRPL-Standards)",
+      "source_url": "https://github.com/XRPLF/XRPL-Standards/tree/master/XLS-0068-sponsored-fees-and-reserves"
+    },
+    "CryptoConditionsSuite": {
+      "kind": "feature",
+      "plain": _("Was intended to add support for several types of crypto-conditions for use in EscrowCreate and EscrowFinish; the amendment ID refers to incomplete code which does almost nothing."),
+      "explain": _("Not enabled; xrpl.org lists it as obsolete."),
+      "summary": _("Was intended to extend escrow's crypto-condition support beyond PREIMAGE-SHA-256 to include the other families defined in the IETF draft (PREFIX-SHA-256, THRESHOLD, RSA-SHA-256, ED25519-SHA-256). Implementation was never completed; rippled upstream has retired this amendment, though the public RPC still surfaces its hash."),
+      "source_label": "draft-thomas-crypto-conditions (IETF)",
+      "source_url": "https://datatracker.ietf.org/doc/html/draft-thomas-crypto-conditions"
+    },
+    "DynamicMPT": {
+      "kind": "feature",
+      "plain": _("Lets issuers change certain token properties after issuance, or lock them for good."),
+      "explain": _("Per xrpl.org, this amendment makes specific MPT properties mutable by default: the on-chain metadata, the transfer fee, and the ability to enable MPT issuance flags (capabilities such as trading or issuer clawback). Enabling an issuance flag is one-way: once enabled, no later transaction can disable it. Issuers can make any of these properties permanently immutable, at creation or later, by declaring it in an ImmutableFlags field, which is additive and can never be cleared. Other data set at issuance, such as asset scale and maximum amount, is always fixed."),
+      "summary": _("Lets MPT (Multi-Purpose Token) issuers modify designated reference fields after issuance. Today the base MPT spec (XLS-33) fixes metadata, transfer fees, asset scale, and capability flags at issuance — only the lock flag is mutable post-mint via MPTokenIssuanceSet — which limits product flexibility for tokenized RWAs that need to update reference data, transfer fees, or URI metadata over time."),
+      "source_label": "xrpl.org · Mutable MPTs (docs)",
+      "source_url": "https://xrpl.org/docs/concepts/tokens/fungible-tokens/mutable-mpts"
+    },
+    "InvariantsV1_1": {
+      "kind": "fix",
+      "summary": _("Adds new transaction-level invariants the consensus engine checks before committing a transaction — starting with a check that ledger entries owned by an account are deleted when the account itself is removed. A defensive amendment; no user-visible feature, but tightens the integrity floor."),
+      "source_label": "xrpl.org · Known Amendments",
+      "source_url": "https://xrpl.org/resources/known-amendments"
+    },
+    "LendingProtocol": {
+      "kind": "feature",
+      "plain": _("Fixed-term loans funded from a vault."),
+      "explain": _("Together with SingleAssetVault it provides the basis for on-chain lending; both must be live for the lending stack to work."),
+      "summary": _("Enables on-chain fixed-term loans drawn from pooled funds held in a SingleAssetVault. Pairs with SingleAssetVault — both amendments must be live for the lending stack to function. xrpldashboard's /lending page is pre-built for activation day."),
+      "source_label": "XLS-66 Lending Protocol (XRPL-Standards)",
+      "source_url": "https://github.com/XRPLF/XRPL-Standards/tree/master/XLS-0066-lending-protocol"
+    },
+    "MPTokensV2": {
+      "kind": "feature",
+      "summary": _("Extends XRPL's decentralized exchange to trade Multi-Purpose Tokens as a native asset class — MPTs can be paired with XRP, IOUs, or other MPTs across the existing DEX transaction set. Builds on XLS-33 MPTokensV1 (already enabled on mainnet) and unlocks price discovery for the tokenized-RWA cohort that lives entirely inside the MPT format today."),
+      "source_label": "XLS-82 MPT DEX Integration (XRPL-Standards)",
+      "source_url": "https://github.com/XRPLF/XRPL-Standards/tree/master/XLS-0082-mpt-dex-integration"
+    },
+    "NonFungibleTokensV1": {
+      "kind": "superseded",
+      "summary": _("Original NFToken specification — introduced native NFT support on the XRP Ledger via five new transaction types and two new ledger object types. Superseded by NonFungibleTokensV1_1, which bundles this base spec together with the fixNFTokenDirV1 and fixNFTokenNegOffer cleanup amendments. V1_1 is enabled on mainnet, so native NFT functionality is live; this base amendment remains in the node's feature list for historical completeness."),
+      "source_label": "xrpl.org · Known Amendments (Obsolete)",
+      "source_url": "https://xrpl.org/resources/known-amendments"
+    },
+    "PermissionDelegation": {
+      "kind": "feature",
+      "summary": _("Lets one wallet delegate signing authority for specific transaction types to another wallet without sharing the master key — approve-by-type instead of approve-by-key. Disabled in rippled v2.6.1 after a bug surfaced; fixDelegateV1_1 (also in this list) is the companion patch and the pair is expected to re-enable together."),
+      "source_label": "XLS-75 Permission Delegation (XRPL-Standards)",
+      "source_url": "https://github.com/XRPLF/XRPL-Standards/tree/master/XLS-0075-permission-delegation"
+    },
+    "PermissionDelegationV1_1": {
+      "kind": "feature",
+      "plain": _("Lets an account give another account limited permissions."),
+      "explain": _("Allows accounts to delegate some permissions to other accounts without sharing the keys that control their funds. It replaces the original PermissionDelegation amendment, fixing a critical bug discovered in the original implementation."),
+      "summary": _("Re-shipped version of PermissionDelegation with the v2.6.1 bug fixed — accounts can delegate specified transaction-type permissions to another account without sharing signing keys. Shipped in rippled v3.3.0 alongside the base amendment, superseding the original."),
+      "source_label": "XLS-75 Permission Delegation (XRPL-Standards)",
+      "source_url": "https://github.com/XRPLF/XRPL-Standards/tree/master/XLS-0075-permission-delegation"
+    },
+    "SingleAssetVault": {
+      "kind": "feature",
+      "plain": _("Lets many depositors pool one asset in a shared vault."),
+      "explain": _("Together with LendingProtocol it provides the basis for on-chain lending; both must be live for the lending stack to work."),
+      "summary": _("A single-asset vault primitive. Depositors contribute one asset (XRP, IOU, or MPT) and receive vault shares as a Multi-Purpose Token; withdrawals redeem shares back to the underlying asset. The deposit layer the XLS-66 Lending Protocol sits on."),
+      "source_label": "XLS-65 Single Asset Vault (XRPL-Standards)",
+      "source_url": "https://github.com/XRPLF/XRPL-Standards/tree/master/XLS-0065-single-asset-vault"
+    },
+    "XChainBridge": {
+      "kind": "feature",
+      "plain": _("Adds cross-chain bridges, enabling the transfer of digital assets between networks (for example, between Mainnet and a sidechain)."),
+      "explain": _("Not enabled. A working bridge also needs its designated witness servers running on both chains, so validator support alone would not make one usable."),
+      "summary": _("Native cross-chain bridge primitive. Enables trust-minimized asset transfer between XRPL mainnet and sidechains — including the EVM-compatible sidechain announced by Ripple in 2023 — via a designated set of bridge witnesses."),
+      "source_label": "XLS-38 Cross-Chain Bridge (XRPL-Standards)",
+      "source_url": "https://github.com/XRPLF/XRPL-Standards/tree/master/XLS-0038-cross-chain-bridge"
+    },
+    "fixBatchInnerSigs": {
+      "kind": "fix",
+      "summary": _("Companion patch for the original Batch amendment: fixes an issue where inner transactions inside a Batch were flagged as having valid signatures, which should not happen — inner transactions ride the outer Batch signature and carry none of their own. Disabled in rippled v3.1.1 after a Batch bug surfaced; the fix is now bundled into BatchV1_1, which is the version shipping in rippled v3.3.0."),
+      "source_label": "xrpl.org · Known Amendments",
+      "source_url": "https://xrpl.org/resources/known-amendments"
+    },
+    "fixDelegateV1_1": {
+      "kind": "fix",
+      "summary": _("Companion patch for the bug that caused PermissionDelegation to be disabled in rippled v2.6.1. Designed to activate alongside a re-enabled PermissionDelegation so the network ships the feature and its fix as a coherent pair."),
+      "source_label": "xrpl.org · Known Amendments",
+      "source_url": "https://xrpl.org/resources/known-amendments"
+    },
+    "fixNFTokenDirV1": {
+      "kind": "superseded",
+      "summary": _("Cleanup amendment for an off-by-one error in NFTokenPage assignment introduced by NonFungibleTokensV1. Superseded by NonFungibleTokensV1_1, which bundles this fix into the enabled NFT stack. The standalone amendment remains in the node's feature list for historical completeness."),
+      "source_label": "xrpl.org · Known Amendments (Obsolete)",
+      "source_url": "https://xrpl.org/resources/known-amendments"
+    },
+    "fixNFTokenNegOffer": {
+      "kind": "superseded",
+      "summary": _("Cleanup amendment that prevents NFTs from being traded for a negative amount of currency, closing a validation hole in NonFungibleTokensV1. Superseded by NonFungibleTokensV1_1, which bundles this fix into the enabled NFT stack. The standalone amendment remains in the node's feature list for historical completeness."),
+      "source_label": "xrpl.org · Known Amendments (Obsolete)",
+      "source_url": "https://xrpl.org/resources/known-amendments"
+    },
+    "fixBatchV1_2": {
+      "kind": "fix",
+      "plain": _("A fix for Batch, released in an emergency update."),
+      "explain": _("The release notes say it makes the network reject Batch inner transactions that use the wrong \"wrapper.\" It arrived in xrpld 3.4.1, an emergency release for security-sensitive issues; servers on 3.4.1 vote yes by default. If it activates on 2026-10-09 as expected, servers not on 3.4.1 will be amendment-blocked and unable to stay in sync. Details have not been published; the release says source code and a retrospective will follow."),
+      "summary": _("Introduced in xrpld 3.4.1, an emergency release published 2026-09-25 to fix security-sensitive issues. Default vote Yes. Changelog: 'Reject Batch inner txs with the wrong wrapper.' Expected to become enabled 2026-10-09 if it keeps supermajority support; servers not on 3.4.1 will then be amendment-blocked. Source code not yet published; a retrospective is promised."),
+      "source_label": "xrpl.org · xrpld 3.4.1 release notes (2026-09-25)",
+      "source_url": "https://xrpl.org/blog/2026/xrpld-3.4.1"
+    },
+    "fixCleanup3_4_0": {
+      "kind": "fix",
+      "plain": _("A set of small fixes, not a new feature."),
+      "explain": _("Gathers amendment-gated fixes from the 3.4.0 release for tokens, the AMM, the permissioned exchange, NFTs, vaults, lending and escrow. For example: an issuer's block on incoming trust lines now also applies to offers, so it can no longer be bypassed by making an offer; an AMM clawback no longer burns a holder's pool tokens while recovering zero when integer MPT rounding floors the amount; and finishing or cancelling an escrow that returns tokens no longer fails when the owner is right at the reserve boundary."),
+      "summary": _("Bundles amendment-gated fixes shipped in xrpld 3.4.0 (2026-09-16), including: DisallowIncomingTrustline now applies to OfferCreate; the Permissioned-DEX invariant ignores deleted domain offers; two AMMClawback fixes (MPT rounding, owner-reserve bypass); rejects tfMPTUnauthorize on a locked MPToken; enforces the MPT balance/transfer invariants; NFT-offer and permissioned-domain checks; escrow reserve recycling; distinct signing prefixes for counterparty/sponsor signatures; vault precision fixes. The same release retires fixAMMOverflowOffer."),
+      "source_label": "xrpl.org · xrpld 3.4.0 release notes (2026-09-16)",
+      "source_url": "https://xrpl.org/blog/2026/xrpld-3.4.0"
+    },
+    "fixCleanup3_5_0": {
+      "kind": "fix",
+      "plain": _("Security and bug fixes from xrpld 3.5.0."),
+      "summary": _("A bundle of security and bug fixes from xrpld 3.5.0, covering transaction signing, payments, AMMs, tokens (MPTs), escrow, vaults and lending."),
+      "source_label": "xrpl.org · Known Amendments",
+      "source_url": "https://xrpl.org/resources/known-amendments"
+    },
+    "LendingProtocolV1_1": {
+      "kind": "feature",
+      "plain": _("An add-on to the lending amendments."),
+      "explain": _("Adds \"closed-ended\" vaults with three phases (subscription, investment, redemption) that decide when assets can be deposited, when loans can be originated, and when assets can be redeemed. Also adds cash-basis accounting: interest counts as income only when payments are actually made. Once enabled, new loan brokers can only be created against closed-ended vaults."),
+      "summary": _("Extends LendingProtocol and SingleAssetVault (xrpld 3.4.0) with closed-ended vaults — a three-phase lifecycle (subscription, investment, redemption) that decides when assets can be deposited, when loans can be originated, and when assets can be redeemed — and cash-basis accounting, under which interest is recognized as income only when payments are actually made. Once enabled, new loan brokers can only be created against closed-ended vaults."),
+      "source_label": "xrpl.org · xrpld 3.4.0 release notes (2026-09-16)",
+      "source_url": "https://xrpl.org/blog/2026/xrpld-3.4.0"
+    },
+    "fixXChainRewardRounding": {
+      "kind": "fix",
+      "plain": _("Ensures that reward shares for cross-chain transactions are always rounded down."),
+      "explain": _("Not enabled. It only affects the reward shares paid on cross-chain transfers, so it has no practical effect until cross-chain bridging itself is live."),
+      "summary": _("Ensures cross-chain transaction reward shares consistently round downward, preventing small dust losses from accumulating across many transfers. Shipped in rippled v2.2.0; the amendment has since been retired in rippled's develop branch, though the public RPC still surfaces its hash."),
+      "source_label": "xrpl.org · Known Amendments",
+      "source_url": "https://xrpl.org/resources/known-amendments"
+    }
+  } %}

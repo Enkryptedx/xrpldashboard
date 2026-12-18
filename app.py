@@ -8044,9 +8044,23 @@ def amendments_how_it_works():
 def amendments_permalink(date):
     """Dated, signed record of the amendment tallies: a press citation of
     "/amendments on <date>" resolves to the day's signed leaf, not the live
-    page. Design: docs/AMENDMENTS_PERMALINKS_DESIGN_2026-09-26.md."""
+    page. Design: docs/AMENDMENTS_PERMALINKS_DESIGN_2026-09-26.md.
+
+    DISPATCH (redesign PR 2, 2026-12-17). This ONE rule serves two surfaces.
+    Registering a second `/amendments/<name>` rule would be an ambiguous
+    duplicate of the identical pattern `/amendments/<string>` -- Werkzeug
+    cannot disambiguate two same-shape rules by intent, so which handler won
+    would depend on registration order rather than on the URL.
+
+    A strict YYYY-MM-DD segment therefore keeps the signed-permalink path
+    EXACTLY as before, including its cache contract (immutable once signed,
+    no-store otherwise) and its `.json` sibling. Anything else falls through
+    to the per-amendment page, which 404s an unknown name just as this
+    handler already 404'd every non-date segment. No existing URL changes
+    meaning.
+    """
     if not _safe_date_str(date):
-        abort(404)
+        return _amendment_detail_page(date)
     import amendments_permalink as ap
     payload, status = _amendments_permalink_payload(date)
     if status == 404:
@@ -8085,6 +8099,93 @@ def _xrpl_close_to_iso_or_none(close_time):
         return None
     import time as _t
     return _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(int(close_time) + 946684800))
+
+
+def _amendment_detail_page(name):
+    """Per-amendment page at /amendments/<name> (redesign PR 2).
+
+    COUNTS ONLY. Everything rendered here is a tally: our own node's yes count
+    out of what it heard, and the Foundation feed's count out of its own
+    denominator. Per-validator votes are never surfaced -- the roll-call
+    recorder's own standing rule (2026-09-26) -- and no field on this page
+    carries validator identity, so the constraint holds by construction
+    rather than by filtering.
+
+    Reached only when the path segment is NOT a valid date; see the dispatch
+    note in amendments_permalink(). Unknown names render the ordinary 404.
+    """
+    # Local import: app.py has no module-level `import re` (the other regex
+    # user at _parse_toml_fields does the same), so importing here keeps this
+    # helper self-contained rather than adding a top-level dependency.
+    import re as _re
+
+    # Name must look like an amendment identifier before it touches anything
+    # else: this segment is attacker-controlled and shares a route with the
+    # well-known dated permalink.
+    if not isinstance(name, str) or not _re.fullmatch(
+            r"[A-Za-z][A-Za-z0-9_]{0,63}", name or ""):
+        return render_template("404.html"), 404
+
+    state = fetch_amendments_state_cached()
+    if not isinstance(state, dict) or not state.get("ok"):
+        return render_template("404.html"), 404
+
+    # Find the amendment across every bucket the live state carries, so the
+    # page works for in-flight, in-countdown and already-enabled amendments.
+    amend = None
+    bucket = None
+    for key in ("in_flight", "majorities", "recognized_enabled", "superseded"):
+        for entry in (state.get(key) or []):
+            if (entry.get("name") or "") == name:
+                amend, bucket = entry, key
+                break
+        if amend:
+            break
+    if not amend:
+        return render_template("404.html"), 404
+
+    a_hash = (amend.get("hash") or "").upper()
+
+    # Our own node's tally for THIS amendment, from the same roll-call card the
+    # /amendments race reads, so the two surfaces cannot disagree.
+    roll_call = None
+    rc_row = None
+    try:
+        import roll_call_card
+        # load_for_page(state, ...) -- state is REQUIRED positionally. The
+        # countdown-only enrichment args (majority_active,
+        # current_validated_ledger) are omitted: this page shows tallies, not
+        # a flag-ledger countdown, so their absence costs nothing here.
+        roll_call = roll_call_card.load_for_page(state)
+        for r in ((roll_call or {}).get("rows") or []):
+            if (r.get("hash") or "").upper() == a_hash:
+                rc_row = r
+                break
+    except Exception as e:  # noqa: BLE001 -- render-killer rule
+        _log_silent_guard("roll_call_card (amendment detail)", e)
+        roll_call, rc_row = None, None
+
+    # Majority epochs for this amendment only.
+    try:
+        history = [h for h in (_load_amendment_majority_history() or [])
+                   if (h.get("hash") or "").upper() == a_hash
+                   or (h.get("name") or "") == name]
+    except Exception as e:  # noqa: BLE001
+        _log_silent_guard("majority_history (amendment detail)", e)
+        history = []
+
+    resp = make_response(render_template(
+        "amendment_detail.html",
+        amend=amend,
+        bucket=bucket,
+        roll_call=roll_call,
+        rc_row=rc_row,
+        history=history,
+        state=state,
+        cite=_amendments_cite_this_day(),
+    ))
+    resp.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
+    return resp
 
 
 def _load_amendment_majority_history():
