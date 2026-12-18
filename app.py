@@ -8165,6 +8165,15 @@ def _amendment_detail_page(name):
         _log_silent_guard("roll_call_card (amendment detail)", e)
         roll_call, rc_row = None, None
 
+    # Vote-history chart window (redesign PR 3). ?range= is validated against
+    # AMENDMENT_CHART_WINDOWS rather than trusted: an unknown or absent value
+    # falls back to the default instead of 404ing, because a bad query string
+    # on a shared route should degrade to the normal page, not to an error.
+    _req_range = (request.args.get("range") or "").strip().lower()
+    _windows = dict(AMENDMENT_CHART_WINDOWS)
+    chart_range = _req_range if _req_range in _windows else AMENDMENT_CHART_DEFAULT
+    chart_series = _amendment_vote_series(a_hash, _windows[chart_range])
+
     # Majority epochs for this amendment only.
     try:
         history = [h for h in (_load_amendment_majority_history() or [])
@@ -8182,10 +8191,83 @@ def _amendment_detail_page(name):
         rc_row=rc_row,
         history=history,
         state=state,
+        chart_series=chart_series,
+        chart_range=chart_range,
+        chart_windows=AMENDMENT_CHART_WINDOWS,
         cite=_amendments_cite_this_day(),
     ))
     resp.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
     return resp
+
+
+# Window options for the per-amendment vote chart. Kept as an ordered tuple so
+# the template renders the toggles in a fixed order and the route can validate
+# an incoming ?range= against exactly this set.
+AMENDMENT_CHART_WINDOWS = (("30d", 30), ("90d", 90), ("all", None))
+AMENDMENT_CHART_DEFAULT = "90d"
+
+
+def _amendment_vote_series(amendment_hash, days):
+    """Yes-votes-over-time for ONE amendment, bucketed to one point per ET day.
+
+    COUNTS ONLY, structurally. Reads amendment_roll_call_tallies, whose columns
+    are (voting_ledger_index, amendment_hash, yes_votes_round,
+    yes_votes_carried, passes_rippled) -- no validator identity exists in that
+    table at all. amendment_roll_call_votes, the only table carrying master_key
+    / signing_key, is never joined here. The 2026-09-26 "counts only on this
+    surface" rule therefore holds by construction, not by filtering.
+
+    ONE POINT PER ET DAY, taking that day's LAST round (the daily close) via
+    DISTINCT ON. Raw cadence is a round every ~17 minutes: 1,142 rows over 14
+    days for fixCleanup3_5_0 and up to 7,082 for amendments tallied since
+    2026-09-26, which is far too many SVG path coordinates to render or read.
+    Last-of-day rather than max-of-day on purpose: max would overstate support
+    on any day the count dipped and recovered, and not overstating a tally is
+    this page's whole job.
+
+    `votes_needed` is read per round, so the threshold line TRACKS the bar
+    rather than sitting flat -- it moves when attendance moves.
+
+    Returns [] on any error or when Postgres is unavailable (render-killer
+    guard: a DB hiccup hides the chart, it never 500s the page).
+    """
+    try:
+        if not db.pg_available():
+            return []
+        et_day = "(r.observed_iso::timestamptz AT TIME ZONE 'America/New_York')::date"
+        sql = f"""
+            SELECT DISTINCT ON ({et_day})
+                   {et_day} AS et_day,
+                   t.yes_votes_carried,
+                   r.votes_needed,
+                   r.validations_seen
+            FROM amendment_roll_call_tallies t
+            JOIN amendment_roll_call_rounds r USING (voting_ledger_index)
+            WHERE t.amendment_hash = %s
+        """
+        params = [(amendment_hash or "").upper()]
+        if days is not None:
+            sql += "  AND r.observed_iso::timestamptz > now() - make_interval(days => %s)\n"
+            params.append(int(days))
+        # DISTINCT ON needs the day first; the DESC picks that day's last round.
+        sql += f"            ORDER BY {et_day}, r.observed_iso::timestamptz DESC"
+        out = []
+        with db.pg_connect() as conn, conn.cursor() as cur:
+            cur.execute(sql, params)
+            for et_date, yes, needed, seen in cur.fetchall():
+                out.append({
+                    "et_day": et_date.isoformat() if et_date else None,
+                    "yes": int(yes or 0),
+                    "needed": int(needed) if needed is not None else None,
+                    "seen": int(seen) if seen is not None else None,
+                })
+        # DISTINCT ON returns day-ascending already, but be explicit: the chart
+        # draws left-to-right in time order and must not depend on that.
+        out.sort(key=lambda p: p["et_day"] or "")
+        return out
+    except Exception as e:  # noqa: BLE001 -- render-killer rule
+        _log_silent_guard("amendment_vote_series", e)
+        return []
 
 
 def _load_amendment_majority_history():

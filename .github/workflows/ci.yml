@@ -2833,3 +2833,28 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amendment_detail_page.py -q
+
+      # Yes-votes-over-time chart on /amendments/<name> — redesign PR 3
+      # (2026-12-17). What it pins:
+      #   * COUNTS ONLY, structurally. The series reads
+      #     amendment_roll_call_tallies, which has no validator-identity column;
+      #     amendment_roll_call_votes (the only table with master_key /
+      #     signing_key) must never appear in the query. Asserted against the
+      #     helper's code with its docstring stripped — the docstring NAMES that
+      #     table to say it is never joined, and an earlier version of the guard
+      #     failed on correct code by reading that prose as a violation.
+      #   * ONE POINT PER ET DAY, that day's LAST round. Raw cadence is ~17 min
+      #     (1,142 rows over 14 days; up to 7,082 for older amendments), far too
+      #     many SVG coordinates. Last-of-day not max-of-day: max would
+      #     overstate support on a day that dipped and recovered.
+      #   * ACCESSIBILITY. role="img" + <title>/<desc> wired through
+      #     aria-labelledby, every referenced id proven to exist, and a
+      #     <details> table carrying every plotted number.
+      # Chart assertions use FIXTURES via render_template, not the route: CI
+      # runs with DATABASE_URL="" so pg_available() is False and the route
+      # renders the empty state — a route-level assertion would pass while
+      # testing nothing.
+      - name: /amendments vote-history chart, PR 3 (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_amendment_vote_chart.py -q

@@ -240,20 +240,29 @@ def test_majority_history_entries_render():
     assert "Majority history" in html
 
 
-def test_no_chart_yet_that_is_pr3():
-    """No chart MARKUP ships. Scanned against the rendered page and against
-    comment-stripped source -- an earlier version scanned raw source and
-    tripped on this template's own comment saying "the history chart is PR 3",
-    i.e. it failed on prose describing the absence of the thing.
+def test_chart_arrived_in_pr3_and_is_still_counts_only():
+    """RETIRED + INVERTED 2026-12-17 (redesign PR 3).
+
+    This test previously asserted the chart was ABSENT, with the note "that is
+    PR 3". PR 3 then added it, so the original assertion was obsolete the
+    moment the feature it was waiting for shipped -- a guard pinning the
+    deliberate absence of a planned feature expires when the feature lands.
+
+    Deleting it outright would have quietly dropped the only assertion in THIS
+    file about the chart, so it is inverted instead: the chart must now be
+    present, and must still carry no per-validator identity. Its geometry,
+    accessibility and bucketing are covered by
+    tests/test_amendment_vote_chart.py, which is registered as its own ci.yml
+    step -- named here so the coverage is traceable rather than assumed.
     """
-    # Scanned against THIS template's own comment-stripped source only. Two
-    # earlier versions were wrong: scanning raw source tripped on this file's
-    # own comment ("the history chart is PR 3"), and scanning the render
-    # tripped on <svg> icons inside the shared _nav/_footer includes, which
-    # this PR does not own.
-    src = re.sub(r"\{#.*?#\}", " ", _src(DETAIL), flags=re.S).lower()
-    for token in ("<svg", "<canvas", "sparkline", "chart"):
-        assert token not in src, f"PR 3 surface leaked into PR 2: {token}"
+    src = _src(DETAIL)
+    assert "vote-chart" in src, "PR 3's chart is missing from the page"
+    assert 'role="img"' in src, "the chart must stay screen-reader labelled"
+    rendered = _render()
+    for token in ("master_key", "signing_key", "validator_key", "voted_yes"):
+        assert token not in rendered, f"validator identity leaked via the chart: {token}"
+
+
 
 
 def test_the_three_approved_head_strings():
