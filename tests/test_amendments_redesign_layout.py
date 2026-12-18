@@ -272,11 +272,18 @@ def test_the_race_never_claims_a_newer_build():
     assert "newer build" not in _render()
 
 
-def test_a_card_links_to_its_in_flight_entry():
+def test_a_card_links_to_its_amendment_page():
+    """Redesign PR 2 (2026-12-17) repointed race cards from the in-page
+    anchor `#<name>` to the per-amendment page `/amendments/<name>`. PR 1
+    promised "PR 2 gives every amendment its own page"; this is that page.
+    The in-flight entry anchor still exists further down the same page, so
+    nothing that linked to it is broken -- the card just no longer aims there.
+    """
     html = _render()
     card = html[html.find('data-race-card="CCC333"'):]
     card = card[:card.find('data-race-card="BBB222"')]
-    assert 'href="#TopOne"' in card
+    assert 'href="/amendments/TopOne"' in card
+    assert 'href="#TopOne"' not in card, "still aiming at the in-page anchor"
     assert 'id="TopOne"' in html, "the in-flight entry anchor must still exist"
 
 

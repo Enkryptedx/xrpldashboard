@@ -25,6 +25,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+# Redesign PR 2 (2026-12-17): the summaries dict moved out of
+# templates/amendments.html into templates/_amendment_summaries.html so the
+# per-amendment page at /amendments/<name> renders the SAME approved copy
+# instead of duplicating 26 entries. This guard follows it. If the block moves
+# again, repoint SUMMARIES_TEMPLATE in the same commit -- a missing block
+# raises below rather than silently cataloguing nothing, which would turn this
+# guard into a no-op that always passes.
+SUMMARIES_TEMPLATE = "_amendment_summaries.html"
+
+
 def _summaries_keys(html_path: str) -> set[str]:
     """Extract the top-level keys of the `summaries` dict block."""
     html = open(html_path, "r", encoding="utf-8").read()
@@ -32,7 +42,8 @@ def _summaries_keys(html_path: str) -> set[str]:
     sum_end = html.find("} %}", sum_start)
     if sum_start < 0 or sum_end < 0:
         raise AssertionError(
-            "amendments.html: could not locate `{% set summaries = { ... } %}`"
+            f"{SUMMARIES_TEMPLATE}: could not locate "
+            "`{% set summaries = { ... } %}`"
         )
     block = html[sum_start:sum_end]
     return set(re.findall(r'"([A-Za-z][A-Za-z0-9_]*)"\s*:\s*\{', block))
@@ -50,7 +61,7 @@ def test_every_in_flight_amendment_has_a_summary():
         return
     html_path = os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "templates", "amendments.html",
+        "templates", SUMMARIES_TEMPLATE,
     )
     catalogued = _summaries_keys(html_path)
 
@@ -62,7 +73,7 @@ def test_every_in_flight_amendment_has_a_summary():
 
     assert not missing, (
         f"In-flight amendments render 'uncatalogued' on /amendments — "
-        f"they need a summary entry in templates/amendments.html:\n"
+        f"they need a summary entry in templates/{SUMMARIES_TEMPLATE}:\n"
         + "\n".join(f"  - {n} ({h[:16]}...)" for n, h in missing)
         + "\n\nRule: every amendment the node reports as in-flight needs "
           "a plain-English summary + verifiable source citation before "

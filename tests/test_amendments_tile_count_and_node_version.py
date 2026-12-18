@@ -29,10 +29,21 @@ import re
 import pytest
 
 TPL = "templates/amendments.html"
+# Redesign PR 2 (2026-12-17): the summaries dict moved out of amendments.html
+# into this partial, taking the release-provenance strings with it. The
+# provenance guard below follows the content rather than the filename -- a
+# guard left pointing at the old file would pass vacuously on a file that no
+# longer contains what it is guarding.
+SUMMARIES_TPL = "templates/_amendment_summaries.html"
 
 
 def _src():
     with open(TPL, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _summaries_src():
+    with open(SUMMARIES_TPL, encoding="utf-8") as fh:
         return fh.read()
 
 
@@ -241,7 +252,7 @@ def test_release_provenance_strings_stay_typed():
     history. Templating them from the live node would rewrite a true statement
     about 3.4.1 into a false one on the next upgrade -- #300's defect inverted.
     """
-    src = _src()
+    src = _summaries_src()
     for phrase in (
         "the fix, in xrpld 3.4.0",
         "It arrived in xrpld 3.4.1",
