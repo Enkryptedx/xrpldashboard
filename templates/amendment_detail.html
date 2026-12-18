@@ -87,6 +87,32 @@
                        color: var(--muted); }
     .rc-reconcile { font-size: 0.86rem; margin: 2px 0 0; }
     .maj-history-row { padding: 6px 0 6px 10px; margin: 8px 0; }
+    /* Vote-history chart (PR 3). Server-rendered SVG, no JS. */
+    .chart-toggles { margin: 0 0 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+    .chart-toggles .toggle { font-size: 0.82rem; padding: 3px 10px; border-radius: 999px;
+      border: 1px solid var(--border); text-decoration: none; color: var(--muted); }
+    .chart-toggles a.toggle:hover { color: var(--text); border-color: var(--cyan); }
+    .chart-toggles .is-on { color: var(--text); border-color: var(--cyan);
+      background: rgba(34,211,238,0.10); }
+    .vote-chart { width: 100%; height: auto; display: block; margin: 4px 0 6px; }
+    .vote-chart .yes-line { fill: none; stroke: var(--cyan); stroke-width: 2;
+      stroke-linejoin: round; stroke-linecap: round; }
+    .vote-chart .need-line { fill: none; stroke: var(--muted); stroke-width: 1.5;
+      stroke-dasharray: 5 4; }
+    .vote-chart .axis { stroke: var(--border); stroke-width: 1; }
+    .vote-chart .ax { fill: var(--dim); font-size: 11px; font-family: var(--mono); }
+    .chart-legend { margin: 0 0 4px; font-size: 0.82rem; }
+    .chart-legend .swatch { display: inline-block; width: 14px; height: 0;
+      vertical-align: middle; border-top: 2px solid var(--cyan); }
+    .chart-legend .swatch.need { border-top: 2px dashed var(--muted); }
+    details.chart-table { margin: 6px 0 18px; }
+    details.chart-table > summary { cursor: pointer; color: var(--muted);
+      font-size: 0.86rem; }
+    .rc-table { width: 100%; border-collapse: collapse; margin-top: 8px;
+      font-size: 0.86rem; }
+    .rc-table th, .rc-table td { text-align: left; padding: 4px 8px;
+      border-bottom: 1px solid var(--border); }
+    .rc-table .num { font-family: var(--mono); text-align: right; }
     @media (max-width: 420px) {
       .race-head { flex-direction: column; }
       .race-count { white-space: normal; }
@@ -167,6 +193,93 @@
         and amend.network_vote.count is defined and amend.network_vote.validations
         and amend.network_vote.validations != roll_call.seen %}
     <p class="rc-reconcile dim" data-amend-reconcile="{{ amend.network_vote.validations }}-vs-{{ roll_call.seen }}">{{ _('This bar and the roll-call bar above count against different lists: the Foundation feed counted') }} <strong>{{ amend.network_vote.validations }}</strong> {{ _('validators, while our node heard') }} <strong>{{ roll_call.seen }}</strong>.</p>
+  {% endif %}
+
+  {# ----------------------------------------------- yes votes over time (PR 3) #}
+  {#  OUR NODE'S COUNTS ONLY. The series comes from amendment_roll_call_tallies,
+      which has no validator-identity column at all; the per-validator table is
+      never joined. One point per ET day, that day's LAST round (daily close) --
+      max-of-day would overstate support on any day the count dipped and
+      recovered. The threshold line is read per round, so it tracks rather than
+      being hardcoded.
+
+      Server-rendered inline SVG, no JS: the toggles are plain links carrying
+      ?range=, so the chart works with scripting off and is linkable.
+
+      ACCESSIBILITY: role="img" + <title> + <desc> name the chart and state its
+      shape in words, and the <details> table below is the real text
+      alternative -- every plotted number is readable without the graphic. #}
+  <h2 id="vote-history">{{ _('Yes votes over time') }}</h2>
+
+  <p class="chart-toggles">
+    {%- for key, _days in chart_windows %}
+      {%- if key == chart_range %}
+    <span class="toggle is-on" aria-current="true">{{ _(key) if key != 'all' else _('All') }}</span>
+      {%- else %}
+    <a class="toggle" href="/amendments/{{ amend.name }}?range={{ key }}#vote-history">{{ _(key) if key != 'all' else _('All') }}</a>
+      {%- endif %}
+    {%- endfor %}
+  </p>
+
+  {% if chart_series and chart_series|length > 0 %}
+    {# Geometry. y scales to `seen` when known so the bar and this chart share a
+       denominator; falls back to the largest plotted value. #}
+    {% set _n = chart_series|length %}
+    {% set _ymax = [chart_series|map(attribute='yes')|max,
+                    chart_series|map(attribute='needed')|select|list|max|default(0),
+                    1]|max %}
+    {% set W = 720 %}{% set H = 220 %}
+    {% set PL = 44 %}{% set PR = 12 %}{% set PT = 12 %}{% set PB = 34 %}
+    {% set _iw = W - PL - PR %}{% set _ih = H - PT - PB %}
+    {% set yes_pts = [] %}{% set need_pts = [] %}
+    {% for p in chart_series %}
+      {% set _x = PL + (_iw * loop.index0 / (_n - 1 if _n > 1 else 1)) %}
+      {% set _ = yes_pts.append('%.1f,%.1f'|format(_x, PT + _ih - (_ih * p.yes / _ymax))) %}
+      {% if p.needed is not none %}
+        {% set _ = need_pts.append('%.1f,%.1f'|format(_x, PT + _ih - (_ih * p.needed / _ymax))) %}
+      {% endif %}
+    {% endfor %}
+    <svg class="vote-chart" viewBox="0 0 {{ W }} {{ H }}" role="img"
+         data-chart-points="{{ _n }}" data-chart-range="{{ chart_range }}"
+         aria-labelledby="vc-title-{{ amend.name }} vc-desc-{{ amend.name }}">
+      <title id="vc-title-{{ amend.name }}">{{ _('Yes votes over time') }} — {{ amend.name }}</title>
+      <desc id="vc-desc-{{ amend.name }}">{{ ngettext('%(n)d day of recorded rounds', '%(n)d days of recorded rounds', _n, n=_n) }}. {{ _('Latest') }}: {{ chart_series[-1].yes }} {{ _('of') }} {{ chart_series[-1].seen if chart_series[-1].seen else _ymax }} {{ _('heard') }} · {{ _('needs') }} {{ chart_series[-1].needed }}.</desc>
+      {# y axis: 0 and the max, enough to read the scale without gridline noise #}
+      <text class="ax" x="{{ PL - 6 }}" y="{{ PT + _ih }}" text-anchor="end">0</text>
+      <text class="ax" x="{{ PL - 6 }}" y="{{ PT + 8 }}" text-anchor="end">{{ _ymax }}</text>
+      <line class="axis" x1="{{ PL }}" y1="{{ PT + _ih }}" x2="{{ W - PR }}" y2="{{ PT + _ih }}"/>
+      {% if need_pts %}
+        <polyline class="need-line" points="{{ need_pts|join(' ') }}"/>
+      {% endif %}
+      <polyline class="yes-line" points="{{ yes_pts|join(' ') }}"/>
+      {# x axis: first and last ET date only -- 14 labels would collide on a phone #}
+      <text class="ax" x="{{ PL }}" y="{{ H - 12 }}">{{ chart_series[0].et_day }}</text>
+      <text class="ax" x="{{ W - PR }}" y="{{ H - 12 }}" text-anchor="end">{{ chart_series[-1].et_day }}</text>
+    </svg>
+
+    <p class="chart-legend dim">
+      <span class="swatch yes"></span> {{ _('Validators voting yes') }}
+      · <span class="swatch need"></span> {{ _('Votes needed') }}
+      · {{ _('Date (ET)') }}
+    </p>
+    <p class="race-source dim" data-bar-source="own-node">{{ _('Counted from our own node\'s validations stream.') }}</p>
+
+    {# The readable text alternative: every plotted number, no graphic needed. #}
+    <details class="chart-table">
+      <summary>{{ _('Show as a table') }}</summary>
+      <table class="rc-table" data-chart-table>
+        <thead>
+          <tr><th>{{ _('Date (ET)') }}</th><th>{{ _('Validators voting yes') }}</th><th>{{ _('Votes needed') }}</th></tr>
+        </thead>
+        <tbody>
+          {% for p in chart_series %}
+            <tr><td>{{ p.et_day }}</td><td class="num">{{ p.yes }}</td><td class="num">{{ p.needed }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
+  {% else %}
+    <p class="dim">{{ _('No roll-call rounds recorded in this window.') }}</p>
   {% endif %}
 
   {# ------------------------------------------------------ majority history #}
