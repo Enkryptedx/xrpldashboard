@@ -188,6 +188,26 @@ AI_CRAWLER_UA_SUBSTRINGS = (
     "spiderling",
     "pircrawl",
     "kakaobot",
+    # ── Charlie go 2026-12-18 20:06 ET: two crawlers found dominating
+    # ── UNLISTED in the 19:32 ET traffic review (UNLISTED ran 497 -> 5,155
+    # ── sitewide hits over Dec 14-18). Both buckets below are taken from the
+    # ── operator's OWN declared purpose at the URL in its UA, fetched
+    # ── 2026-12-18, not inferred.
+    # ──
+    # ── Sized read-only all-time via jj_ro, 2026-12-18:
+    # ──   WoxaSearch   5,948 rows /   4 visitor hashes, 2026-12-17 -> 12-18
+    # ──   MirendilBot    801 rows /  31 visitor hashes, 2026-12-14 -> 12-16
+    # ──
+    # ── Unlike #292/#296, these are NOT is_bot=TRUE on every row: WoxaSearch
+    # ── is TRUE on 5,012 of 5,948 and MirendilBot on 801 of 801. WoxaSearch's
+    # ── remaining 936 rows are is_bot IS NULL (unstamped by the writer), not
+    # ── FALSE. They still contribute 0 human pageviews and 0 human visitors,
+    # ── because both UA strings contain "bot" and the human predicate's
+    # ── not-bot-UA clause excludes them independently of is_bot. So no human
+    # ── leak is being closed here either -- but do not restate the "is_bot=TRUE
+    # ── on every row all-time" wording from #292/#296, which is false here.
+    "woxasearch",
+    "mirendilbot",
     # MCP-Cloud probe
     "mcp-cloud",
     # ── Charlie ruling 2026-09-23 Wed 09:27 ET: search-index crawlers
@@ -337,6 +357,34 @@ CRAWLER_BUCKETS = {
                                        # portal/search index crawler. Widest
                                        # hash spread of the four (478 over
                                        # 511 paths), the index-crawl shape
+    # Charlie go 2026-12-18 20:06 ET: see the third sizing block in
+    # AI_CRAWLER_UA_SUBSTRINGS. Each bucket is the operator's OWN declared
+    # purpose, quoted from the URL in its UA and fetched 2026-12-18.
+    "woxasearch":        "search-seo", # woxa.com/bot: "the web search crawler
+                                       # operated by WOXA Corporation LTD",
+                                       # fetching pages "to build an
+                                       # independent web search index" whose
+                                       # results "cite and link directly back
+                                       # to the original source". The page
+                                       # also states "We do not retain or
+                                       # reuse crawled pages to train AI or
+                                       # machine-learning models", so NOT
+                                       # training; and it is an index build,
+                                       # not a per-query answer fetch, so NOT
+                                       # ai-answer -- the same distinction
+                                       # #292 drew for exasearchbot
+    "mirendilbot":       "training",   # crawler.mirendil.dev/bot, operator
+                                       # "Mirendil Research": fetches pages
+                                       # "for scientific research and
+                                       # open-web pretraining corpus
+                                       # curation". "Pretraining corpus" is
+                                       # the operator's own term, so training
+                                       # rather than scraper -- same basis as
+                                       # riverbot above. Signs every request
+                                       # with RFC 9421 web-bot-auth, so the
+                                       # UA claim is cryptographically
+                                       # checkable even though we do not
+                                       # verify it on the request path
     # Charlie ruling 2026-09-23 Wed 13:32 ET: behavioral fingerprint
     # class for generic-browser UAs with a session shape that reads as
     # scraping (no static-asset fetches + high hit count + narrow path
