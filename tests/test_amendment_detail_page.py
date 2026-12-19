@@ -226,9 +226,58 @@ def test_hash_can_wrap_at_phone_width():
 
 
 def test_dated_snapshot_link_is_present():
+    """Link text changed 2026-12-18: "Cite this day" -> "Cite these vote counts
+    (dated snapshot)". The old string is still correct on /amendments, which is
+    a different page and keeps it -- so this assertion is scoped to the detail
+    template, not grep'd across the repo.
+    """
     html = _render()
     assert 'href="/amendments/2026-12-17"' in html
-    assert "Cite this day" in html
+    assert "Cite these vote counts (dated snapshot)" in html
+    assert "Cite this day" not in html, (
+        "the old link text must not survive on this page")
+
+
+def test_cite_link_sits_under_the_two_count_boxes():
+    """Owner placement, 2026-12-18: directly under the two count boxes and
+    ABOVE both the reconciliation line and the chart, so it reads as the
+    citation for those counts rather than for the chart or the xrpl.org
+    reference.
+    """
+    html = _render()
+    i_counts = html.find("data-amend-counts")
+    i_cite = html.find("data-amend-snapshot")
+    i_recon = html.find("data-amend-reconcile")
+    i_chart = html.find("vote-history")
+    assert -1 not in (i_counts, i_cite, i_chart), (i_counts, i_cite, i_chart)
+    assert i_counts < i_cite, "cite must follow the count boxes"
+    assert i_cite < i_chart, "cite must precede the chart"
+    if i_recon != -1:
+        assert i_cite < i_recon, "cite must precede the reconciliation line"
+
+
+def test_cite_link_survives_an_empty_chart_window():
+    """It is outside the chart's if/else on purpose. Four of thirteen
+    amendments have no rounds in a 30d window, and inside that branch the
+    citation would vanish for exactly those pages while the happy path looked
+    perfect.
+    """
+    import app
+    from flask import render_template
+    amend = {"name": "fixCleanup3_5_0",
+             "hash": "7300E101" * 8,
+             "network_vote": {"count": 30, "validations": 34, "needed": 28}}
+    with app.app.test_request_context("/amendments/fixCleanup3_5_0"):
+        html = render_template(
+            "amendment_detail.html", amend=amend, bucket="in_flight",
+            roll_call=None, rc_row=None, history=[],
+            state={"ok": True, "network_votes_source": {}},
+            chart_series=[], chart_range="30d",
+            chart_windows=(("30d", 30), ("90d", 90), ("all", None)),
+            cite={"date": "2026-12-17"})
+    assert "No roll-call rounds recorded in this window." in html
+    assert "Cite these vote counts (dated snapshot)" in html
+    assert 'data-amend-snapshot="2026-12-17"' in html
 
 
 def test_majority_history_entries_render():
