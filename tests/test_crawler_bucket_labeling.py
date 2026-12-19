@@ -99,6 +99,17 @@ OBSERVED = {
         "+https://cs.kakao.com/helps_html/1073213012)",
         "search-seo",
     ),
+    # Charlie go 2026-12-18 20:06 ET. UAs are the exact strings observed in
+    # page_views, not reconstructed. Buckets are each operator's own declared
+    # purpose, fetched 2026-12-18 from the URL in the UA.
+    "woxasearch": (
+        "WoxaSearch/1.0 (+https://woxa.com/bot)",
+        "search-seo",
+    ),
+    "mirendilbot": (
+        "MirendilBot/1.0 (+https://crawler.mirendil.dev/bot)",
+        "training",
+    ),
 }
 
 
@@ -218,12 +229,82 @@ def test_sketchengine_is_not_a_fragment_so_spiderling_keeps_its_label():
 
 
 def test_the_existing_buckets_were_not_disturbed():
-    """Spot-check the four bucket populations against the 2026-12-13 sizes."""
+    """Spot-check the four bucket populations.
+
+    Two counts moved on 2026-12-18 and the bump is the intended change, not a
+    re-baseline to make a red test green: woxasearch joined search-seo and
+    mirendilbot joined training, both from the operator's own declared purpose.
+    ai-answer and scraper are UNCHANGED, which is what still makes this a guard
+    -- an accidental edit that files a new crawler as a citation engine, or
+    quietly moves an existing class, still fails here.
+    """
     from collections import Counter
     sizes = Counter(atrl.CRAWLER_BUCKETS.values())
     assert sizes["ai-answer"] == 24, "ai-answer must stay at 24 classes"
-    assert sizes["training"] == 4, "3 before + riverbot"
-    assert sizes["search-seo"] == 9, "7 + exasearchbot + kakaobot"
+    assert sizes["training"] == 5, "3 before + riverbot + mirendilbot"
+    assert sizes["search-seo"] == 10, "7 + exasearchbot + kakaobot + woxasearch"
     assert sizes["scraper"] == 7, (
         "3 + shapbot + stylecrawl-pilot + spiderling + pircrawl"
     )
+
+
+def test_woxasearch_is_search_seo_not_ai_answer():
+    """WoxaSearch builds an INDEX, so it is search-seo, not ai-answer.
+
+    woxa.com/bot (2026-12-18) calls it "the web search crawler operated by
+    WOXA Corporation LTD", fetching pages "to build an independent web search
+    index" whose results "cite and link directly back to the original source".
+    An index build is not a per-query answer fetch -- the same distinction #292
+    drew for exasearchbot. ai-answer here would inflate the citation metric.
+    """
+    label = atrl.classify_ai_crawler("WoxaSearch/1.0 (+https://woxa.com/bot)")
+    assert label == "woxasearch"
+    assert atrl.bucket_for(label) == "search-seo"
+    assert atrl.bucket_for(label) != "ai-answer"
+
+
+def test_woxasearch_is_not_training_because_its_operator_rules_it_out():
+    """The same page states: "We do not retain or reuse crawled pages to train
+    AI or machine-learning models, for ad targeting, or for user profiling."
+    So training is excluded by the operator's own words, not by inference.
+    """
+    assert atrl.CRAWLER_BUCKETS["woxasearch"] != "training"
+
+
+def test_mirendilbot_is_training_because_its_operator_says_so():
+    """crawler.mirendil.dev/bot (2026-12-18), operator "Mirendil Research":
+    fetches pages "for scientific research and open-web pretraining corpus
+    curation". "Pretraining corpus" is the operator's own term, so training
+    rather than scraper -- same basis as riverbot. scraper would hide a stated
+    training use; ai-answer would misreport it as citation traffic.
+    """
+    label = atrl.classify_ai_crawler(
+        "MirendilBot/1.0 (+https://crawler.mirendil.dev/bot)")
+    assert label == "mirendilbot"
+    assert atrl.bucket_for(label) == "training"
+    assert atrl.bucket_for(label) not in ("scraper", "ai-answer")
+
+
+def test_the_two_new_fragments_are_in_BOTH_dicts():
+    """A bucket entry alone is inert: classify_ai_crawler() only emits a label
+    for a fragment in AI_CRAWLER_UA_SUBSTRINGS, and both of these contain
+    "bot", so without the tuple entry they fall through to UA_CLASS_UNLISTED
+    and bucket_for() is never reached.
+    """
+    for fr in ("woxasearch", "mirendilbot"):
+        assert fr in atrl.AI_CRAWLER_UA_SUBSTRINGS, f"{fr} not in the label source"
+        assert fr in atrl.CRAWLER_BUCKETS, f"{fr} has no bucket"
+
+
+def test_meta_webindexer_and_seranking_are_still_unlabeled():
+    """Deliberately NOT added 2026-12-18: both operator pages were unreachable
+    (seranking 403 Cloudflare, Meta 400), so no bucket could be taken from the
+    operator's own words. meta-webindexer additionally sends 25 distinct UA
+    strings, 24 of them browser UAs with the token appended -- including
+    Chrome 159 and Firefox 159, which do not exist -- so whether the clean form
+    is Meta at all is unsettled. Guard against a future pass adding either on
+    vendor-name inference while those questions are open.
+    """
+    for fr in ("meta-webindexer", "serankingbacklinksbot"):
+        assert fr not in atrl.AI_CRAWLER_UA_SUBSTRINGS, (
+            f"{fr} was labeled without its operator page being read")
