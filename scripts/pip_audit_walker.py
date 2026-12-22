@@ -54,6 +54,21 @@ the alert while that substring appears in the message; new findings
 with different substrings still page. Applies to both check_walker_findings
 and check_walker_failing paths — same escape valve, same fingerprint.
 
+IGNORED_VULNS is a SECOND, narrower escape valve, and the two are not
+interchangeable. A mute hides an alert the walker still raises; an ignore
+stops pip-audit reporting the advisory at all. Use an ignore only for an
+advisory whose vulnerable code path this repo provably cannot reach, and
+only while NO fixed release exists — because an ignore is a standing claim
+that there is nothing to do, and that claim stops being true the moment
+upstream ships a fix.
+
+So every ignore carries its own expiry check: check_ignore_expiry() asks OSV
+on each run whether a `fixed` version now exists for each ignored advisory,
+and reports a FINDING when one does ("ignore EXPIRED"). That finding flows
+through findings_count into the pager exactly like any CVE, so a suppression
+cannot outlive its justification quietly. An ignore that nobody is told has
+expired is indistinguishable from a vulnerability nobody noticed.
+
 Cadence: 604800s (7 days). Launchd StartInterval matches.
 """
 import datetime
@@ -64,6 +79,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from urllib.request import Request, urlopen
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import db
@@ -98,6 +114,133 @@ DEFAULT_VENV_TARGETS = [
 # installs, VCS/URL requirements and `-e .` lines are dropped rather than
 # failing the whole audit.
 _FREEZE_LINE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*==[^\s#]+$")
+
+# ---------------------------------------------------------------- ignores
+#
+# Advisories pip-audit is told to ignore, each with the reason it is safe to
+# ignore AND the condition under which it stops being safe. Read the module
+# docstring before adding one: an ignore is only defensible while the
+# vulnerable code path is unreachable from this repo AND no fixed release
+# exists. check_ignore_expiry() enforces the second half on every run.
+#
+# `valid_while: no_fixed_version` is the only supported condition — the
+# expiry check reads it as "raise a finding as soon as OSV lists a fixed
+# version for this advisory".
+DEFAULT_OSV_TIMEOUT_SEC = 30  # OSV is a small JSON API; this is generous
+OSV_VULN_URL = "https://api.osv.dev/v1/vulns/{vuln_id}"
+_OSV_UA = "xrpldashboard-pip-audit-walker/1.0 (+https://xrpldashboard.com)"
+
+IGNORED_VULNS = [
+    {
+        "id": "GHSA-rr9w-vmjp-9cg9",
+        "aliases": ("CVE-2026-137940",),
+        "package": "pillow",
+        "ignored_on": "2026-12-22",
+        "valid_while": "no_fixed_version",
+        "reason": (
+            "Pillow ImageMath integer div/mod does not guard INT32_MIN / -1, "
+            "which overflows and traps (SIGFPE). Unreachable here: this repo "
+            "imports PIL.ImageMath nowhere (grep: zero hits) and parses no "
+            "TIFF, and the bug needs an ImageMath divide/modulo against a -1 "
+            "operand on a mode-I image from a crafted TIFF. Untrusted image "
+            "bytes DO reach Pillow via scripts/token_icon_walker.py (issuer "
+            "toml icon URLs), but that path only does open/convert/crop/"
+            "resize/save — never ImageMath. Availability-only (CVSS v4 "
+            "VA:H, VC:N/VI:N), i.e. a crashed walker, not data loss. No fixed "
+            "release existed when this was filed: OSV read introduced:0 -> "
+            "last_affected:13.0.0 with no `fixed` event, and 13.0.0 was the "
+            "newest release on PyPI. Upstream fix is merged but unreleased "
+            "(PR python-pillow/Pillow#10641, commit f1d7ae17)."
+        ),
+    },
+]
+
+
+def ignore_flags(entries=None) -> list[str]:
+    """`--ignore-vuln ID` pairs for every registered ignore.
+
+    Appended AFTER `-r <file> --format json` on purpose: the walker's tests
+    locate the audited path with `cmd[cmd.index("-r") + 1]`, so the `-r` and
+    its filename must stay adjacent.
+    """
+    entries = IGNORED_VULNS if entries is None else entries
+    flags: list[str] = []
+    for entry in entries:
+        vuln_id = (entry or {}).get("id")
+        if vuln_id:
+            flags.extend(["--ignore-vuln", vuln_id])
+    return flags
+
+
+def _osv_fetch(vuln_id: str, timeout_sec: int) -> dict:
+    """Fetch one OSV record. The network boundary — stubbed in tests."""
+    req = Request(OSV_VULN_URL.format(vuln_id=vuln_id),
+                  headers={"User-Agent": _OSV_UA})
+    with urlopen(req, timeout=timeout_sec) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def osv_fixed_versions(record: dict) -> list[str]:
+    """Versions named by a `fixed` event in an OSV record.
+
+    `last_affected` is deliberately NOT treated as a fix: it marks the newest
+    version known to be broken, which is the opposite claim. Reading the two
+    as equivalent is exactly how a still-vulnerable pin gets called patched.
+    """
+    fixed: list[str] = []
+    for affected in (record.get("affected") or []):
+        for rng in (affected.get("ranges") or []):
+            for event in (rng.get("events") or []):
+                if isinstance(event, dict) and event.get("fixed"):
+                    fixed.append(str(event["fixed"]))
+    return fixed
+
+
+def check_ignore_expiry(entries=None, timeout_sec: int = DEFAULT_OSV_TIMEOUT_SEC,
+                        fetch=None) -> tuple[bool, int, str]:
+    """Is every registered ignore still justified?
+
+    Returns the walker's usual (ok, findings_count, message) triple:
+
+      ok=True,  n=0  → every ignore still has no fixed release. Green.
+      ok=True,  n>0  → an ignore is STALE: upstream shipped a fix, so the
+          suppression must be removed and the pin bumped. Counted as a
+          finding so it pages through the normal findings path.
+      ok=False, n=0  → the check could not run (OSV unreachable). Reported
+          as an error rather than silence, because "we could not ask" must
+          never render as "nothing to do".
+    """
+    entries = IGNORED_VULNS if entries is None else entries
+    fetch = fetch or _osv_fetch
+    if not entries:
+        return True, 0, "no ignores registered"
+
+    stale: list[str] = []
+    errors: list[str] = []
+    for entry in entries:
+        vuln_id = (entry or {}).get("id") or "<unnamed>"
+        try:
+            record = fetch(vuln_id, timeout_sec)
+        except Exception as exc:  # noqa: BLE001 - any failure is "unchecked"
+            errors.append(f"{vuln_id}=unchecked({type(exc).__name__})")
+            continue
+        if not isinstance(record, dict) or not record:
+            errors.append(f"{vuln_id}=unchecked(empty_record)")
+            continue
+        fixed = osv_fixed_versions(record)
+        if fixed:
+            pkg = (entry or {}).get("package") or "?"
+            stale.append(f"{vuln_id}({pkg})fixed_in={'/'.join(sorted(set(fixed)))}")
+
+    if stale:
+        msg = ("ignore EXPIRED — fixed release exists, remove --ignore-vuln "
+               "and bump the pin: " + "; ".join(stale))
+        if errors:
+            msg += " | " + "; ".join(errors)
+        return True, len(stale), msg
+    if errors:
+        return False, 0, "ignore expiry unchecked: " + "; ".join(errors)
+    return True, 0, f"{len(entries)} ignore(s) active, no fixed release yet"
 
 
 def _parse_venv_targets(spec: str) -> list[tuple[str, str, str | None]]:
@@ -260,7 +403,8 @@ def _audit_requirements_file(requirements: str, pip_audit_bin: str,
 
     try:
         result = subprocess.run(
-            [pip_audit_bin, "-r", requirements, "--format", "json"],
+            [pip_audit_bin, "-r", requirements, "--format", "json",
+             *ignore_flags()],
             capture_output=True,
             text=True,
             timeout=timeout_sec,
@@ -328,6 +472,8 @@ def main() -> int:
     timeout_sec = int(os.environ.get("PIP_AUDIT_TIMEOUT_SEC", DEFAULT_TIMEOUT_SEC))
     freeze_timeout_sec = int(os.environ.get(
         "PIP_AUDIT_FREEZE_TIMEOUT_SEC", DEFAULT_FREEZE_TIMEOUT_SEC))
+    osv_timeout_sec = int(os.environ.get(
+        "PIP_AUDIT_OSV_TIMEOUT_SEC", DEFAULT_OSV_TIMEOUT_SEC))
     venv_targets = _parse_venv_targets(os.environ.get("PIP_AUDIT_VENVS", ""))
 
     db.write_walker_health_start(WALKER_NAME, cadence_seconds=WALKER_CADENCE_SECONDS)
@@ -360,6 +506,20 @@ def main() -> int:
             log.warning("pip-audit %s: %d findings surfaced: %s", label, v_n, v_msg)
         else:
             log.error("pip-audit %s FAIL: %s", label, v_msg)
+
+    # Every ignore we hand pip-audit is a standing claim that there is nothing
+    # to do. Re-test that claim on each run: a released fix turns the ignore
+    # into a finding here, so a suppression cannot quietly outlive its reason.
+    # Not `required` — OSV being unreachable is reported as an error in the
+    # message but must not page as a walker failure.
+    ig_ok, ig_n, ig_msg = check_ignore_expiry(timeout_sec=osv_timeout_sec)
+    results.append(("ignore_expiry", ig_ok, ig_n, ig_msg, False))
+    if ig_ok and ig_n == 0:
+        log.info("pip-audit ignore_expiry PASS: %s", ig_msg)
+    elif ig_ok:
+        log.warning("pip-audit ignore_expiry: %d stale ignore(s): %s", ig_n, ig_msg)
+    else:
+        log.error("pip-audit ignore_expiry UNCHECKED: %s", ig_msg)
 
     ok, n_findings, msg = build_summary(results)
 
