@@ -1533,6 +1533,25 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_pip_audit_walker_venv_freeze.py -q
 
+      # Every --ignore-vuln we hand pip-audit is a standing claim that there
+      # is nothing to do about an advisory. That claim expires the moment
+      # upstream ships a fix, and a suppression that outlives its reason is
+      # indistinguishable from a vulnerability nobody noticed. Own step
+      # because the invariant differs from the freeze audit above: this one
+      # guards the SUPPRESSION mechanism, so a red here should name that and
+      # not point a reader at venv coverage.
+      #
+      # Guards: the ignore actually reaches the pip-audit argv (otherwise the
+      # walker stays red and the ignore did nothing); `last_affected` is never
+      # read as `fixed` (reading it that way is how a still-vulnerable pin
+      # gets called patched); a released fix becomes a FINDING so it pages;
+      # an unreachable OSV reads as "unchecked", never as "nothing to do".
+      # Hermetic: the OSV fetch and every subprocess boundary stubbed.
+      - name: pip_audit_walker ignore expiry (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_pip_audit_ignore_expiry.py -q
+
       # The local CI chain runner must never share an object store with the
       # real repo. 2026-10-27: the old driver ran the chain inside a
       # `git worktree add` linked worktree, which shares the parent's .git.
