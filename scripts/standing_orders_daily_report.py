@@ -129,7 +129,14 @@ def line_geo(cur, ts_s, ts_e) -> str:
                  (f" ({','.join(new_countries)})" if new_countries else ""))
     parts.append(f"{len(new_states)} new US states" +
                  (f" ({','.join(new_states)})" if new_states else ""))
-    parts.append(f"{n_regions} non-US regions")
+    # "new", because the query above is a FIRST-SIGHTING counter: its
+    # HAVING MIN(ts) runs over all history, so a (country, region) pair is
+    # counted only on the day it was first ever seen. Without the word, a
+    # saturating discovery count reads as a collapse in traffic - 2026-12-22
+    # printed "2 non-US regions" on a day with 740 regions actually active
+    # and geoip resolving 100% of rows, and that cost an investigation.
+    # Matches the two sibling parts, which already say "new".
+    parts.append(f"{n_regions} new non-US regions")
     return f"2. Geo: {', '.join(parts)}."
 
 
