@@ -1,0 +1,60 @@
+-- Publish the activation bar, not the stored 80% line.
+--
+-- WHY
+-- ---
+-- /amendments rendered "needs N" as `unl_threshold + 1`. That column holds
+-- rippled's 80% LINE as the tally reconstruction recorded it -- and the tally
+-- stored our upstream's value, which rounds that line UP where rippled's
+--     threshold_ = max(1, (trustedValidations * 80) / 100)
+-- floors it under integer division.
+--
+-- Measured over 822 rows already in amendment_tally_reconstructions, the
+-- stored value is exactly ceil(validations * 0.8):
+--
+--     validations  35 -> 28   (floor 28 -- agrees)
+--     validations  34 -> 28   (floor 27 -- one high)
+--     validations  33 -> 27   (floor 26 -- one high)
+--     validations  32 -> 26   (floor 25 -- one high)
+--
+-- So it tracks the validator count and is NOT pinned to a 35-member basis
+-- (a pinned value would have stored 28 for the 33- and 32-validation rows).
+-- The error shows on every roll call whose 80% is not a whole number -- any
+-- count that is not a multiple of 5 -- and `+1` lands one above that again.
+-- It agreed on 35, which is why every 35-validator day hid it.
+--
+-- On 2026-12-17 fixCleanup3_5_0 was heard by 34 validators with 28 yes: the
+-- stored line read 28 where rippled's is 27, so the bar was 28 and the
+-- amendment PASSED. Rendering threshold+1 published 29 and called a passing
+-- amendment one vote short.
+--
+-- ROOT CAUSE is fixed at the writer: amendment_tally_reconstruct.py now floors
+-- the line itself from the validations heard instead of storing upstream's
+-- rounding. Readers also re-derive the line from validations, so the 822 rows
+-- written before that fix publish rippled's real line without a rewrite.
+--
+-- amendment_majority_history had no validations column at all, so the
+-- templates could not derive the bar even in principle. This adds it.
+--
+-- SAME ROLL CALL (owner ruling 2026-12-25). Every number on a majority line
+-- -- vote_count_at_first, unl_threshold, unl_validations -- comes from the
+-- single tally row at that row's OWN majority window (the most recent roll
+-- call at or before the window close), and the walker writes them as a SET.
+-- An earlier cut took the NEWEST tally row and refreshed only the
+-- validations, which would have stamped fixCleanup3_5_0's 2026-12-17 window
+-- with 2026-12-24's 35 validations and published "25 yes, needs 29 of 35":
+-- three different roll calls in one sentence.
+--
+-- Existing rows are backfilled by migrations/2026_12_25_backfill_*.sql, run
+-- once under owner credentials after this column lands. Until then they
+-- render an em dash rather than a wrong bar -- votes_needed returns None on
+-- unknown input precisely so callers show a dash instead of inventing a
+-- number. Rows whose majority window is still open are also refreshed by the
+-- walker on its next tick (cadence 900s); rows already closed (lost/enabled)
+-- are never re-upserted, which is why the one-off backfill exists.
+--
+-- Additive on a walker-owned table, so the walker runs the same
+-- ADD COLUMN IF NOT EXISTS itself (catalog-checked, lock_timeout 2s) and no
+-- owner-run step is required.
+
+ALTER TABLE amendment_majority_history
+    ADD COLUMN IF NOT EXISTS unl_validations SMALLINT;

@@ -1286,7 +1286,17 @@
           {% elif mh.removed_iso %}
             <span class="maj-plain">
               <strong>{{ _('Lost') }}</strong> <span class="maj-removed" data-iso="{{ mh.removed_iso }}">{{ mh.removed_iso | datetime_to_et_first_html }}</span>:
-              {{ _('support dropped below') }} {{ mh.unl_threshold + 1 }}
+              {# 2026-12-25: the BAR, derived server-side from the validations
+                 actually heard (app._amendment_votes_needed). Was
+                 `mh.unl_threshold + 1`, which reads the stored 80% line --
+                 and upstream rounds that line UP where rippled floors it, so
+                 it is one too high on any roll call whose 80 percent is not a
+                 whole number, with `+1` landing one above that again.
+                 A row with no validations recorded yields None; we render an
+                 em dash, exactly as amendments_permalink.html does for an
+                 unknown bar, rather than introduce a new translatable string
+                 for it (owner ruling 2026-12-25: add no new visible text). #}
+              {{ _('support dropped below') }} {% if mh.votes_needed %}{{ mh.votes_needed }}{% else %}&mdash;{% endif %}
               {# Charlie 2026-09-27: 'for one roll call' is only true when the
                  majority re-formed almost immediately (Batch, same-day). When
                  there is a distinct regained timestamp (mh.regained_iso, set
@@ -1335,7 +1345,19 @@
                  data. The previous 'read from the ledger's Majority entry' label
                  was false. If a count ever lacks a traceable source, the row sets
                  vote_count_at_first to None and no count renders. #}
-              {{ mh.vote_count_at_first }} {{ _('yes') }} · {{ _('needs') }} {{ mh.unl_threshold + 1 }}
+              {# 2026-12-25: needs = derived bar, not unl_threshold + 1.
+                 The 80% line is still shown beside it so the page cites both
+                 the line and the bar it implies.
+
+                 "80% line" is deliberately PLAIN template text, not a _()
+                 string -- byte-identical to the live wording in
+                 amendments_permalink.html line 137. Keeping it outside gettext
+                 is what makes it add no new msgid, and it is why no %% escape
+                 belongs here: Jinja does no %-formatting on literal text, so a
+                 doubled %% would render literally as "80%% line". The %% form
+                 is required only inside _() / %-formatted strings, as in
+                 templates/lending.html. #}
+              {{ mh.vote_count_at_first }} {{ _('yes') }}{% if mh.votes_needed %} · {{ _('needs') }} {{ mh.votes_needed }}{% if mh.unl_validations %} {{ _('of') }} {{ mh.unl_validations }}{% endif %}{% endif %}{% if mh.unl_threshold %} · 80% line {{ mh.unl_threshold }}{% endif %}
               · <span class="dim">{{ _('source: XRPL Foundation daily vote data') }}</span>
               {% endif %}
             </div>
@@ -1681,7 +1703,15 @@
               <strong>{{ _('Trusted-validator vote:') }}</strong>
               <strong>{{ nv.count }}/{{ nv.validations }}</strong>
               {{ _('yes') }}
-              ({{ _('needs') }} {{ nv.needed if nv.needed is defined else nv.threshold + 1 }} {{ _('of') }} {{ nv.validations }}; ~{{ pct }}% {{ _('support') }}).
+              {# 2026-12-25: the `nv.threshold + 1` fallback was the same defect
+                 as the majority-history renders -- it publishes the stored 80%
+                 line plus one, which overstates the bar whenever fewer than 35
+                 validators were heard, and breaks outright on a 1-validator UNL
+                 where rippled switches to `>=`. amendments_network_votes now
+                 derives nv.needed from the validations it heard (thr_den), so
+                 there is nothing left to fall back TO: if it is absent the bar
+                 is genuinely underivable and we omit it rather than guess. #}
+              ({% if nv.needed is defined and nv.needed %}{{ _('needs') }} {{ nv.needed }} {{ _('of') }} {{ nv.validations }}; {% endif %}~{{ pct }}% {{ _('support') }}).
               {% if is_stale %}
                 <strong style="color: #c99a2e;">{{ _('(stale)') }}</strong>
               {% endif %}

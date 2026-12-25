@@ -2877,3 +2877,26 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amendment_vote_chart.py -q
+
+      # 2026-12-25: the published "votes needed" must be DERIVED from the
+      # validations actually heard, never `stored_threshold + 1`.
+      #
+      # Our upstreams round the 80 percent line UP where rippled's
+      # AmendmentSet::threshold_ floors it (integer division), so the stored
+      # threshold is one too high on every roll call whose 80 percent is not a
+      # whole number -- any validator count that is not a multiple of 5 -- and
+      # `+1` lands one above that again. It is NOT pinned to a 35-member basis:
+      # 33 validations stores 27 and 32 stores 26, which a pinned value could
+      # not do. fixCleanup3_5_0 was heard by 34 with 28 yes on 2026-12-17 and
+      # PASSED on-ledger at 20:28:50 UTC, while the pages published "needs 29".
+      # 34 validations is the discriminating case: old and new agree on 35 (29
+      # both ways), which is why this survived every 35-validator day.
+      #
+      # This job also pins the two rules that came out of the 2026-12-25
+      # review: the tally writer floors the line at the source, and every
+      # number on a majority line comes from the roll call at that row's own
+      # majority window rather than the newest tally.
+      - name: amendment bar derived from validations heard (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_amendment_needed_from_validations.py -q

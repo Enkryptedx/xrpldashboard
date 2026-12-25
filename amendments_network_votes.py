@@ -36,6 +36,13 @@ import time
 
 import httpx
 
+# The one definition of the activation bar, shared with the signed leaves and
+# /amendments. Pure stdlib, no DB or network, so a module-level import is safe
+# here (app.py imports it lazily only because it sits in a render path that
+# must never 500).
+from amendment_threshold import eighty_percent_line as _eighty_percent_line
+from amendment_threshold import votes_needed as _votes_needed
+
 ENDPOINT = os.environ.get(
     "NETWORK_VOTES_ENDPOINT",
     "https://data.xrpl.org/v1/network/amendments/vote/main",
@@ -174,18 +181,53 @@ def _parse_amendments(payload: dict, source_url: str, fetched_iso: str) -> dict:
         if not isinstance(hash_id, str) or not hash_id:
             continue
 
-        # `threshold` is rippled's AmendmentSet::threshold_ (trusted*80/100,
-        # integer division; VHS reports the same number). rippled requires
-        # yes votes STRICTLY GREATER than it — with 35 trusted validators the
-        # threshold is 28 and a majority needs 29; 28 loses it. Confirmed
-        # against our own record: PermissionDelegationV1_1 sat at 28/35 and
-        # lost its majority at flag ledger 107181569 (2026-09-23). `needed`
-        # is the human number the page shows.
+        # `threshold` is rippled's AmendmentSet::threshold_ --
+        # max(1, (trustedValidations * 80) / 100) with INTEGER DIVISION, i.e.
+        # FLOOR. rippled requires yes votes STRICTLY GREATER than it, so with
+        # 35 trusted validators the line is 28 and a majority needs 29; 28
+        # loses it. Confirmed against our own record: PermissionDelegationV1_1
+        # sat at 28/35 and lost its majority at flag ledger 107181569
+        # (2026-09-23).
+        #
+        # ROOT CAUSE, corrected 2026-12-25. The aggregator does NOT report the
+        # same number: it rounds the line UP where rippled floors it. Measured
+        # over 822 stored tally rows, upstream's threshold is exactly
+        # ceil(validations * 0.8) at every validator count we have seen --
+        #
+        #     validations  35 -> 28   (floor 28, ceil 28  -- agree)
+        #     validations  34 -> 28   (floor 27, ceil 28  -- upstream high)
+        #     validations  33 -> 27   (floor 26, ceil 27  -- upstream high)
+        #     validations  32 -> 26   (floor 25, ceil 26  -- upstream high)
+        #
+        # So it tracks the validator count rather than being pinned to a
+        # 35-member basis (an earlier reading of this bug said "pinned to /35",
+        # which the 33 -> 27 and 32 -> 26 rows disprove -- a pinned value would
+        # have stored 28 for both). The practical effect is the same size of
+        # error but a different shape: upstream is one too high on every roll
+        # call whose 80 percent is not a whole number, i.e. any validator count
+        # that is not a multiple of 5, and `threshold + 1` then lands one above
+        # that again.
+        #
+        # fixCleanup3_5_0 was heard by 34 with 28 yes on 2026-12-17 and PASSED
+        # on-ledger at 20:28:50 UTC, while the pages published "needs 29".
+        #
+        # We therefore FLOOR the line ourselves from the validations heard and
+        # store that, rather than trusting upstream's rounding. Everything the
+        # page cites as the "80 percent line" is this derived value, so the
+        # line and the bar can no longer disagree. Deriving it also fixes the
+        # 1-validator case, where rippled switches to `>=` and a bare +1 would
+        # demand 2 of 1.
+        _line = _eighty_percent_line(thr_den)
         out[hash_id.upper()] = {
             "count": unl_yes,
             "validations": thr_den,
-            "threshold": thr_num,
-            "needed": thr_num + 1,
+            # rippled's real floored line, NOT upstream's ceil'd `thr_num`.
+            "threshold": _line,
+            # What upstream actually said, kept only so a drift between their
+            # rounding and rippled's stays observable instead of silent.
+            "threshold_upstream": thr_num,
+            "needed": (_votes_needed(_line, thr_den)
+                       if _line is not None else None),
             "as_of_iso": fetched_iso,
             "source_url": source_url,
         }
