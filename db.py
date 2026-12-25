@@ -827,7 +827,8 @@ CREATE TABLE IF NOT EXISTS amendment_majority_history (
     enabled_close_time     BIGINT,
     enabled_iso            TEXT,
     vote_count_at_first    SMALLINT,          -- UNL votes when first observed (from tally reconstructions, best-effort)
-    unl_threshold          SMALLINT,
+    unl_threshold          SMALLINT,          -- rippled's raw 80% LINE as the tally recorded it (NOT the votes needed)
+    unl_validations        SMALLINT,          -- trusted validations HEARD for that same tally row; votes_needed is derived from this
     source                 TEXT   NOT NULL DEFAULT 'own_node_flag_ledger',
     updated_at_iso         TEXT   NOT NULL,
     PRIMARY KEY (amendment_hash, majority_close_time)
@@ -839,6 +840,13 @@ ALTER TABLE amendment_majority_history ADD COLUMN IF NOT EXISTS enabled_iso     
 -- 2026-10-08: EnableAmendment pseudo-tx hash; when present, enabled_* are the TRUE enable
 -- ledger/time (not the first ledger our walker observed). See migrations/2026_10_08_*.
 ALTER TABLE amendment_majority_history ADD COLUMN IF NOT EXISTS enabled_tx_hash     TEXT;
+-- 2026-12-25: the validations the tally actually heard, so the published
+-- "votes needed" is derived per rippled's rule instead of read off
+-- unl_threshold + 1. unl_threshold is pinned to a 35-member UNL basis, so on a
+-- 34-validation day it stores 28 where the real 80% line is 27 — publishing
+-- threshold+1 then overstates the bar by one. See
+-- migrations/2026_12_25_amendment_majority_history_validations.sql.
+ALTER TABLE amendment_majority_history ADD COLUMN IF NOT EXISTS unl_validations     SMALLINT;
 CREATE INDEX IF NOT EXISTS amendment_majority_history_name_idx
     ON amendment_majority_history (amendment_name, majority_close_time DESC);
 CREATE INDEX IF NOT EXISTS amendment_majority_history_active_idx

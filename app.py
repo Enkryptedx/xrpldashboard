@@ -8270,6 +8270,37 @@ def _amendment_vote_series(amendment_hash, days):
         return []
 
 
+def _amendment_votes_needed(threshold, validations):
+    """The ACTIVATION BAR for a majority-history row, or None if underivable.
+
+    Thin wrapper over amendment_threshold.votes_needed so /amendments and the
+    dated permalinks share one definition with the signed leaves. Imported
+    lazily and guarded because this runs inside the render path for a page
+    that must never 500 on a helper import.
+
+    Returning None is a feature: every row written before unl_validations
+    existed has no validations, and the templates render no bar at all for
+    those rather than the wrong one. That is the whole point of the change --
+    `unl_threshold + 1` always produced a number, and on a sub-35-validation
+    roll call that number was one too high.
+
+    The LINE is re-derived from `validations` rather than taken from the
+    stored `threshold`, because that stored value is the defect: the tally
+    writes it against a 35-member UNL basis, so on a 34-validation roll call it
+    reads 28 where rippled's own max(1, (34*80)/100) is 27. Passing the stored
+    28 to votes_needed() would return 29 and reproduce the bug one layer down.
+    `threshold` is accepted only so callers can log what was stored.
+    """
+    try:
+        from amendment_threshold import eighty_percent_line, votes_needed
+        line = eighty_percent_line(validations)
+        if line is None:
+            return None
+        return votes_needed(line, validations)
+    except Exception:  # noqa: BLE001 - render-killer guard
+        return None
+
+
 def _load_amendment_majority_history():
     """Return per-amendment majority epochs (gained/lost/regained) from
     amendment_majority_history, newest-first, grouped by amendment.
@@ -8302,7 +8333,7 @@ def _load_amendment_majority_history():
                        removed_seen_ledger, removed_close_time,
                        correction_note, majority_close_time,
                        enabled_seen_ledger, enabled_close_time, enabled_iso,
-                       enabled_tx_hash
+                       enabled_tx_hash, unl_validations
                   FROM amendment_majority_history
                  ORDER BY amendment_name NULLS LAST,
                           majority_close_time DESC
@@ -8329,7 +8360,28 @@ def _load_amendment_majority_history():
                     # point; NULL => first ledger our walker observed it in.
                     "enabled_tx_hash": r[17] if len(r) > 17 else None,
                     "vote_count_at_first": r[6],
+                    # Raw 80% LINE as the tally recorded it. Kept as-is so the
+                    # page can still cite what rippled stored.
                     "unl_threshold": r[7],
+                    # 2026-12-25: the validations that line was measured
+                    # against, and the ACTIVATION BAR derived from the pair.
+                    #
+                    # The templates used to render `unl_threshold + 1`. That
+                    # column is pinned to a 35-member UNL basis, so on a
+                    # 34-validation day it stores 28 where rippled's own
+                    # max(1, (validations*80)/100) gives 27 -- and the bar is
+                    # 28, not 29. fixCleanup3_5_0 was heard by 34 validators on
+                    # 2026-12-17 with 28 yes and PASSED on-ledger at 20:28:50
+                    # UTC; threshold+1 would have published it one vote short.
+                    #
+                    # Derived here, once, server-side, so both renders on this
+                    # page and the dated permalink cite the same number. None
+                    # when validations is unknown (every row predating the
+                    # column) -- the templates then show no bar rather than a
+                    # wrong one.
+                    "unl_validations": r[18] if len(r) > 18 else None,
+                    "votes_needed": _amendment_votes_needed(
+                        r[7], r[18] if len(r) > 18 else None),
                     # Charlie ruling 2026-09-25: every gained/lost/regained row
                     # shows the FLAG-LEDGER index + its close time, never poll
                     # wall-clock. These are the on-ledger anchors for each

@@ -2877,3 +2877,17 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amendment_vote_chart.py -q
+
+      # 2026-12-25: the published "votes needed" must be DERIVED from the
+      # validations actually heard, never `stored_threshold + 1`. Both of our
+      # upstreams pin that threshold to a 35-member UNL basis, so on a roll call
+      # heard by fewer than 35 validators it is one too high and `+1` lands one
+      # above that again. fixCleanup3_5_0 was heard by 34 with 28 yes on
+      # 2026-12-17 and PASSED on-ledger at 20:28:50 UTC, while the pages
+      # published "needs 29". 34 validations is the discriminating case: old and
+      # new agree on 35 (29 both ways), which is why this survived every
+      # 35-validator day.
+      - name: amendment bar derived from validations heard (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_amendment_needed_from_validations.py -q

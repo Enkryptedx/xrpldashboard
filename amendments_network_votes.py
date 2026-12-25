@@ -36,6 +36,13 @@ import time
 
 import httpx
 
+# The one definition of the activation bar, shared with the signed leaves and
+# /amendments. Pure stdlib, no DB or network, so a module-level import is safe
+# here (app.py imports it lazily only because it sits in a render path that
+# must never 500).
+from amendment_threshold import eighty_percent_line as _eighty_percent_line
+from amendment_threshold import votes_needed as _votes_needed
+
 ENDPOINT = os.environ.get(
     "NETWORK_VOTES_ENDPOINT",
     "https://data.xrpl.org/v1/network/amendments/vote/main",
@@ -181,11 +188,26 @@ def _parse_amendments(payload: dict, source_url: str, fetched_iso: str) -> dict:
         # against our own record: PermissionDelegationV1_1 sat at 28/35 and
         # lost its majority at flag ledger 107181569 (2026-09-23). `needed`
         # is the human number the page shows.
+        # 2026-12-25: `needed` is now DERIVED from the validations actually
+        # heard, not `thr_num + 1`.
+        #
+        # The aggregator's reported threshold is pinned to a 35-member UNL
+        # basis, so on a roll call heard by 34 validators it still reports 28
+        # where rippled's own max(1, (34*80)/100) is 27 -- making the bar 28,
+        # not 29. fixCleanup3_5_0 was heard by 34 on 2026-12-17 with 28 yes and
+        # PASSED on-ledger at 20:28:50 UTC; `thr_num + 1` published it one vote
+        # short. Re-deriving the line from thr_den also fixes the 1-validator
+        # case, where rippled switches to `>=` and a bare +1 demands 2 of 1.
+        #
+        # `threshold` keeps reporting what the aggregator said, so the page can
+        # still cite the raw line beside the bar.
+        _line = _eighty_percent_line(thr_den)
         out[hash_id.upper()] = {
             "count": unl_yes,
             "validations": thr_den,
             "threshold": thr_num,
-            "needed": thr_num + 1,
+            "needed": (_votes_needed(_line, thr_den)
+                       if _line is not None else None),
             "as_of_iso": fetched_iso,
             "source_url": source_url,
         }

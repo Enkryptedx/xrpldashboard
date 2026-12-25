@@ -1286,7 +1286,14 @@
           {% elif mh.removed_iso %}
             <span class="maj-plain">
               <strong>{{ _('Lost') }}</strong> <span class="maj-removed" data-iso="{{ mh.removed_iso }}">{{ mh.removed_iso | datetime_to_et_first_html }}</span>:
-              {{ _('support dropped below') }} {{ mh.unl_threshold + 1 }}
+              {# 2026-12-25: the BAR, derived server-side from the validations
+                 actually heard (app._amendment_votes_needed). Was
+                 `mh.unl_threshold + 1`, which reads the stored 80% LINE --
+                 pinned to a 35-member UNL basis, so one too high on any roll
+                 call heard by fewer than 35 validators. A row with no
+                 validations recorded yields None, and we say "the bar"
+                 rather than printing a number we cannot stand behind. #}
+              {{ _('support dropped below') }} {% if mh.votes_needed %}{{ mh.votes_needed }}{% else %}{{ _('the activation bar') }}{% endif %}
               {# Charlie 2026-09-27: 'for one roll call' is only true when the
                  majority re-formed almost immediately (Batch, same-day). When
                  there is a distinct regained timestamp (mh.regained_iso, set
@@ -1335,7 +1342,10 @@
                  data. The previous 'read from the ledger's Majority entry' label
                  was false. If a count ever lacks a traceable source, the row sets
                  vote_count_at_first to None and no count renders. #}
-              {{ mh.vote_count_at_first }} {{ _('yes') }} · {{ _('needs') }} {{ mh.unl_threshold + 1 }}
+              {# 2026-12-25: needs = derived bar, not unl_threshold + 1. The
+                 raw 80% line is still shown beside it so the page cites what
+                 rippled stored as well as the bar that line implies. #}
+              {{ mh.vote_count_at_first }} {{ _('yes') }}{% if mh.votes_needed %} · {{ _('needs') }} {{ mh.votes_needed }}{% if mh.unl_validations %} {{ _('of') }} {{ mh.unl_validations }}{% endif %}{% endif %}{% if mh.unl_threshold %} · {{ _('majority line') }} {{ mh.unl_threshold }}{% endif %}
               · <span class="dim">{{ _('source: XRPL Foundation daily vote data') }}</span>
               {% endif %}
             </div>
@@ -1681,7 +1691,15 @@
               <strong>{{ _('Trusted-validator vote:') }}</strong>
               <strong>{{ nv.count }}/{{ nv.validations }}</strong>
               {{ _('yes') }}
-              ({{ _('needs') }} {{ nv.needed if nv.needed is defined else nv.threshold + 1 }} {{ _('of') }} {{ nv.validations }}; ~{{ pct }}% {{ _('support') }}).
+              {# 2026-12-25: the `nv.threshold + 1` fallback was the same defect
+                 as the majority-history renders -- it publishes the stored 80%
+                 line plus one, which overstates the bar whenever fewer than 35
+                 validators were heard, and breaks outright on a 1-validator UNL
+                 where rippled switches to `>=`. amendments_network_votes now
+                 derives nv.needed from the validations it heard (thr_den), so
+                 there is nothing left to fall back TO: if it is absent the bar
+                 is genuinely underivable and we omit it rather than guess. #}
+              ({% if nv.needed is defined and nv.needed %}{{ _('needs') }} {{ nv.needed }} {{ _('of') }} {{ nv.validations }}; {% endif %}~{{ pct }}% {{ _('support') }}).
               {% if is_stale %}
                 <strong style="color: #c99a2e;">{{ _('(stale)') }}</strong>
               {% endif %}

@@ -218,12 +218,23 @@ def classify_departures(open_rows, present_keys, enabled_hashes):
 
 
 def _vote_at(cur, amendment_hash):
-    """Best-effort UNL vote count + threshold from the most recent
-    tally reconstruction for this amendment (informational only)."""
+    """Best-effort UNL votes + 80% line + validations HEARD, from the most
+    recent tally reconstruction for this amendment.
+
+    All three come from ONE row on purpose. `unl_threshold` is the raw 80%
+    line as the tally recorded it, and the published "votes needed" is derived
+    from it against `unl_validations` (amendment_threshold.votes_needed). Were
+    the validations read from a different row, the pair could describe two
+    different roll calls and the derived bar would be wrong in a way nothing
+    on the page could reveal.
+
+    Returns (votes, threshold, validations); any element may be None, and a
+    None validations makes the bar underivable rather than guessable.
+    """
     try:
         cur.execute(
             """
-            SELECT unl_votes_count, unl_threshold
+            SELECT unl_votes_count, unl_threshold, unl_validations
               FROM amendment_tally_reconstructions
              WHERE amendment_hash = %s
              ORDER BY as_of_date DESC
@@ -232,9 +243,9 @@ def _vote_at(cur, amendment_hash):
             (amendment_hash,),
         )
         row = cur.fetchone()
-        return (row[0], row[1]) if row else (None, None)
+        return (row[0], row[1], row[2]) if row else (None, None, None)
     except Exception:  # noqa: BLE001
-        return (None, None)
+        return (None, None, None)
 
 
 def run(ledger_index="validated", dry_run=False):
@@ -313,9 +324,45 @@ def run(ledger_index="validated", dry_run=False):
                     ddl_deferred = True
                     print(f"[majority_walker] enabled_tx_hash DDL deferred "
                           f"({type(e).__name__}); continuing with upserts")
+
+            # 2026-12-25: same catalog-first shape for unl_validations.
+            #
+            # Deliberately SECOND. test_run_checks_the_catalog_before_any_ddl
+            # pins the FIRST statement of the tick to the enabled_tx_hash
+            # catalog read, and that guard is about the contract "never park an
+            # ACCESS EXCLUSIVE lock in front of /amendments readers" -- which
+            # this block honours identically. Putting this one first passed its
+            # own catalog check but renamed the column in that assertion, so the
+            # guard failed on correct code. Ordering around it keeps the
+            # existing test intact rather than re-baselining it.
+            #
+            # Unlike enabled_tx_hash, the upserts below DO write this column,
+            # so a deferral costs this tick's validations -- the row still
+            # lands, the bar just stays underivable until the next tick -- and
+            # never the tick itself.
+            cur.execute(
+                "SELECT 1 FROM information_schema.columns "
+                " WHERE table_name = 'amendment_majority_history' "
+                "   AND column_name = 'unl_validations'"
+            )
+            have_validations_col = cur.fetchone() is not None
+            if not have_validations_col:
+                try:
+                    cur.execute("SET LOCAL lock_timeout = '2s'")
+                    cur.execute(
+                        "ALTER TABLE amendment_majority_history "
+                        "ADD COLUMN IF NOT EXISTS unl_validations SMALLINT"
+                    )
+                    have_validations_col = True
+                except Exception as e:  # noqa: BLE001 — deferred, not broken
+                    conn.rollback()
+                    ddl_deferred = True
+                    print(f"[majority_walker] unl_validations DDL deferred "
+                          f"({type(e).__name__}); upserts continue without it")
+
             # 1) upsert present majorities
             for h, name, close_time, act_close in upserts:
-                vc, thr = _vote_at(cur, h)
+                vc, thr, val = _vote_at(cur, h)
                 cur.execute(
                     """
                     INSERT INTO amendment_majority_history (
@@ -324,10 +371,10 @@ def run(ledger_index="validated", dry_run=False):
                         activation_eta_close, activation_eta_iso,
                         first_seen_ledger, first_seen_close_time, first_seen_iso,
                         last_seen_ledger, last_seen_close_time, last_seen_iso,
-                        vote_count_at_first, unl_threshold,
+                        vote_count_at_first, unl_threshold, unl_validations,
                         source, updated_at_iso
                     ) VALUES (
-                        %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+                        %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
                     )
                     ON CONFLICT (amendment_hash, majority_close_time) DO UPDATE SET
                         amendment_name = COALESCE(EXCLUDED.amendment_name,
@@ -335,14 +382,22 @@ def run(ledger_index="validated", dry_run=False):
                         last_seen_ledger     = EXCLUDED.last_seen_ledger,
                         last_seen_close_time = EXCLUDED.last_seen_close_time,
                         last_seen_iso        = EXCLUDED.last_seen_iso,
-                        updated_at_iso       = EXCLUDED.updated_at_iso
+                        updated_at_iso       = EXCLUDED.updated_at_iso,
+                        -- 2026-12-25: backfill the validations on an existing
+                        -- row the first time this walker sees it again, so
+                        -- rows written before the column existed stop
+                        -- rendering no bar. COALESCE keeps a known value
+                        -- rather than letting a tally gap blank it out.
+                        unl_validations      = COALESCE(
+                            EXCLUDED.unl_validations,
+                            amendment_majority_history.unl_validations)
                     """,
                     (
                         h, name, close_time, _iso(close_time),
                         act_close, _iso(act_close),
                         lidx, lclose, _iso(lclose),
                         lidx, lclose, _iso(lclose),
-                        vc, thr,
+                        vc, thr, val,
                         "own_node_flag_ledger", now_iso,
                     ),
                 )

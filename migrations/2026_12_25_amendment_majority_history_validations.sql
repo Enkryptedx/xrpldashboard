@@ -1,0 +1,31 @@
+-- Publish the activation bar, not the stored 80% line.
+--
+-- WHY
+-- ---
+-- /amendments rendered "needs N" as `unl_threshold + 1`. That column holds
+-- rippled's raw 80% LINE as the tally reconstruction recorded it, and the
+-- tally pins it to a 35-member UNL basis rather than the validations it
+-- actually heard. On 2026-12-17 fixCleanup3_5_0 was heard by 34 validators:
+-- the stored line read 28, while rippled's own
+--     threshold_ = max(1, (trustedValidations * 80) / 100)
+-- gives (34*80)/100 = 27 under integer division, so the bar was 28 and the
+-- amendment PASSED. Rendering threshold+1 published 29 and would have called
+-- a passing amendment one vote short.
+--
+-- amendment_majority_history had no validations column at all, so the
+-- templates could not derive the bar even in principle. This adds it; the
+-- walker fills it from the SAME tally row it already reads the threshold
+-- from, so the pair can never disagree.
+--
+-- FORWARD-ONLY. Existing rows stay NULL and the surfaces render no bar for
+-- them rather than the wrong one -- amendment_threshold.votes_needed returns
+-- None on unknown input precisely so callers show a dash instead of
+-- inventing a number. The walker backfills a row's validations the next time
+-- it upserts that majority window.
+--
+-- Additive on a walker-owned table, so the walker runs the same
+-- ADD COLUMN IF NOT EXISTS itself (catalog-checked, lock_timeout 2s) and no
+-- owner-run step is required.
+
+ALTER TABLE amendment_majority_history
+    ADD COLUMN IF NOT EXISTS unl_validations SMALLINT;
