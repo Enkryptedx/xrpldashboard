@@ -537,7 +537,43 @@ class TestFileInvariants:
         # aixrp is deliberately left alone -- untiered, unhidden, still
         # labelled `source cited - could not confirm`, which is the one entry
         # that wording is actually true of.
-        assert n == 294
+        #
+        # 294 -> 313 on 2026-12-25, +19, measured as the suppressed-key delta
+        # against origin/main. The anchor #21 gate-5 carve-out surfaced 19
+        # walker-discovered entries, ALL of them undecided (`suppressed` unset,
+        # so all 19 would have rendered), plus one pre-existing entry the
+        # new-entry scan is structurally blind to. Owner decisions:
+        #
+        #   +8  bulk_serial_mint_unreviewed -- GRN07/GRN08/NTS18/NTS19/NTS20/
+        #       FIT28 on the standard cluster sentence; TOSB31 on a DISTINCT
+        #       sentence because its name ('TERRE07') does NOT equal its
+        #       ticker, so it cannot borrow the cluster's name-equals-ticker
+        #       predicate; and FRG07, the pre-existing sibling that carried a
+        #       literal `false` rather than a reason while 82 siblings around
+        #       it were suppressed -- found by the whole-issuer sweep, not by
+        #       the added-keys diff, which is blind in that direction.
+        #   +6  owner_suppressed_unreviewed -- IPR/PTS/PIG/CAM/PKM/PILINV,
+        #       no first-party evidence of any kind at an undomained issuer.
+        #   +2  impersonation_risk_pending_review -- LTT (third-party
+        #       automotive marque + RWA claim) and CSDDQ3 (named statutory
+        #       fund + a central-securities-depository registration claim).
+        #       This is the ONLY class is_withheld() acts on, so these two are
+        #       the only rows whose NAME is replaced by WITHHELD_LABEL.
+        #   +2  placeholder_unfinished_issuance -- FRST, TKNNN.
+        #   +1  self_declared_test -- TEST.
+        #
+        # XRPL is NOT in this delta: it was decided VISIBLE at `toml` tier on a
+        # fully reciprocated two-way citation, so it carries no suppressed key.
+        #
+        # The TEST and PTS display collisions are deliberately NOT decided:
+        # the same display strings are held by two other issuers the owner has
+        # not been shown, and deciding them silently would make the diff wider
+        # than the decision given. They stay unset and are raised separately.
+        #
+        # Counted, not re-baselined: the per-entry suppression assertions in
+        # tests/test_display_labelled.py are unchanged and still pass, so the
+        # only thing that moved is this total, by exactly the 19 decisions.
+        assert n == 313
 
     def test_review_markers_still_three(self, raw):
         """This PR must not disturb the XRP NFT / XRP+ / XRP3D hold."""

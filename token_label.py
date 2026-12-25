@@ -345,6 +345,13 @@ def lp_pair_label(entry) -> str | None:
     return "/".join(names) if len(names) == 2 else None
 
 
+# 2026-12-25: optional per-entry project name, rendered by display_labelled()
+# in the qualifier slot when (and only when) that slot is otherwise empty.
+# For a ticker that is not the project's name -- XRPL vs "XRPL.systems" --
+# `name` could not do this job: no token surface has a `.name` print site, so
+# that field renders nowhere and the row showed the bare ticker.
+DISPLAY_SUFFIX = "display_suffix"
+
 IMPERSONATION_REASON = "impersonation_risk_pending_review"
 WITHHELD_LABEL = "name withheld \u00b7 under review"
 LABEL_UNVERIFIED = "unverified"
@@ -518,7 +525,27 @@ def display_labelled(entry: dict, collision_note: str | None = None,
     # tier says nothing, so the two can never stack on one row.
     trust = label_for(entry) or source_label(entry, short=short)
     qualifier = merge_qualifiers(trust, collision_note)
-    return f"{name} \u00b7 {qualifier}" if qualifier else name
+    if qualifier:
+        return f"{name} \u00b7 {qualifier}"
+    # 2026-12-25: optional project-name suffix, for an entry whose TICKER is
+    # not its name. Added for XRPL / "XRPL.systems": a `toml`-tier classic
+    # currency renders BARE by the caveat ladder, so the project name was
+    # stored in `name` and printed by nothing -- /tokens, /token and /pools
+    # all read this chokepoint and none of them has a `.name` print site, so
+    # the field was dead and the row showed the bare ticker `XRPL`.
+    #
+    # It fills the qualifier slot ONLY when no qualifier exists, so it can
+    # never displace, dilute or sit beside a trust caveat or a collision
+    # warning -- a suffix must never be able to push a "not Ripple's RLUSD"
+    # off a row. That also keeps it structurally unreachable for every
+    # suppressed, tiered-below-top and collision-flagged entry.
+    #
+    # `currency_display` stays pristine either way: _resolve_display_label_to_hex
+    # matches on it to resolve shareable /token/<ticker>/<issuer> URLs.
+    suffix = entry.get(DISPLAY_SUFFIX)
+    if suffix and isinstance(suffix, str) and suffix != name:
+        return f"{name} \u00b7 {suffix}"
+    return name
 
 
 def render_decision(entry: dict) -> tuple[bool, str | None]:
