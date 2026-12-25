@@ -3,10 +3,22 @@
 WHY THIS FILE EXISTS
 --------------------
 Four surfaces computed the activation bar as `stored_threshold + 1`. That
-stored threshold is rippled's raw 80% LINE as an upstream recorded it, and
-both of our upstreams pin it to a 35-member UNL basis — so on a roll call
-heard by fewer than 35 validators it is one too high, and `+1` publishes a bar
-one above that again.
+stored threshold is rippled's 80% LINE as an upstream recorded it — and our
+upstreams round that line UP where rippled's AmendmentSet::threshold_ floors
+it (integer division).
+
+Measured over 822 rows of amendment_tally_reconstructions, the stored value is
+exactly ceil(validations * 0.8):
+
+    validations  35 -> 28   (floor 28 -- agrees)
+    validations  34 -> 28   (floor 27 -- one high)
+    validations  33 -> 27   (floor 26 -- one high)
+    validations  32 -> 26   (floor 25 -- one high)
+
+So it TRACKS the validator count; it is not pinned to a 35-member basis, which
+the 33 -> 27 and 32 -> 26 rows disprove. The bar is wrong on every roll call
+whose 80% is not a whole number — any count that is not a multiple of 5 — and
+`+1` publishes one above that again.
 
 The case that proves it is real, not theoretical:
 
@@ -60,13 +72,13 @@ def test_bar_is_derived_from_validations_heard(validations, line, needed):
 def test_thirty_four_is_where_old_and_new_visibly_differ():
     """Guards the discriminating case as a property, not a constant.
 
-    Feeding the STORED (pinned-to-35) threshold into votes_needed reproduces
-    the bug one layer down -- it returns 29. Re-deriving the line from the 34
+    Feeding the STORED (rounded-up) threshold into votes_needed reproduces the
+    bug one layer down -- it returns 29. Re-deriving the line from the 34
     validations actually heard returns 28. This asserts the two disagree, so
     the test cannot silently pass if someone reverts to the stored value.
     """
-    stored_pinned_threshold = 28          # what the upstream recorded for /34
-    wrong = at.votes_needed(stored_pinned_threshold, 34)
+    stored_rounded_up_threshold = 28      # what the upstream recorded for /34
+    wrong = at.votes_needed(stored_rounded_up_threshold, 34)
     right = at.votes_needed(at.eighty_percent_line(34), 34)
     assert wrong == 29
     assert right == 28
@@ -97,12 +109,36 @@ def test_parser_derives_needed_for_a_34_validation_day():
         "https://example.invalid/amendments", "2026-12-17T20:28:50Z")
     entry = out["7300E10109D19BF1E87ACE63D3A79CD4ED6B9851C37D93ED94DE9BD41CF56835"]
     assert entry["validations"] == 34
-    # The raw line the upstream reported is still carried, unchanged.
-    assert entry["threshold"] == 28
-    # ...but the BAR is derived, and on /34 that is 28 -- the old
-    # `thr_num + 1` published 29 here.
+    # 2026-12-25 root-cause fix: `threshold` is now rippled's REAL floored
+    # line, not the upstream's rounded-up 28. Everything the page cites as the
+    # "80% line" is this value, so the line and the bar cannot disagree.
+    assert entry["threshold"] == 27
+    # Upstream's own number is kept only so the drift stays observable.
+    assert entry["threshold_upstream"] == 28
+    # ...and the BAR on /34 is 28 -- the old `thr_num + 1` published 29 here.
     assert entry["needed"] == 28
     assert entry["count"] == 28
+
+
+def test_parser_floors_the_line_instead_of_trusting_upstream_rounding():
+    """ROOT CAUSE guard: upstream ceil must never reach a stored/published line.
+
+    Every non-multiple-of-5 validator count is a case where upstream rounds up
+    and rippled floors. If `threshold` ever equals ceil() again, the stored
+    history and the "80% line" on the page both go one too high.
+    """
+    import math
+    for validations, upstream in [(34, 28), (33, 27), (32, 26)]:
+        out = anv._parse_amendments(
+            _vhs_payload(f"{upstream}/{validations}", yes=validations,
+                         consensus="100%"),
+            "https://example.invalid/amendments", "2026-12-17T20:28:50Z")
+        entry = next(iter(out.values()))
+        floor_line = (validations * 80) // 100
+        ceil_line = math.ceil(validations * 0.8)
+        assert ceil_line == upstream, "fixture must match observed upstream"
+        assert entry["threshold"] == floor_line
+        assert entry["threshold"] != ceil_line
 
 
 def test_parser_still_agrees_with_the_old_arithmetic_on_35():
@@ -127,32 +163,84 @@ def test_app_helper_ignores_the_stored_threshold_and_uses_validations():
     import app
     assert app._amendment_votes_needed(28, 34) == 28
     assert app._amendment_votes_needed(28, 35) == 29
-    # Unknown validations => no bar at all, never a guess. Every row written
-    # before unl_validations existed is this case.
+    # Unknown validations => no bar at all, never a guess. Rows not yet
+    # backfilled are this case, and the template renders an em dash.
     assert app._amendment_votes_needed(28, None) is None
     assert app._amendment_votes_needed(None, None) is None
 
 
-def test_walker_vote_lookup_returns_validations_too():
-    """_vote_at must hand back (votes, threshold, validations) from ONE row.
+def test_walker_reads_the_roll_call_at_the_majority_window():
+    """Owner ruling 2026-12-25: same roll call, not the newest tally.
 
-    Reading the validations from a different tally row would let the pair
-    describe two different roll calls, and the derived bar would then be wrong
-    with nothing on the page able to reveal it.
+    _vote_at must bound the lookup to the row's OWN majority window and derive
+    the line by flooring that row's validations. The captured SQL is asserted
+    because this is the whole defect: an unbounded `ORDER BY as_of_date DESC`
+    would stamp fixCleanup3_5_0's 2026-12-17 window with 2026-12-24's 35
+    validations and publish a bar of 29 against 28 yes.
     """
     sys.path.insert(0, os.path.join(_REPO, "scripts"))
     import amendment_majority_walker as w
 
+    seen = {}
+
     class _Cur:
         def execute(self, sql, params=None):
-            assert "unl_validations" in sql, (
-                "the walker must select unl_validations from the SAME tally "
-                "row as unl_threshold")
+            seen["sql"] = sql
+            seen["params"] = params
 
         def fetchone(self):
-            return (28, 28, 34)
+            return (28, 34)          # 28 yes of 34 heard, on 2026-12-17
 
-    assert w._vote_at(_Cur(), "DEADBEEF") == (28, 28, 34)
+    # CloseTime 850854530 == 2026-12-17T20:28:50Z, the real majority window.
+    got = w._vote_at(_Cur(), "DEADBEEF", 850854530)
+
+    # line = (34*80)//100 = 27, so the bar is 28 and 28 yes PASSES.
+    assert got == (28, 27, 34)
+    assert "as_of_date <= " in seen["sql"], (
+        "the lookup must be bounded by the majority window, not take the "
+        "newest tally row")
+    assert seen["params"] == ("DEADBEEF", "2026-12-17")
+
+
+def test_walker_maps_a_close_time_to_its_utc_date():
+    """The window->date mapping is what pins the roll call; guard it."""
+    sys.path.insert(0, os.path.join(_REPO, "scripts"))
+    import amendment_majority_walker as w
+    assert w._as_of_date(850854530) == "2026-12-17"
+    assert w._as_of_date(None) is None
+
+
+def test_tally_writer_floors_the_line_at_the_source():
+    """ROOT CAUSE guard on the permanent record.
+
+    amendment_tally_reconstruct must store a FLOORED line derived from the
+    validations heard, never the upstream `threshold` field it used to pass
+    straight through. Scanned as source because exercising it needs a DB.
+    """
+    path = os.path.join(_REPO, "scripts", "amendment_tally_reconstruct.py")
+    src = open(path, encoding="utf-8").read()
+    code = "\n".join(ln.split("#")[0] for ln in src.splitlines())
+    assert "eighty_percent_line(validations)" in code, (
+        "the tally writer must floor the line from validations heard")
+    assert 'entry.get("threshold")' not in code, (
+        "the tally writer must not store upstream's rounded-up threshold")
+
+
+def test_majority_upsert_writes_the_three_numbers_as_one_set():
+    """All three roll-call values move together, or the line mixes days.
+
+    Refreshing only `unl_validations` is what produced "25 yes, needs 29 of
+    35" -- a vote count frozen at first observation beside validations
+    refreshed every 15 minutes.
+    """
+    path = os.path.join(_REPO, "scripts", "amendment_majority_walker.py")
+    src = open(path, encoding="utf-8").read()
+    code = "\n".join(ln for ln in src.splitlines()
+                     if not ln.lstrip().startswith(("#", "--")))
+    for col in ("vote_count_at_first", "unl_threshold", "unl_validations"):
+        assert f"{col}      = COALESCE" in code or f"{col}  = COALESCE" in code \
+            or f"{col}        = COALESCE" in code, (
+            f"{col} must be refreshed with the rest of the roll call")
 
 
 # ── 4. no surface may publish `threshold + 1` again ──────────────────────

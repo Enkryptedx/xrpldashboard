@@ -8278,17 +8278,29 @@ def _amendment_votes_needed(threshold, validations):
     lazily and guarded because this runs inside the render path for a page
     that must never 500 on a helper import.
 
-    Returning None is a feature: every row written before unl_validations
-    existed has no validations, and the templates render no bar at all for
-    those rather than the wrong one. That is the whole point of the change --
-    `unl_threshold + 1` always produced a number, and on a sub-35-validation
-    roll call that number was one too high.
+    Returning None is a feature: a row whose roll call we cannot identify has
+    no validations, and the templates render an em dash rather than the wrong
+    bar. That is the whole point of the change -- `unl_threshold + 1` always
+    produced a number, and that number was routinely one too high.
 
     The LINE is re-derived from `validations` rather than taken from the
-    stored `threshold`, because that stored value is the defect: the tally
-    writes it against a 35-member UNL basis, so on a 34-validation roll call it
-    reads 28 where rippled's own max(1, (34*80)/100) is 27. Passing the stored
-    28 to votes_needed() would return 29 and reproduce the bug one layer down.
+    stored `threshold`, because that stored value is the defect. Our upstreams
+    round the 80 percent line UP where rippled's AmendmentSet::threshold_
+    floors it (integer division). Measured over 822 stored tally rows,
+    upstream's value is exactly ceil(validations * 0.8):
+
+        validations  35 -> 28   (floor 28 -- agrees)
+        validations  34 -> 28   (floor 27 -- one high)
+        validations  33 -> 27   (floor 26 -- one high)
+        validations  32 -> 26   (floor 25 -- one high)
+
+    It therefore tracks the validator count; it is NOT pinned to a 35-member
+    basis, which the 33 -> 27 and 32 -> 26 rows disprove. The error appears on
+    every roll call whose 80 percent is not a whole number -- any validator
+    count that is not a multiple of 5 -- and `+1` lands one above that again.
+    Passing the stored 28 for 34 validations to votes_needed() would return 29
+    and reproduce the bug one layer down.
+
     `threshold` is accepted only so callers can log what was stored.
     """
     try:
@@ -8366,19 +8378,23 @@ def _load_amendment_majority_history():
                     # 2026-12-25: the validations that line was measured
                     # against, and the ACTIVATION BAR derived from the pair.
                     #
-                    # The templates used to render `unl_threshold + 1`. That
-                    # column is pinned to a 35-member UNL basis, so on a
-                    # 34-validation day it stores 28 where rippled's own
+                    # The templates used to render `unl_threshold + 1`. Our
+                    # upstreams round that line UP where rippled floors it, so
+                    # on a 34-validation day it stores 28 where rippled's own
                     # max(1, (validations*80)/100) gives 27 -- and the bar is
                     # 28, not 29. fixCleanup3_5_0 was heard by 34 validators on
                     # 2026-12-17 with 28 yes and PASSED on-ledger at 20:28:50
                     # UTC; threshold+1 would have published it one vote short.
                     #
+                    # All three numbers on a majority line come from the single
+                    # tally row at that row's OWN majority window (owner ruling
+                    # 2026-12-25), so the yes count, the line and the
+                    # validations always describe one roll call.
+                    #
                     # Derived here, once, server-side, so both renders on this
                     # page and the dated permalink cite the same number. None
-                    # when validations is unknown (every row predating the
-                    # column) -- the templates then show no bar rather than a
-                    # wrong one.
+                    # when validations is unknown -- the templates then show an
+                    # em dash rather than a wrong bar.
                     "unl_validations": r[18] if len(r) > 18 else None,
                     "votes_needed": _amendment_votes_needed(
                         r[7], r[18] if len(r) > 18 else None),

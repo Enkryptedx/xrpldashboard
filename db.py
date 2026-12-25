@@ -827,8 +827,8 @@ CREATE TABLE IF NOT EXISTS amendment_majority_history (
     enabled_close_time     BIGINT,
     enabled_iso            TEXT,
     vote_count_at_first    SMALLINT,          -- UNL votes when first observed (from tally reconstructions, best-effort)
-    unl_threshold          SMALLINT,          -- rippled's raw 80% LINE as the tally recorded it (NOT the votes needed)
-    unl_validations        SMALLINT,          -- trusted validations HEARD for that same tally row; votes_needed is derived from this
+    unl_threshold          SMALLINT,          -- rippled's 80% line, FLOORED from unl_validations (NOT the votes needed)
+    unl_validations        SMALLINT,          -- trusted validations HEARD at this row's own majority window; the line and votes_needed both derive from it
     source                 TEXT   NOT NULL DEFAULT 'own_node_flag_ledger',
     updated_at_iso         TEXT   NOT NULL,
     PRIMARY KEY (amendment_hash, majority_close_time)
@@ -840,12 +840,23 @@ ALTER TABLE amendment_majority_history ADD COLUMN IF NOT EXISTS enabled_iso     
 -- 2026-10-08: EnableAmendment pseudo-tx hash; when present, enabled_* are the TRUE enable
 -- ledger/time (not the first ledger our walker observed). See migrations/2026_10_08_*.
 ALTER TABLE amendment_majority_history ADD COLUMN IF NOT EXISTS enabled_tx_hash     TEXT;
--- 2026-12-25: the validations the tally actually heard, so the published
--- "votes needed" is derived per rippled's rule instead of read off
--- unl_threshold + 1. unl_threshold is pinned to a 35-member UNL basis, so on a
--- 34-validation day it stores 28 where the real 80% line is 27 — publishing
--- threshold+1 then overstates the bar by one. See
--- migrations/2026_12_25_amendment_majority_history_validations.sql.
+-- 2026-12-25: the validations actually heard, so the published "votes needed"
+-- is derived per rippled's rule instead of read off unl_threshold + 1.
+--
+-- Root cause: our upstreams round the 80% line UP where rippled's
+-- AmendmentSet::threshold_ floors it (integer division). Over 822 stored tally
+-- rows upstream's value is exactly ceil(validations * 0.8) — 34 -> 28 where
+-- rippled says 27, 33 -> 27 where it says 26, 32 -> 26 where it says 25,
+-- agreeing only when 80% is whole (35 -> 28). It tracks the validator count,
+-- so it is NOT pinned to a 35-member basis. Publishing threshold+1 therefore
+-- overstated the bar by one on every roll call whose 80% is not a whole
+-- number. The tally writer now floors it at the source; readers re-derive the
+-- line from validations so pre-fix rows publish rippled's real line too.
+--
+-- All three roll-call numbers on a majority row (vote_count_at_first,
+-- unl_threshold, unl_validations) come from the single tally row at that
+-- row's OWN majority window and are written as a set — never mixed across
+-- days. See migrations/2026_12_25_amendment_majority_history_validations.sql.
 ALTER TABLE amendment_majority_history ADD COLUMN IF NOT EXISTS unl_validations     SMALLINT;
 CREATE INDEX IF NOT EXISTS amendment_majority_history_name_idx
     ON amendment_majority_history (amendment_name, majority_close_time DESC);

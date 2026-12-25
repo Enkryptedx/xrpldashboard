@@ -45,6 +45,7 @@ sys.path.insert(0, HERE)
 
 import db  # noqa: E402
 import amendments_network_votes  # noqa: E402
+from amendment_threshold import eighty_percent_line  # noqa: E402
 
 
 def _write_row(as_of_date: str, amendment_hash: str, amendment_name: str,
@@ -91,7 +92,28 @@ def reconstruct_current(as_of_date: str | None = None) -> int:
         name = entry.get("name")
         count = entry.get("count")
         validations = entry.get("validations")
-        threshold = entry.get("threshold")
+
+        # 2026-12-25 ROOT-CAUSE FIX. Store rippled's real line, FLOORED from
+        # the validations heard -- never the upstream `threshold` field.
+        #
+        # VHS/the aggregator rounds the 80 percent line UP where rippled's
+        # AmendmentSet::threshold_ floors it (integer division). Measured over
+        # 822 rows already in this table, upstream's value is exactly
+        # ceil(validations * 0.8): 34 -> 28 where rippled says 27, 33 -> 27
+        # where rippled says 26, 32 -> 26 where rippled says 25. It agrees only
+        # when 80 percent is a whole number (35 -> 28), which is why every
+        # 35-validator day hid this.
+        #
+        # This table is the historical record the /amendments majority rows are
+        # rebuilt from, so storing upstream's rounding here is what let a
+        # one-too-high line reach the page. We derive it instead, from the one
+        # field that is an observed fact (how many validators were heard).
+        #
+        # Deliberately NOT taken from `entry['threshold']` even though the
+        # parser now floors it too: this writer owns what lands in the
+        # permanent record, and it should not be able to start storing someone
+        # else's rounding again because an upstream shape changed.
+        threshold = eighty_percent_line(validations)
         _write_row(
             as_of_date=as_of_date,
             amendment_hash=h.upper() if h else "",

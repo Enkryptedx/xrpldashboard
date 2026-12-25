@@ -64,6 +64,7 @@ import httpx  # noqa: E402
 
 import db  # noqa: E402
 import xrpl_client as xc  # noqa: E402
+from amendment_threshold import eighty_percent_line  # noqa: E402
 
 # walker_health identity (2026-11-02). Until now this walker wrote NO
 # walker_health row at all, so its only health signal was out.log and
@@ -217,33 +218,69 @@ def classify_departures(open_rows, present_keys, enabled_hashes):
     return enabled, lost
 
 
-def _vote_at(cur, amendment_hash):
-    """Best-effort UNL votes + 80% line + validations HEARD, from the most
-    recent tally reconstruction for this amendment.
+def _as_of_date(xrpl_close):
+    """UTC calendar date of an XRPL close time, as 'YYYY-MM-DD'.
 
-    All three come from ONE row on purpose. `unl_threshold` is the raw 80%
-    line as the tally recorded it, and the published "votes needed" is derived
-    from it against `unl_validations` (amendment_threshold.votes_needed). Were
-    the validations read from a different row, the pair could describe two
-    different roll calls and the derived bar would be wrong in a way nothing
-    on the page could reveal.
-
-    Returns (votes, threshold, validations); any element may be None, and a
-    None validations makes the bar underivable rather than guessable.
+    The tally table is keyed by `as_of_date`, so this is how a majority window
+    is matched to the roll call that formed it.
     """
+    if xrpl_close is None:
+        return None
+    return dt.datetime.fromtimestamp(
+        int(xrpl_close) + XRPL_EPOCH_OFFSET, tz=dt.timezone.utc
+    ).date().isoformat()
+
+
+def _vote_at(cur, amendment_hash, majority_close_time):
+    """UNL votes + 80% line + validations heard for the roll call that formed
+    THIS majority window.
+
+    Owner ruling 2026-12-25: every number in a majority-history line must come
+    from the same roll call -- the one at the majority window, not the newest.
+
+    This used to be `ORDER BY as_of_date DESC LIMIT 1`, i.e. whatever the tally
+    said most recently, stamped onto a row keyed by a majority window that
+    could be weeks older. fixCleanup3_5_0 is the proof: its window closed
+    2026-12-17 when 34 validators were heard with 28 yes (line 27, bar 28 --
+    it PASSED), but the newest tally row was 2026-12-24 with 35 heard, which
+    would have published a bar of 29 against 28 yes and called a passing
+    amendment one vote short. The row's own key says 12-17; the numbers on it
+    must describe 12-17.
+
+    So: the most recent roll call AT OR BEFORE the window close. That is the
+    tally that was standing when the majority formed. All three values come
+    from that one row, and the caller writes them as a set, so the "yes",
+    the line and the validations can never describe different days.
+
+    The LINE is re-derived here by flooring the validations rather than read
+    out of `unl_threshold`, because rows written before the 2026-12-25
+    root-cause fix carry upstream's rounded-UP value (ceil, e.g. 28 for 34
+    validations where rippled says 27). Deriving it means the historical rows
+    publish rippled's real line without needing to be rewritten.
+
+    Returns (votes, line, validations); any element may be None, and a None
+    validations makes the bar underivable rather than guessable.
+    """
+    as_of = _as_of_date(majority_close_time)
+    if as_of is None:
+        return (None, None, None)
     try:
         cur.execute(
             """
-            SELECT unl_votes_count, unl_threshold, unl_validations
+            SELECT unl_votes_count, unl_validations
               FROM amendment_tally_reconstructions
              WHERE amendment_hash = %s
+               AND as_of_date <= %s::date
              ORDER BY as_of_date DESC
              LIMIT 1
             """,
-            (amendment_hash,),
+            (amendment_hash, as_of),
         )
         row = cur.fetchone()
-        return (row[0], row[1], row[2]) if row else (None, None, None)
+        if not row:
+            return (None, None, None)
+        votes, validations = row[0], row[1]
+        return (votes, eighty_percent_line(validations), validations)
     except Exception:  # noqa: BLE001
         return (None, None, None)
 
@@ -362,7 +399,8 @@ def run(ledger_index="validated", dry_run=False):
 
             # 1) upsert present majorities
             for h, name, close_time, act_close in upserts:
-                vc, thr, val = _vote_at(cur, h)
+                # Pinned to THIS window's roll call, not the newest tally.
+                vc, thr, val = _vote_at(cur, h, close_time)
                 cur.execute(
                     """
                     INSERT INTO amendment_majority_history (
@@ -383,11 +421,25 @@ def run(ledger_index="validated", dry_run=False):
                         last_seen_close_time = EXCLUDED.last_seen_close_time,
                         last_seen_iso        = EXCLUDED.last_seen_iso,
                         updated_at_iso       = EXCLUDED.updated_at_iso,
-                        -- 2026-12-25: backfill the validations on an existing
-                        -- row the first time this walker sees it again, so
-                        -- rows written before the column existed stop
-                        -- rendering no bar. COALESCE keeps a known value
-                        -- rather than letting a tally gap blank it out.
+                        -- 2026-12-25: the three roll-call numbers move as ONE
+                        -- SET, or not at all. They all come from the single
+                        -- tally row at this majority window (_vote_at), so
+                        -- refreshing them is idempotent rather than churn --
+                        -- the window is fixed, so the source row is fixed.
+                        --
+                        -- Updating only `unl_validations` here (the first cut
+                        -- of this change) is what produced a line reading
+                        -- "25 yes + needs 29 of 35": a vote count frozen at
+                        -- first observation beside validations refreshed every
+                        -- 15 minutes, i.e. three different roll calls in one
+                        -- sentence. COALESCE keeps a known value rather than
+                        -- letting a tally gap blank out what we already had.
+                        vote_count_at_first  = COALESCE(
+                            EXCLUDED.vote_count_at_first,
+                            amendment_majority_history.vote_count_at_first),
+                        unl_threshold        = COALESCE(
+                            EXCLUDED.unl_threshold,
+                            amendment_majority_history.unl_threshold),
                         unl_validations      = COALESCE(
                             EXCLUDED.unl_validations,
                             amendment_majority_history.unl_validations)
