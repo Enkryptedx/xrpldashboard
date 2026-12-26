@@ -291,7 +291,7 @@ def test_tier_census_is_exact(names):
     # passed 30/30, so the only thing that moved is this total, by exactly
     # the ten tierings.
     #
-    # 2026-12-25: toml 79 -> 80, +1 -- XRPL
+    # 2026-12-25 (PR #319, ccf656b): toml 79 -> 80, +1 -- XRPL
     # (5852504C...:rXrpGJyb1hNETtPGghHwXRxb7uw3mYVU3), decided VISIBLE in the
     # anchor #21 gate-5 carve-out. A classic 40-hex currency whose citation is
     # reciprocated on BOTH legs and at CURRENCY level, which is what this tier
@@ -309,7 +309,36 @@ def test_tier_census_is_exact(names):
     # Counted, not re-baselined: a control run of this file at origin/main
     # (1748e18) passed 30/30 while the branch failed here, so the only thing
     # that moved is this total, by exactly the one tiering.
-    assert len(toml_tier) == 80, f"toml tier drifted: {sorted(toml_tier)}"
+    #
+    # 2026-12-25, LATER THE SAME DAY: toml 80 -> 79, -1 -- the SAME XRPL
+    # entry, `tier` back to UNSET by owner decision. None of the citation
+    # evidence above was disproved and none of it was removed: `source`,
+    # `verified_via` and both legs still stand, and the entry still cites
+    # xrpl.systems. What failed is the RENDER. The top tier renders BARE by
+    # the caveat ladder, and the `display_suffix` meant to fill the emptied
+    # qualifier slot with "XRPL.systems" reaches no reader -- /tokens and the
+    # token page each assemble their own `display` string (token_data.py
+    # fetch_token_data, and the /tokens row builder in app.py), and
+    # _build_inferred_label_lookup behind /tokens/labels.json is a third
+    # assembler keyed on the category-inferred map, so the
+    # display_labelled() chokepoint the suffix was added to is bypassed.
+    # Measured at ccf656b: 0 occurrences of "XRPL <dot> XRPL.systems" on
+    # either surface and a bare ">XRPL<" heading on the token page. So the
+    # tiering shipped the ticker with NO tag at all -- strictly worse than
+    # untiered. With `tier` unset, source_label() fills the slot again and
+    # the row reads "XRPL <dot> unconfirmed" ("source cited - could not
+    # confirm" in full), which is fewer claims, not more.
+    #
+    # Deliberately NOT in this -1: the other 19 curation decisions from #319
+    # (8 bulk_serial_mint_unreviewed, 6 owner_suppressed_unreviewed, 2
+    # impersonation_risk_pending_review, 2 placeholder_unfinished_issuance,
+    # 1 self_declared_test) all stand untouched, so the suppressed total in
+    # tests/test_curation_walker_9.py stays 313 and domain_fallback stays 10.
+    #
+    # Counted, not re-baselined: a control run of this file at ccf656b passed
+    # 30/30 while this branch failed here, so the only thing that moved is
+    # this total, by exactly the one untiering.
+    assert len(toml_tier) == 79, f"toml tier drifted: {sorted(toml_tier)}"
     # 2026-11-22 (brands made explicit): domain_fallback 3 -> 9. The six
     # issuer-level passes held that morning (Opulence, DEV, XPN, Xspence,
     # HVI Spike Te, THE Y PASS) are now tiered. They were held because
