@@ -80,8 +80,23 @@ class TestStuckThreshold:
         assert p._stuck_threshold_for(3600) == p.STUCK_FLOOR_SECONDS
 
     def test_long_cadence_scales_above_floor(self):
-        # 6h cadence * 3 = 18h, which exceeds the floor and wins.
-        assert p._stuck_threshold_for(21600) == 64800
+        # RETIRED EXPECTATION, 2026-12-26. This asserted that a 6h cadence
+        # scaled to 18h (21600*3 = 64800) because cadence*3 beat the floor.
+        # That is no longer true above the ceiling: scaling is now clamped by
+        # STUCK_CEILING_SECONDS, so 6h cadence resolves to 8h. The wound is in
+        # tests/test_walker_stuck_ceiling.py -- mpt_snapshot (cadence 24h) died
+        # mid-run in the 2026-12-26 Wi-Fi outage and the old rule put its page
+        # 72h out.
+        #
+        # The ORIGINAL intent of this test -- that scaling above the floor
+        # still happens rather than everything collapsing to the floor -- is
+        # preserved by moving to a cadence inside the band where cadence*3
+        # lands between the floor and the ceiling.
+        assert p._stuck_threshold_for(21600) == p.STUCK_CEILING_SECONDS
+        # 2.5h cadence * 3 = 7.5h: above the 6h floor, below the 8h ceiling,
+        # so the scaling is still observable.
+        assert p._stuck_threshold_for(9000) == 27000
+        assert p.STUCK_FLOOR_SECONDS < 27000 < p.STUCK_CEILING_SECONDS
 
     def test_floor_is_six_hours(self):
         assert p.STUCK_FLOOR_SECONDS == 6 * 3600

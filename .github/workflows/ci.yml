@@ -2911,3 +2911,14 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_escrow_scan_account_none.py -q
+
+      # 2026-12-26: the Mac lost Wi-Fi at 04:19:55 ET and mpt_snapshot (cadence
+      # 24h) died mid-run, leaving run_in_progress with last_run_completed NULL.
+      # The old max(cadence*3, 6h) rule put its page 72h out, so a daily walker
+      # could be wedged for three days in silence while its own row read clean.
+      # This job pins the 8h ceiling and, crucially, the discriminating case:
+      # a 24h cadence must resolve to 28800s, not 259200s.
+      - name: walker_stuck threshold capped at the 8h ceiling (no DB)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_walker_stuck_ceiling.py -q
