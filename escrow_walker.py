@@ -112,12 +112,16 @@ def _scan_account(client, address):
             resp = client.request(req)
         except Exception as e:
             logger.warning("account_objects failed account=%s err=%s", address, e)
-            return None
+            # Two values, not a bare None: collect_snapshot() unpacks this
+            # return into `objs, acct_led` BEFORE it can test for None, so a
+            # bare None raises TypeError and kills the whole run. Observed
+            # 2026-12-26 during the Wi-Fi outage, when every RPC raised.
+            return None, None
         result = resp.result or {}
         if result.get("error"):
             logger.warning("account_objects rpc-error account=%s err=%s",
                            address, result.get("error"))
-            return None
+            return None, None
         out.extend(result.get("account_objects") or [])
         if led is None:
             led = result.get("ledger_index")
