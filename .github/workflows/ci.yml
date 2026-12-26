@@ -2900,3 +2900,14 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amendment_needed_from_validations.py -q
+
+      # 2026-12-26: escrow_walker died with "TypeError: cannot unpack
+      # non-iterable NoneType object" when every RPC failed during the Mac
+      # Wi-Fi outage. _scan_account's docstring promised (None, None) on RPC
+      # error but both error paths returned a bare None, and collect_snapshot
+      # unpacks into two names BEFORE it can test for None -- so one failing
+      # account took down the whole cohort. Latent for any single RPC blip.
+      - name: escrow _scan_account returns two values on every path (no DB)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_escrow_scan_account_none.py -q
