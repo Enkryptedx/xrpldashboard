@@ -290,7 +290,26 @@ def test_tier_census_is_exact(names):
     # Counted, not re-baselined: a control run of this file at origin/main
     # passed 30/30, so the only thing that moved is this total, by exactly
     # the ten tierings.
-    assert len(toml_tier) == 79, f"toml tier drifted: {sorted(toml_tier)}"
+    #
+    # 2026-12-25: toml 79 -> 80, +1 -- XRPL
+    # (5852504C...:rXrpGJyb1hNETtPGghHwXRxb7uw3mYVU3), decided VISIBLE in the
+    # anchor #21 gate-5 carve-out. A classic 40-hex currency whose citation is
+    # reciprocated on BOTH legs and at CURRENCY level, which is what this tier
+    # requires: xrpl.systems' TOML names the exact issuer in [[ISSUERS]] and
+    # pairs code XRPL with that same issuer in [[CURRENCIES]] and [[TOKENS]],
+    # while the issuer's on-ledger Domain reads back `xrpl.systems` exactly.
+    # Fetched on the first attempt (HTTP 200), so no negative verdict is
+    # resting on a blip.
+    #
+    # The "XRP" substring in its ticker is the project's own name, not an
+    # imitation of the native asset -- and the lookalike rule is automatic for
+    # MPTs only, so a classic currency could not have been held by it anyway;
+    # holding this one would have required the explicit review marker.
+    #
+    # Counted, not re-baselined: a control run of this file at origin/main
+    # (1748e18) passed 30/30 while the branch failed here, so the only thing
+    # that moved is this total, by exactly the one tiering.
+    assert len(toml_tier) == 80, f"toml tier drifted: {sorted(toml_tier)}"
     # 2026-11-22 (brands made explicit): domain_fallback 3 -> 9. The six
     # issuer-level passes held that morning (Opulence, DEV, XPN, Xspence,
     # HVI Spike Te, THE Y PASS) are now tiered. They were held because

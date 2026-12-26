@@ -334,3 +334,66 @@ class TestSuppression:
             # say no more than it does.
             "WRENCH": "issuer verified via hvi3.com",
         }, got
+
+
+class TestDisplaySuffix:
+    """`display_suffix` -- the project name for a ticker that is not the name.
+
+    Added 2026-12-25 for XRPL / "XRPL.systems". The owner approved the exact
+    visible string `XRPL - XRPL.systems` (middle dot, not a hyphen), so it is
+    pinned here as equality: this class is the approval record for that wording
+    in the same way the MPT dict above is for the caveats.
+
+    Why `name` could not do this job: no token surface has a `.name` print
+    site. /tokens (tokens.html `{{ t.display }}`), the token page (token.html
+    `<h1>{{ data.display }}</h1>`) and /pools all read display_labelled() and
+    nothing else, so a project name stored in `name` rendered NOWHERE and the
+    row showed the bare ticker. Measured before the fix: 0 `.name` print sites
+    in tokens.html, token.html and pools.html; only wallet.html has any.
+    """
+
+    def test_the_approved_suffix_wording_is_exact(self):
+        raw = json.load(open(NAMES_JSON, encoding="utf-8"))
+        got = {}
+        for v in raw.values():
+            if not isinstance(v, dict) or not v.get(tl.DISPLAY_SUFFIX):
+                continue
+            got[v["currency_display"]] = tl.display_labelled(v, short=True)
+        # EQUALITY on purpose, same contract as the MPT caveat dict: a new
+        # suffix appearing without an approval must fail the build.
+        assert got == {
+            "XRPL": "XRPL \u00b7 XRPL.systems",
+        }, got
+
+    def test_currency_display_stays_pristine(self):
+        """_resolve_display_label_to_hex matches on it for shareable
+        /token/<ticker>/<issuer> URLs, so the suffix must never mutate it."""
+        raw = json.load(open(NAMES_JSON, encoding="utf-8"))
+        for v in raw.values():
+            if isinstance(v, dict) and v.get(tl.DISPLAY_SUFFIX):
+                assert "\u00b7" not in v["currency_display"]
+                assert v["currency_display"] == "XRPL"
+
+    def test_a_suffix_never_displaces_a_caveat(self):
+        """The dangerous direction. A suffix must not be able to push a
+        'not Ripple's RLUSD' warning off a row, so it fills the qualifier slot
+        ONLY when that slot is empty."""
+        e = {"currency_display": "nsRLUSD", "issuer": "rX",
+             "tier": "self_described", "source": "mpt_metadata",
+             "mpt_issuance_id": "0" * 48,
+             tl.DISPLAY_SUFFIX: "Should Not Appear"}
+        out = tl.display_labelled(e, short=True)
+        assert "Should Not Appear" not in out
+        assert "not Ripple's RLUSD" in out
+
+    def test_suffix_equal_to_the_ticker_is_ignored(self):
+        """No 'XRPL - XRPL' tautology."""
+        e = {"currency_display": "ABC", "issuer": "rY", "tier": "toml",
+             "source": "toml", tl.DISPLAY_SUFFIX: "ABC"}
+        assert tl.display_labelled(e, short=True) == "ABC"
+
+    def test_absent_suffix_still_renders_bare_for_top_tier(self):
+        """The caveat ladder is unchanged: toml renders bare without a suffix."""
+        e = {"currency_display": "YELLOW", "issuer": "rZ", "tier": "toml",
+             "source": "toml"}
+        assert tl.display_labelled(e, short=True) == "YELLOW"

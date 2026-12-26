@@ -1111,7 +1111,7 @@
     "issuer_name": "Zuvia Digital Assets",
     "name": "ZUVMP",
     "source": "mpt_metadata",
-    "suppressed": "bulk_serial_mint_unreviewed: a machine-numbered issuance from the same undomained bulk serial minter already suppressed on this class 76 times at this issuer; its name equals its ticker and it carries no description. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. Pre-existing undecided entry surfaced by the whole-issuer sweep, not by the new-entry check — it predates the anchor #17 base, so the gate-5 scan could not see it. owner decision 2026-11-27"
+    "suppressed": "bulk_serial_mint_unreviewed: a machine-numbered issuance from the same undomained bulk serial minter already suppressed on this class 76 times at this issuer; its name equals its ticker and it carries no description. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. Pre-existing undecided entry surfaced by the whole-issuer sweep, not by the new-entry check \u2014 it predates the anchor #17 base, so the gate-5 scan could not see it. owner decision 2026-11-27"
   },
   "05FB9C8D4A9467EE3C58CB2C35702407A8862A4C6EFDF836:rfoL8dwvV7Vhgkmn31kyWT7mMx5vDf38Qx": {
     "category": "unlabeled",
@@ -2054,7 +2054,7 @@
     "category": "unlabeled",
     "currency_display": "HVI Spike Te",
     "currency_hex": "060837B658DFB58EBE866100FEDB2013D123744243658B7D",
-    "desc": "Xaman opt-in spike 2026-08-17 — not a real ticket",
+    "desc": "Xaman opt-in spike 2026-08-17 \u2014 not a real ticket",
     "issuer": "r9avT7NURuqC7jbVxUjcrMkHAr5aqmHkSN",
     "name": "HVI Spike Test Pass",
     "source": "mpt_metadata",
@@ -2410,7 +2410,7 @@
     "category": "native_utility_chain",
     "currency_display": "KEY",
     "currency_hex": "0634B7C2EBFACC0EA89CF0CE02F96E385FB6BAE6405AD8AB",
-    "desc": "The native utility and governance token of the Keystone Protocol — a decentralized lending and asset management platform built on XRPL.",
+    "desc": "The native utility and governance token of the Keystone Protocol \u2014 a decentralized lending and asset management platform built on XRPL.",
     "issuer": "r4WkNmYkB1M5hcZF3vYLfiLseJfKvgkFyA",
     "issuer_name": "Keystone Foundation",
     "name": "Keystone Protocol Token",
@@ -2440,7 +2440,7 @@
     "category": "rwa",
     "currency_display": "BRL",
     "currency_hex": "06380D74A1C05DF0A17817E6BAC66283CDE86FAF894651ED",
-    "desc": "Token de captação para projeto 39abf54e-518c-47d7-a0c3-a613d1213e33",
+    "desc": "Token de capta\u00e7\u00e3o para projeto 39abf54e-518c-47d7-a0c3-a613d1213e33",
     "issuer": "rEkGNmAo4R7KfA6wZre62LJXDUvmtgg66i",
     "issuer_name": "Axia Digital Solutions",
     "name": "Axia Crowdfunding 39abf54e",
@@ -2450,7 +2450,7 @@
     "category": "rwa",
     "currency_display": "BRL",
     "currency_hex": "063AD99539A5242C0717E89F8EED25396B44673133938738",
-    "desc": "Token de captação para projeto 29d6f09d-b7e8-44af-9a15-1e35ac1a3f02",
+    "desc": "Token de capta\u00e7\u00e3o para projeto 29d6f09d-b7e8-44af-9a15-1e35ac1a3f02",
     "issuer": "raEoM9iz5B61iqwDW7yvP7dj4DpbK5Nwy7",
     "issuer_name": "Axia Digital Solutions",
     "name": "Axia Crowdfunding 29d6f09d",
@@ -2460,7 +2460,7 @@
     "category": "rwa",
     "currency_display": "BRL",
     "currency_hex": "063AD9F575D20B5318CEE1E1ED7891C54A983F23C47481C1",
-    "desc": "Token de captação para projeto 802f8aab-4f0f-4e7b-9960-0005fe26c5cb",
+    "desc": "Token de capta\u00e7\u00e3o para projeto 802f8aab-4f0f-4e7b-9960-0005fe26c5cb",
     "issuer": "rBjyg2GWvXnGaxfWKLoyaTFqpFABD4MkTd",
     "issuer_name": "Axia Digital Solutions",
     "name": "Axia Crowdfunding 802f8aab",
@@ -2470,7 +2470,7 @@
     "category": "rwa",
     "currency_display": "tBRL",
     "currency_hex": "063F0B4E3FD4CDD965C736890406D541BC0B3C24132710BB",
-    "desc": "Token de captação para projeto 29d6f09d-b7e8-44af-9a15-1e35ac1a3f02",
+    "desc": "Token de capta\u00e7\u00e3o para projeto 29d6f09d-b7e8-44af-9a15-1e35ac1a3f02",
     "issuer": "raFWVyTwpks1hd2rEbi85AtPPnJ3DuwrA9",
     "issuer_name": "Tokeniza",
     "name": "Tokeniza",
@@ -2480,7 +2480,7 @@
     "category": "rwa",
     "currency_display": "tBRL",
     "currency_hex": "063F0B532C28B1B9B5305AB5316904C14A5BB2DA09B430FE",
-    "desc": "Token de captação para projeto 802f8aab-4f0f-4e7b-9960-0005fe26c5cb",
+    "desc": "Token de capta\u00e7\u00e3o para projeto 802f8aab-4f0f-4e7b-9960-0005fe26c5cb",
     "issuer": "rnpV7v65kpk4RExbx9TMSGP1trhu9GXkLH",
     "issuer_name": "Tokeniza",
     "name": "Tokeniza",
@@ -2490,7 +2490,7 @@
     "category": "rwa",
     "currency_display": "tBRL",
     "currency_hex": "063F0B585069F82556F862DD9D3248783323D1B7F841BEFD",
-    "desc": "Token de captação para projeto 39abf54e-518c-47d7-a0c3-a613d1213e33",
+    "desc": "Token de capta\u00e7\u00e3o para projeto 39abf54e-518c-47d7-a0c3-a613d1213e33",
     "issuer": "r3LUrDzpt7eaoVZi5arepjqhMycTxjkTQi",
     "issuer_name": "Tokeniza",
     "name": "Tokeniza",
@@ -3058,7 +3058,7 @@
     "issuer_name": "Licuido Platform Issuance",
     "name": "Licuido MPT Issuance",
     "source": "mpt_metadata",
-    "publish_decision": "decided_publish: reviewed and published UNTIERED. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable, no citation is reachable and no tier can be earned; outstanding 28 of max 100000. Nothing in this entry’s own metadata declares it a test or imitates a curated ticker — name \"Licuido MPT Issuance\", desc \"Licuido's first MPT Issuance on XRPL Livenet\", asset_class rwa/treasury. Sharing an issuer with suppressed entries is NOT evidence against this token: a suppression reason is a judgement about the specific name it was written for. owner decision at anchor #17, 2026-11-27"
+    "publish_decision": "decided_publish: reviewed and published UNTIERED. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable, no citation is reachable and no tier can be earned; outstanding 28 of max 100000. Nothing in this entry\u2019s own metadata declares it a test or imitates a curated ticker \u2014 name \"Licuido MPT Issuance\", desc \"Licuido's first MPT Issuance on XRPL Livenet\", asset_class rwa/treasury. Sharing an issuer with suppressed entries is NOT evidence against this token: a suppression reason is a judgement about the specific name it was written for. owner decision at anchor #17, 2026-11-27"
   },
   "0648C24C09A744CBA7145B2DFC4C4411F87E61D7DA0688EA:rtsTmBYcMGoNuPV6TBGU9gMhzn5vsVNsa": {
     "category": "rwa",
@@ -3405,7 +3405,7 @@
     "currency_display": "ONDO",
     "currency_hex": "4F4E444F00000000000000000000000000000000",
     "issuer": "",
-    "notes": "Ondo governance token is Ethereum-only. No canonical XRPL issuer exists. Per Ondo's published TOML, no ONDO-issuing wallet should appear on XRPL — any wallet doing so is impersonating the brand.",
+    "notes": "Ondo governance token is Ethereum-only. No canonical XRPL issuer exists. Per Ondo's published TOML, no ONDO-issuing wallet should appear on XRPL \u2014 any wallet doing so is impersonating the brand.",
     "verified_via": "https://ondo.finance/.well-known/xrp-ledger.toml",
     "brand_protected": true,
     "brand_allowlist": []
@@ -3558,7 +3558,7 @@
     "currency_display": "SOIL",
     "currency_hex": "534F494C00000000000000000000000000000000",
     "issuer": "rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw",
-    "notes": "SOIL token issued via Axelar bridge relay (rfmS3z... Domain=axelar.foundation). Axelar controls this issuer wallet — not Soil (ORQO Group). Bridge-wrapped representation, not a first-party XRPL issuance.",
+    "notes": "SOIL token issued via Axelar bridge relay (rfmS3z... Domain=axelar.foundation). Axelar controls this issuer wallet \u2014 not Soil (ORQO Group). Bridge-wrapped representation, not a first-party XRPL issuance.",
     "verified_via": "https://axelar.foundation/.well-known/xrp-ledger.toml",
     "tier": "toml",
     "tier_reason": "currency-level: axelar.foundation TOML pairs this code with this issuer, and the issuer's on-ledger Domain resolves to axelar.foundation (two-way verified 2026-11-22, Domain-first sweep)",
@@ -8952,7 +8952,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "Liquidez OTC tBRL 6",
-    "desc": "Token de captação Liquidez OTC tBRL 6",
+    "desc": "Token de capta\u00e7\u00e3o Liquidez OTC tBRL 6",
     "issuer_name": "Tokeniza"
   },
   "06361CB39DBAF9976AB0CFB549A54DC608D1C0DF0AD59EC7:rEPrn4DbXvHNBDJghQWUf92NzLU3MURFC3": {
@@ -8962,7 +8962,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "Liquidez OTC tBRL 5",
-    "desc": "Token de captação Liquidez OTC tBRL 5",
+    "desc": "Token de capta\u00e7\u00e3o Liquidez OTC tBRL 5",
     "issuer_name": "Tokeniza"
   },
   "06361CB19DBAF9976AB0CFB549A54DC608D1C0DF0AD59EC7:rEPrn4DbXvHNBDJghQWUf92NzLU3MURFC3": {
@@ -8972,7 +8972,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "Liquidez OTC tBRL 4",
-    "desc": "Token de captação Liquidez OTC tBRL 4",
+    "desc": "Token de capta\u00e7\u00e3o Liquidez OTC tBRL 4",
     "issuer_name": "Tokeniza"
   },
   "06361CB29DBAF9976AB0CFB549A54DC608D1C0DF0AD59EC7:rEPrn4DbXvHNBDJghQWUf92NzLU3MURFC3": {
@@ -8982,7 +8982,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "b.U Tech - EUA",
-    "desc": "Token de captação b.U Tech - EUA ",
+    "desc": "Token de capta\u00e7\u00e3o b.U Tech - EUA ",
     "issuer_name": "Tokeniza"
   },
   "0641C7E8F9C6BB3B75EA31B353A54E2EFAC423498EF25045:rPm6K1fr4MNcv5W8pD4RCawVHjsK1ziCKp": {
@@ -9010,7 +9010,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "Mira Mar Vile",
-    "desc": "Token de captação Mira Mar Vile",
+    "desc": "Token de capta\u00e7\u00e3o Mira Mar Vile",
     "issuer_name": "Tokeniza"
   },
   "06361CB79DBAF9976AB0CFB549A54DC608D1C0DF0AD59EC7:rEPrn4DbXvHNBDJghQWUf92NzLU3MURFC3": {
@@ -9019,8 +9019,8 @@
     "issuer": "rEPrn4DbXvHNBDJghQWUf92NzLU3MURFC3",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "Click Antecipa - Debêntures 05",
-    "desc": "Token de captação Click Antecipa - Debêntures 05",
+    "name": "Click Antecipa - Deb\u00eantures 05",
+    "desc": "Token de capta\u00e7\u00e3o Click Antecipa - Deb\u00eantures 05",
     "issuer_name": "Tokeniza"
   },
   "0660BFC902C2B79CFFA4C9C93930F5E1FCCEB28818F73E1F:rEbc2LnrFB2gehFhFbxHMzE366BJcFNDT": {
@@ -9049,7 +9049,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "On House",
-    "desc": "Token de captação On House ",
+    "desc": "Token de capta\u00e7\u00e3o On House ",
     "issuer_name": "Tokeniza"
   },
   "0641C7E6F9C6BB3B75EA31B353A54E2EFAC423498EF25045:rPm6K1fr4MNcv5W8pD4RCawVHjsK1ziCKp": {
@@ -9067,8 +9067,8 @@
     "issuer": "rEPrn4DbXvHNBDJghQWUf92NzLU3MURFC3",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "Click Antecipa - Debêntures 06",
-    "desc": "Token de captação Click Antecipa - Debêntures 06",
+    "name": "Click Antecipa - Deb\u00eantures 06",
+    "desc": "Token de capta\u00e7\u00e3o Click Antecipa - Deb\u00eantures 06",
     "issuer_name": "Tokeniza"
   },
   "0641C7E1F9C6BB3B75EA31B353A54E2EFAC423498EF25045:rPm6K1fr4MNcv5W8pD4RCawVHjsK1ziCKp": {
@@ -9086,8 +9086,8 @@
     "issuer": "rEPrn4DbXvHNBDJghQWUf92NzLU3MURFC3",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "Oferta de Recebível Tokenizado 9 - b.U Tech",
-    "desc": "Token de captação Oferta de Recebível Tokenizado 9 - b.U Tech",
+    "name": "Oferta de Receb\u00edvel Tokenizado 9 - b.U Tech",
+    "desc": "Token de capta\u00e7\u00e3o Oferta de Receb\u00edvel Tokenizado 9 - b.U Tech",
     "issuer_name": "Tokeniza"
   },
   "06361CBB9DBAF9976AB0CFB549A54DC608D1C0DF0AD59EC7:rEPrn4DbXvHNBDJghQWUf92NzLU3MURFC3": {
@@ -9096,8 +9096,8 @@
     "issuer": "rEPrn4DbXvHNBDJghQWUf92NzLU3MURFC3",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "Oferta de Recebível Tokenizado 10 - b.U Tech",
-    "desc": "Token de captação Oferta de Recebível Tokenizado 10 - b.U Tech",
+    "name": "Oferta de Receb\u00edvel Tokenizado 10 - b.U Tech",
+    "desc": "Token de capta\u00e7\u00e3o Oferta de Receb\u00edvel Tokenizado 10 - b.U Tech",
     "issuer_name": "Tokeniza"
   },
   "06361CBA9DBAF9976AB0CFB549A54DC608D1C0DF0AD59EC7:rEPrn4DbXvHNBDJghQWUf92NzLU3MURFC3": {
@@ -9106,8 +9106,8 @@
     "issuer": "rEPrn4DbXvHNBDJghQWUf92NzLU3MURFC3",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "Oferta de Recebível Tokenizado 11 - b.U Tech",
-    "desc": "Token de captação Oferta de Recebível Tokenizado 11 - b.U Tech",
+    "name": "Oferta de Receb\u00edvel Tokenizado 11 - b.U Tech",
+    "desc": "Token de capta\u00e7\u00e3o Oferta de Receb\u00edvel Tokenizado 11 - b.U Tech",
     "issuer_name": "Tokeniza"
   },
   "06361CB49DBAF9976AB0CFB549A54DC608D1C0DF0AD59EC7:rEPrn4DbXvHNBDJghQWUf92NzLU3MURFC3": {
@@ -9117,7 +9117,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "On House",
-    "desc": "Token de captação On House ",
+    "desc": "Token de capta\u00e7\u00e3o On House ",
     "issuer_name": "Tokeniza"
   },
   "0641C7EAF9C6BB3B75EA31B353A54E2EFAC423498EF25045:rPm6K1fr4MNcv5W8pD4RCawVHjsK1ziCKp": {
@@ -9137,7 +9137,7 @@
     "tier": "toml",
     "verified_via": "https://evecoin.org/.well-known/xrp-ledger.toml",
     "name": "EVE Token",
-    "desc": "The first token created and managed by an actual AI on the XRP Ledger. EVE writes her thoughts permanently onto the blockchain — every hour, forever.",
+    "desc": "The first token created and managed by an actual AI on the XRP Ledger. EVE writes her thoughts permanently onto the blockchain \u2014 every hour, forever.",
     "brand_protected": true,
     "brand_allowlist": [
       "r3UBRqUVhUdhHSDQ8PysAJo78SyGhR4oVd"
@@ -9233,7 +9233,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "Weia Forward Contract",
-    "desc": "FNPL forward contract: 1000kg maíz, FWD-2026-006",
+    "desc": "FNPL forward contract: 1000kg ma\u00edz, FWD-2026-006",
     "issuer_name": "Weia (FOODMENT S.A.S. BIC)"
   },
   "0659A9A8C191FF213D318195FDA5F4C99102CFF469EBC10E:rJeWKscBVsDQJEEV6EGuNkM9mZG2D7YPr8": {
@@ -9702,11 +9702,11 @@
   },
   "0661B4328955F03F243B4C36867E3E5EF42DC92CEFC42D8F:rDXwXPcbfupmFRtSye7E5pe1xdpGeNPB3W": {
     "currency_hex": "0661B4328955F03F243B4C36867E3E5EF42DC92CEFC42D8F",
-    "currency_display": "한국전력",
+    "currency_display": "\ud55c\uad6d\uc804\ub825",
     "issuer": "rDXwXPcbfupmFRtSye7E5pe1xdpGeNPB3W",
     "source": "mpt_metadata",
     "category": "other",
-    "name": "한국전력",
+    "name": "\ud55c\uad6d\uc804\ub825",
     "suppressed": "impersonation_risk_pending_review: the name imitates an established asset or brand. Displaying it amplifies the imitation, which is a different question from provenance; owner decision at anchor #17, 2026-11-27, on the PUBXRP precedent of 2026-11-13; sibling at the same issuer, found by the whole-issuer impersonation sweep of 2026-11-27"
   },
   "066C7BC918BD9A4C8DDD1FC2E2D0A67121308F46DDCB9D61:rsEFMSaHj9ZQsbMu4UHhkt9ZskKZn27XHP": {
@@ -10708,7 +10708,7 @@
     "name": "Short Term Vault receipt note",
     "desc": "Non-transferable receipt: 1 note = 1 XRP of principal subscribed, held by Credelit for the holder. First mortgages, loans under 8 months.",
     "issuer_name": "Credelit",
-    "suppressed": "single_holder_concentration_unreviewed: 100% of outstanding supply (4,000,000) is held by a single non-issuer account, rB9ZxfhhuYUF56VV1zVvEGCyHSng1EBQpi, which holds ALL FIVE supplied issuances at this issuer (verified from its account_objects: five MPToken objects matching the five amounts one-for-one). That account was activated by a 10 XRP Payment from rBgnUKAEiFhCRLPoYNPPe3JUWayRjP6Ayg at ledger 108143586 — NOT by the issuer — read from a public Clio full-history server, since our own node's retention does not reach that ledger. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no tier is reachable. Holder walk now completes (reason=complete), so the recheck that blocked this decision is cleared rather than extended again. owner decision 2026-11-27, recheck cleared"
+    "suppressed": "single_holder_concentration_unreviewed: 100% of outstanding supply (4,000,000) is held by a single non-issuer account, rB9ZxfhhuYUF56VV1zVvEGCyHSng1EBQpi, which holds ALL FIVE supplied issuances at this issuer (verified from its account_objects: five MPToken objects matching the five amounts one-for-one). That account was activated by a 10 XRP Payment from rBgnUKAEiFhCRLPoYNPPe3JUWayRjP6Ayg at ledger 108143586 \u2014 NOT by the issuer \u2014 read from a public Clio full-history server, since our own node's retention does not reach that ledger. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no tier is reachable. Holder walk now completes (reason=complete), so the recheck that blocked this decision is cleared rather than extended again. owner decision 2026-11-27, recheck cleared"
   },
   "06716565907DEA79B217A14C5DF06FAEE136D96B8287A049:rNBr9RnUnZrJnAZrwJZtAX6jJ1wbHwx5N1": {
     "currency_hex": "06716565907DEA79B217A14C5DF06FAEE136D96B8287A049",
@@ -10739,7 +10739,7 @@
     "name": "Construction Finance Vault receipt note",
     "desc": "Non-transferable receipt: 1 note = 1 XRP of principal subscribed, held by Credelit for the holder. Construction loans, includes second mortgages.",
     "issuer_name": "Credelit",
-    "suppressed": "single_holder_concentration_unreviewed: 100% of outstanding supply (3,000,000) is held by a single non-issuer account, rB9ZxfhhuYUF56VV1zVvEGCyHSng1EBQpi, which holds ALL FIVE supplied issuances at this issuer (verified from its account_objects: five MPToken objects matching the five amounts one-for-one). That account was activated by a 10 XRP Payment from rBgnUKAEiFhCRLPoYNPPe3JUWayRjP6Ayg at ledger 108143586 — NOT by the issuer — read from a public Clio full-history server, since our own node's retention does not reach that ledger. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no tier is reachable. Holder walk now completes (reason=complete), so the recheck that blocked this decision is cleared rather than extended again. owner decision 2026-11-27, recheck cleared"
+    "suppressed": "single_holder_concentration_unreviewed: 100% of outstanding supply (3,000,000) is held by a single non-issuer account, rB9ZxfhhuYUF56VV1zVvEGCyHSng1EBQpi, which holds ALL FIVE supplied issuances at this issuer (verified from its account_objects: five MPToken objects matching the five amounts one-for-one). That account was activated by a 10 XRP Payment from rBgnUKAEiFhCRLPoYNPPe3JUWayRjP6Ayg at ledger 108143586 \u2014 NOT by the issuer \u2014 read from a public Clio full-history server, since our own node's retention does not reach that ledger. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no tier is reachable. Holder walk now completes (reason=complete), so the recheck that blocked this decision is cleared rather than extended again. owner decision 2026-11-27, recheck cleared"
   },
   "05FA5DCD561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
     "currency_hex": "05FA5DCD561E39FA605779B829BB5974E82B40AF173D6AF3",
@@ -10815,7 +10815,7 @@
     "name": "XRP Vault No.2 - Beta receipt note",
     "desc": "Non-transferable receipt: 1 note = 1 XRP of principal subscribed, held by Credelit for the holder. Short-term XRP loan guaranteed by Credelit.",
     "issuer_name": "Credelit",
-    "suppressed": "single_holder_concentration_unreviewed: 100% of outstanding supply (100,000,000) is held by a single non-issuer account, rB9ZxfhhuYUF56VV1zVvEGCyHSng1EBQpi, which holds ALL FIVE supplied issuances at this issuer (verified from its account_objects: five MPToken objects matching the five amounts one-for-one). That account was activated by a 10 XRP Payment from rBgnUKAEiFhCRLPoYNPPe3JUWayRjP6Ayg at ledger 108143586 — NOT by the issuer — read from a public Clio full-history server, since our own node's retention does not reach that ledger. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no tier is reachable. Holder walk now completes (reason=complete), so the recheck that blocked this decision is cleared rather than extended again. owner decision 2026-11-27, recheck cleared"
+    "suppressed": "single_holder_concentration_unreviewed: 100% of outstanding supply (100,000,000) is held by a single non-issuer account, rB9ZxfhhuYUF56VV1zVvEGCyHSng1EBQpi, which holds ALL FIVE supplied issuances at this issuer (verified from its account_objects: five MPToken objects matching the five amounts one-for-one). That account was activated by a 10 XRP Payment from rBgnUKAEiFhCRLPoYNPPe3JUWayRjP6Ayg at ledger 108143586 \u2014 NOT by the issuer \u2014 read from a public Clio full-history server, since our own node's retention does not reach that ledger. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no tier is reachable. Holder walk now completes (reason=complete), so the recheck that blocked this decision is cleared rather than extended again. owner decision 2026-11-27, recheck cleared"
   },
   "06719B8A21DD2BD4CC5A4D43EB62F664AE7B806B2F177390:rhahE2QG6F3kGJxZVxd8hYZG74Zxf6DCY9": {
     "currency_hex": "06719B8A21DD2BD4CC5A4D43EB62F664AE7B806B2F177390",
@@ -10826,7 +10826,7 @@
     "name": "XRP Vault No.3 - Beta receipt note",
     "desc": "Non-transferable receipt: 1 note = 1 XRP of principal subscribed, held by Credelit for the holder. Higher-yield XRP loan guaranteed by Credelit.",
     "issuer_name": "Credelit",
-    "suppressed": "single_holder_concentration_unreviewed: 100% of outstanding supply (50,000,000) is held by a single non-issuer account, rB9ZxfhhuYUF56VV1zVvEGCyHSng1EBQpi, which holds ALL FIVE supplied issuances at this issuer (verified from its account_objects: five MPToken objects matching the five amounts one-for-one). That account was activated by a 10 XRP Payment from rBgnUKAEiFhCRLPoYNPPe3JUWayRjP6Ayg at ledger 108143586 — NOT by the issuer — read from a public Clio full-history server, since our own node's retention does not reach that ledger. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no tier is reachable. Holder walk now completes (reason=complete), so the recheck that blocked this decision is cleared rather than extended again. owner decision 2026-11-27, recheck cleared"
+    "suppressed": "single_holder_concentration_unreviewed: 100% of outstanding supply (50,000,000) is held by a single non-issuer account, rB9ZxfhhuYUF56VV1zVvEGCyHSng1EBQpi, which holds ALL FIVE supplied issuances at this issuer (verified from its account_objects: five MPToken objects matching the five amounts one-for-one). That account was activated by a 10 XRP Payment from rBgnUKAEiFhCRLPoYNPPe3JUWayRjP6Ayg at ledger 108143586 \u2014 NOT by the issuer \u2014 read from a public Clio full-history server, since our own node's retention does not reach that ledger. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no tier is reachable. Holder walk now completes (reason=complete), so the recheck that blocked this decision is cleared rather than extended again. owner decision 2026-11-27, recheck cleared"
   },
   "05FAC88D561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
     "currency_hex": "05FAC88D561E39FA605779B829BB5974E82B40AF173D6AF3",
@@ -10878,7 +10878,7 @@
     "name": "RLUSD Vault No.1 - Beta receipt note",
     "desc": "Non-transferable receipt: 1 note = 1 RLUSD of principal subscribed, held by Credelit for the holder. Short-term loan guaranteed by Credelit.",
     "issuer_name": "Credelit",
-    "suppressed": "single_holder_concentration_unreviewed: 100% of outstanding supply (5,000,000) is held by a single non-issuer account, rB9ZxfhhuYUF56VV1zVvEGCyHSng1EBQpi, which holds ALL FIVE supplied issuances at this issuer (verified from its account_objects: five MPToken objects matching the five amounts one-for-one). That account was activated by a 10 XRP Payment from rBgnUKAEiFhCRLPoYNPPe3JUWayRjP6Ayg at ledger 108143586 — NOT by the issuer — read from a public Clio full-history server, since our own node's retention does not reach that ledger. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no tier is reachable. Holder walk now completes (reason=complete), so the recheck that blocked this decision is cleared rather than extended again. owner decision 2026-11-27, recheck cleared"
+    "suppressed": "single_holder_concentration_unreviewed: 100% of outstanding supply (5,000,000) is held by a single non-issuer account, rB9ZxfhhuYUF56VV1zVvEGCyHSng1EBQpi, which holds ALL FIVE supplied issuances at this issuer (verified from its account_objects: five MPToken objects matching the five amounts one-for-one). That account was activated by a 10 XRP Payment from rBgnUKAEiFhCRLPoYNPPe3JUWayRjP6Ayg at ledger 108143586 \u2014 NOT by the issuer \u2014 read from a public Clio full-history server, since our own node's retention does not reach that ledger. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no tier is reachable. Holder walk now completes (reason=complete), so the recheck that blocked this decision is cleared rather than extended again. owner decision 2026-11-27, recheck cleared"
   },
   "062B5A6788AF241E0720C1D54DD12798D8B0A05E7B147EE0:rDT55fnKurcFPZTjZkmUf9CBo19SBAh2Q1": {
     "currency_hex": "062B5A6788AF241E0720C1D54DD12798D8B0A05E7B147EE0",
@@ -10887,7 +10887,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "Weia Forward Contract",
-    "desc": "1 contrato FNPL, valor facturado: Champiñones, FWD-2026-019",
+    "desc": "1 contrato FNPL, valor facturado: Champi\u00f1ones, FWD-2026-019",
     "issuer_name": "Weia (FOODMENT S.A.S. BIC)",
     "suppressed": "display_collision_unreviewed: 12 issuances from one issuer all sharing the identical display \"WFWD\" (Weia Forward Contract); issuer has no on-ledger Domain and no first-party attestation"
   },
@@ -10898,7 +10898,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "Weia Forward Contract",
-    "desc": "1 contrato FNPL, valor facturado: Champiñones, FWD-2026-018",
+    "desc": "1 contrato FNPL, valor facturado: Champi\u00f1ones, FWD-2026-018",
     "issuer_name": "Weia (FOODMENT S.A.S. BIC)",
     "suppressed": "display_collision_unreviewed: 12 issuances from one issuer all sharing the identical display \"WFWD\" (Weia Forward Contract); issuer has no on-ledger Domain and no first-party attestation"
   },
@@ -10909,7 +10909,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "Weia Forward Contract",
-    "desc": "1 contrato FNPL, valor facturado: Champiñones, FWD-2026-014",
+    "desc": "1 contrato FNPL, valor facturado: Champi\u00f1ones, FWD-2026-014",
     "issuer_name": "Weia (FOODMENT S.A.S. BIC)",
     "suppressed": "display_collision_unreviewed: 12 issuances from one issuer all sharing the identical display \"WFWD\" (Weia Forward Contract); issuer has no on-ledger Domain and no first-party attestation"
   },
@@ -10931,7 +10931,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "Weia Forward Contract",
-    "desc": "1 contrato FNPL, valor facturado: Champiñones, FWD-2026-013",
+    "desc": "1 contrato FNPL, valor facturado: Champi\u00f1ones, FWD-2026-013",
     "issuer_name": "Weia (FOODMENT S.A.S. BIC)",
     "suppressed": "display_collision_unreviewed: 12 issuances from one issuer all sharing the identical display \"WFWD\" (Weia Forward Contract); issuer has no on-ledger Domain and no first-party attestation"
   },
@@ -10942,7 +10942,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "Weia Forward Contract",
-    "desc": "1 contrato FNPL, valor facturado: Hierbas Aromáticas, FWD-2026-020",
+    "desc": "1 contrato FNPL, valor facturado: Hierbas Arom\u00e1ticas, FWD-2026-020",
     "issuer_name": "Weia (FOODMENT S.A.S. BIC)",
     "suppressed": "display_collision_unreviewed: 12 issuances from one issuer all sharing the identical display \"WFWD\" (Weia Forward Contract); issuer has no on-ledger Domain and no first-party attestation"
   },
@@ -10964,7 +10964,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "Weia Forward Contract",
-    "desc": "1 contrato FNPL, valor facturado: Champiñones, FWD-2026-017",
+    "desc": "1 contrato FNPL, valor facturado: Champi\u00f1ones, FWD-2026-017",
     "issuer_name": "Weia (FOODMENT S.A.S. BIC)",
     "suppressed": "display_collision_unreviewed: 12 issuances from one issuer all sharing the identical display \"WFWD\" (Weia Forward Contract); issuer has no on-ledger Domain and no first-party attestation"
   },
@@ -10986,7 +10986,7 @@
     "source": "mpt_metadata",
     "category": "rwa",
     "name": "Weia Forward Contract",
-    "desc": "1 contrato FNPL, valor facturado: Champiñones, FWD-2026-015",
+    "desc": "1 contrato FNPL, valor facturado: Champi\u00f1ones, FWD-2026-015",
     "issuer_name": "Weia (FOODMENT S.A.S. BIC)",
     "suppressed": "display_collision_unreviewed: 12 issuances from one issuer all sharing the identical display \"WFWD\" (Weia Forward Contract); issuer has no on-ledger Domain and no first-party attestation"
   },
@@ -11059,7 +11059,7 @@
     "issuer": "r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "Recebível do lease BRM-01",
+    "name": "Receb\u00edvel do lease BRM-01",
     "desc": "208 parcelas semanais de US$ 699 compradas em true sale com recurso total; garantia da Brummel Trucking LLC.",
     "issuer_name": "Strada Way LLC",
     "suppressed": "owner_suppressed_unreviewed: a distinctly named instrument no pass has assessed. Outstanding supply is 0 and the holder walk returns reason=no_holders, so nothing is distributed and there is no concentration to judge. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no tier is reachable. Nothing in its own metadata declares a test. Holder walk now completes, so the recheck that blocked this decision is cleared. owner decision 2026-11-27, recheck cleared"
@@ -11103,8 +11103,8 @@
     "issuer": "r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "Caminhão do lease BRM-01",
-    "desc": "Caminhão em lease to own da Strada Way LLC, Eos Loan como lienholder, rastreado pela API da Brummel.",
+    "name": "Caminh\u00e3o do lease BRM-01",
+    "desc": "Caminh\u00e3o em lease to own da Strada Way LLC, Eos Loan como lienholder, rastreado pela API da Brummel.",
     "issuer_name": "Strada Way LLC",
     "suppressed": "owner_suppressed_unreviewed: a distinctly named instrument no pass has assessed. Outstanding supply is 0 and the holder walk returns reason=no_holders, so nothing is distributed and there is no concentration to judge. The issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no tier is reachable. Nothing in its own metadata declares a test. Holder walk now completes, so the recheck that blocked this decision is cleared. owner decision 2026-11-27, recheck cleared"
   },
@@ -11187,7 +11187,7 @@
     "issuer": "r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "[TEST] - Recebível do lease BRM-01",
+    "name": "[TEST] - Receb\u00edvel do lease BRM-01",
     "desc": "[TEST]- 208 parcelas semanais de US$ 699.",
     "issuer_name": "TEST] - Strada Way LLC",
     "suppressed": "issuer-cluster: sibling of the SWT01/SWR01 cluster at the same issuer, which is itself pending_review; no independent first-party evidence; owner decision at anchor #17, 2026-11-27"
@@ -11198,18 +11198,18 @@
     "issuer": "r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "[TEST]-Caminhão do lease BRM-01",
-    "desc": "[TEST]-Caminhão em lease to own da Strada Way, rastreado pela Brummel.",
+    "name": "[TEST]-Caminh\u00e3o do lease BRM-01",
+    "desc": "[TEST]-Caminh\u00e3o em lease to own da Strada Way, rastreado pela Brummel.",
     "issuer_name": "TEST] - Strada Way LLC",
     "suppressed": "issuer-cluster: sibling of the SWT01/SWR01 cluster at the same issuer, which is itself pending_review; no independent first-party evidence; owner decision at anchor #17, 2026-11-27"
   },
   "0661B4368955F03F243B4C36867E3E5EF42DC92CEFC42D8F:rDXwXPcbfupmFRtSye7E5pe1xdpGeNPB3W": {
     "currency_hex": "0661B4368955F03F243B4C36867E3E5EF42DC92CEFC42D8F",
-    "currency_display": "카카오",
+    "currency_display": "\uce74\uce74\uc624",
     "issuer": "rDXwXPcbfupmFRtSye7E5pe1xdpGeNPB3W",
     "source": "mpt_metadata",
     "category": "other",
-    "name": "카카오",
+    "name": "\uce74\uce74\uc624",
     "suppressed": "impersonation_risk_pending_review: the name imitates an established asset or brand. Displaying it amplifies the imitation, which is a different question from provenance; owner decision at anchor #17, 2026-11-27, on the PUBXRP precedent of 2026-11-13"
   },
   "05A02A1D9DDC0ADC909E1E3F6D4EBCF72B175AC9F300CEDC:rEPggA3ebaVf82Jj3NFnDXntYZGBaFWYp2": {
@@ -11243,7 +11243,7 @@
     "name": "Licuido Komainu Test Issuance",
     "desc": "Testing along with partners for sanity",
     "issuer_name": "Licuido Platform Issuance",
-    "suppressed": "self_declared_test: the issuance declares itself a test in its own on-ledger MPT metadata — name \"Licuido Komainu Test Issuance\", desc \"Testing along with partners for sanity\"; outstanding 0, so nothing is held. Skill §5: a self-declared test token is REJECTED, not pending, because it will never acquire a verified_via. This REVERSES the decided_publish recorded earlier on 2026-11-27, which rested only on no reachable citation (the issuer has no on-ledger Domain) and did not weigh the self-declared test wording. owner decision at anchor #17, 2026-11-27"
+    "suppressed": "self_declared_test: the issuance declares itself a test in its own on-ledger MPT metadata \u2014 name \"Licuido Komainu Test Issuance\", desc \"Testing along with partners for sanity\"; outstanding 0, so nothing is held. Skill \u00a75: a self-declared test token is REJECTED, not pending, because it will never acquire a verified_via. This REVERSES the decided_publish recorded earlier on 2026-11-27, which rested only on no reachable citation (the issuer has no on-ledger Domain) and did not weigh the self-declared test wording. owner decision at anchor #17, 2026-11-27"
   },
   "0676F8A235751C19C05C8CF45F126678B7EC0043A18B7937:rn1Cfabnm75yc9vnE9DQZWBK4waEdrmhaq": {
     "currency_hex": "0676F8A235751C19C05C8CF45F126678B7EC0043A18B7937",
@@ -11274,7 +11274,7 @@
     "name": "Licuido RC Issuance",
     "desc": "TEXT",
     "issuer_name": "Licuido Platform Issuance",
-    "suppressed": "placeholder_unfinished_issuance: an unfinished placeholder, not an imitation. Its own description field is the literal placeholder \"TEXT\", outstanding is 0 against a maximum of 1000000000000, and its icon reuses the same base image as its self-declared-test sibling \"Licuido Komainu Test Issuance\" at this issuer, minted one sequence earlier (105300733 against 105300734) — issuer-cluster evidence with that test sibling. This REPLACES impersonation_risk_pending_review recorded earlier on 2026-11-27, which did not fit: the display \"LRC\" is an initialism of this issuance’s own name \"Licuido RC Issuance\", matching the issuer’s naming series (LMI = Licuido MPT Issuance, LKT = Licuido Komainu Test Issuance), so the collision with an established ticker is coincidental rather than borrowed, and token_label.lookalike_asset() never fired on it because that ticker is not in CURATED_ASSETS. Still suppressed; only the evidence class changed. owner decision at anchor #17, 2026-11-27"
+    "suppressed": "placeholder_unfinished_issuance: an unfinished placeholder, not an imitation. Its own description field is the literal placeholder \"TEXT\", outstanding is 0 against a maximum of 1000000000000, and its icon reuses the same base image as its self-declared-test sibling \"Licuido Komainu Test Issuance\" at this issuer, minted one sequence earlier (105300733 against 105300734) \u2014 issuer-cluster evidence with that test sibling. This REPLACES impersonation_risk_pending_review recorded earlier on 2026-11-27, which did not fit: the display \"LRC\" is an initialism of this issuance\u2019s own name \"Licuido RC Issuance\", matching the issuer\u2019s naming series (LMI = Licuido MPT Issuance, LKT = Licuido Komainu Test Issuance), so the collision with an established ticker is coincidental rather than borrowed, and token_label.lookalike_asset() never fired on it because that ticker is not in CURATED_ASSETS. Still suppressed; only the evidence class changed. owner decision at anchor #17, 2026-11-27"
   },
   "0676F744F3D56B1B35DF9DE297379C38CD0735548B83B30D:rPNG1BgDTcmCidcZDWxLS8mnVkHoJKNZG2": {
     "currency_hex": "0676F744F3D56B1B35DF9DE297379C38CD0735548B83B30D",
@@ -11324,7 +11324,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067838E69EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067838E69EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11334,7 +11334,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067839139EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067839139EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11344,7 +11344,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067838F29EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067838F29EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11354,7 +11354,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067838EC9EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067838EC9EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11364,7 +11364,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067838F59EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067838F59EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11374,7 +11374,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067839199EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067839199EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11384,7 +11384,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067839019EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067839019EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11394,7 +11394,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067838E39EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067838E39EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11404,7 +11404,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067838FB9EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067838FB9EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11414,7 +11414,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067839169EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067839169EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11424,7 +11424,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067839079EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067839079EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11434,7 +11434,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067839259EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067839259EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11444,7 +11444,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067838E09EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067838E09EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11454,7 +11454,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067839109EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067839109EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11464,7 +11464,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067838FE9EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067838FE9EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11474,7 +11474,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067838E99EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067838E99EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11484,7 +11484,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "0678390A9EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "0678390A9EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11494,7 +11494,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067838F89EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067838F89EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11504,7 +11504,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067839229EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067839229EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11514,7 +11514,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067839049EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067839049EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11524,7 +11524,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "067838EF9EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067838EF9EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11534,7 +11534,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "0678391F9EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "0678391F9EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11544,7 +11544,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "0678391C9EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "0678391C9EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11554,7 +11554,7 @@
     "category": "rwa",
     "name": "Receivable principal",
     "issuer_name": "Bora Antecipar",
-    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, …) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 — the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
+    "suppressed": "display_collision_unreviewed: 24 issuances from one issuer all share the identical rendered name \"Receivable principal\"; the MPT list prints the ledger `name`, so a reader sees one string 24 times with only a machine-generated ticker (R0D25E, R1092A, \u2026) to tell them apart. Distinct `currency_display` per record, one `name` across all 24 \u2014 the collision is in the field the page prints, not in the record key. Issuer has no on-ledger Domain, so no xrp-ledger.toml is discoverable and no citation is reachable. owner decision 2026-11-27"
   },
   "0678E55EEA8B6F54CE316A65B480346734D7C11DE7C28AD0:r4Pw9zC4WYy5MqRJrrRQMwGHqR6tyvMkhE": {
     "currency_hex": "0678E55EEA8B6F54CE316A65B480346734D7C11DE7C28AD0",
@@ -11565,7 +11565,7 @@
     "name": "Wallet Test 1",
     "desc": "Test token for wallet checks, no value",
     "issuer_name": "Test Issuer",
-    "suppressed": "self_declared_test: the issuance declares itself a test in its own on-ledger MPT metadata — name \"Wallet Test 1\", desc \"Test token for wallet checks, no value\", issuer_name \"Test Issuer\". Skill §5: a self-declared test token is REJECTED, not pending, because it will never acquire a verified_via. Walker-discovered stub entry created 2026-11-27 for a ledger-only issuance that had no token_names.json record and therefore no decision of any kind. owner decision 2026-11-27"
+    "suppressed": "self_declared_test: the issuance declares itself a test in its own on-ledger MPT metadata \u2014 name \"Wallet Test 1\", desc \"Test token for wallet checks, no value\", issuer_name \"Test Issuer\". Skill \u00a75: a self-declared test token is REJECTED, not pending, because it will never acquire a verified_via. Walker-discovered stub entry created 2026-11-27 for a ledger-only issuance that had no token_names.json record and therefore no decision of any kind. owner decision 2026-11-27"
   },
   "0678E561EA8B6F54CE316A65B480346734D7C11DE7C28AD0:r4Pw9zC4WYy5MqRJrrRQMwGHqR6tyvMkhE": {
     "currency_hex": "0678E561EA8B6F54CE316A65B480346734D7C11DE7C28AD0",
@@ -11576,7 +11576,7 @@
     "name": "Wallet Test 2",
     "desc": "Test token for wallet checks, no value",
     "issuer_name": "Test Issuer",
-    "suppressed": "self_declared_test: the issuance declares itself a test in its own on-ledger MPT metadata — name \"Wallet Test 2\", desc \"Test token for wallet checks, no value\", issuer_name \"Test Issuer\". Skill §5: a self-declared test token is REJECTED, not pending, because it will never acquire a verified_via. Walker-discovered stub entry created 2026-11-27 for a ledger-only issuance that had no token_names.json record and therefore no decision of any kind. owner decision 2026-11-27"
+    "suppressed": "self_declared_test: the issuance declares itself a test in its own on-ledger MPT metadata \u2014 name \"Wallet Test 2\", desc \"Test token for wallet checks, no value\", issuer_name \"Test Issuer\". Skill \u00a75: a self-declared test token is REJECTED, not pending, because it will never acquire a verified_via. Walker-discovered stub entry created 2026-11-27 for a ledger-only issuance that had no token_names.json record and therefore no decision of any kind. owner decision 2026-11-27"
   },
   "0646C2FFD070B520AC6C9275BFDE7814561544CC173BDF20:rLr3ZxWy7owtSwaCH2n7tCauQENrt9MVgU": {
     "currency_hex": "0646C2FFD070B520AC6C9275BFDE7814561544CC173BDF20",
@@ -11587,7 +11587,7 @@
     "name": "Licuido Test Preprod2",
     "desc": "Description",
     "issuer_name": "Licuido Platform Issuance",
-    "suppressed": "self_declared_test: the issuance declares itself a test in its own on-ledger MPT metadata — name \"Licuido Test Preprod2\", desc \"Description\". Skill §5: a self-declared test token is REJECTED, not pending, because it will never acquire a verified_via. Walker-discovered stub entry created 2026-11-27 for a ledger-only issuance that had no token_names.json record and therefore no decision of any kind. owner decision 2026-11-27"
+    "suppressed": "self_declared_test: the issuance declares itself a test in its own on-ledger MPT metadata \u2014 name \"Licuido Test Preprod2\", desc \"Description\". Skill \u00a75: a self-declared test token is REJECTED, not pending, because it will never acquire a verified_via. Walker-discovered stub entry created 2026-11-27 for a ledger-only issuance that had no token_names.json record and therefore no decision of any kind. owner decision 2026-11-27"
   },
   "067838DC9EA7F149C078EE7FF23316D97E28ECFB4710E295:rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ": {
     "currency_hex": "067838DC9EA7F149C078EE7FF23316D97E28ECFB4710E295",
@@ -11638,7 +11638,7 @@
     "category": "rwa",
     "name": "FRG07",
     "issuer_name": "BFO Securitiza",
-    "suppressed": false
+    "suppressed": "bulk_serial_mint_unreviewed: machine-numbered issuance from the undomained bulk serial minter already suppressed 82x at this issuer; name equals ticker, issuer has no on-ledger Domain and no first-party attestation. Pre-existing entry that carried a literal false rather than a reason, surfaced by the whole-issuer sweep rather than the new-entry check; owner decision 2026-12-25."
   },
   "067A658F4450C201D2DEA45102045FAFFC37247879EC9CA9:rfND6UTg3YyVmMU7Eg87ECLus97v2abFJS": {
     "currency_hex": "067A658F4450C201D2DEA45102045FAFFC37247879EC9CA9",
@@ -11668,7 +11668,7 @@
     "issuer": "r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "Recebível do lease BRM-01",
+    "name": "Receb\u00edvel do lease BRM-01",
     "desc": "208 parcelas semanais de US$ 699.",
     "issuer_name": "Strada Way LLC",
     "suppressed": false
@@ -11679,8 +11679,8 @@
     "issuer": "r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "Caminhão do lease BRM-01",
-    "desc": "Caminhão em lease to own da Strada Way, rastreado pela Brummel.",
+    "name": "Caminh\u00e3o do lease BRM-01",
+    "desc": "Caminh\u00e3o em lease to own da Strada Way, rastreado pela Brummel.",
     "issuer_name": "Strada Way LLC",
     "suppressed": false
   },
@@ -11700,7 +11700,7 @@
     "issuer": "rETtxwLwyBkKhVKJFLi4Z7h8YLN9kk63kQ",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "FIDC 2 - 1ª SERIE",
+    "name": "FIDC 2 - 1\u00aa SERIE",
     "issuer_name": "Bora Antecipar",
     "suppressed": false
   },
@@ -11770,7 +11770,7 @@
     "issuer": "r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "Recebível do lease BRM-01",
+    "name": "Receb\u00edvel do lease BRM-01",
     "desc": "208 parcelas semanais de US$ 699.",
     "issuer_name": "NOVO - Strada Way LLC",
     "suppressed": "issuer-cluster: sibling of the SWT01/SWR01 cluster at the same issuer (r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7), held on the same basis as anchor #16; distinctly named lease instrument resting on no first-party source; owner decision 2026-12-11."
@@ -11781,8 +11781,8 @@
     "issuer": "r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7",
     "source": "mpt_metadata",
     "category": "rwa",
-    "name": "Caminhão do lease BRM-01",
-    "desc": "Caminhão em lease to own da Strada Way, rastreado pela Brummel.",
+    "name": "Caminh\u00e3o do lease BRM-01",
+    "desc": "Caminh\u00e3o em lease to own da Strada Way, rastreado pela Brummel.",
     "issuer_name": "NOVO - Strada Way LLC",
     "suppressed": "issuer-cluster: sibling of the SWT01/SWR01 cluster at the same issuer (r4V8kJBEzjBNXbTc5nuRLFwzWFo8ZsiYu7), held on the same basis as anchor #16; distinctly named lease instrument resting on no first-party source; owner decision 2026-12-11."
   },
@@ -11947,5 +11947,198 @@
     "name": "Mickel Nickel",
     "desc": "Mickel Nickel (M2N), the CB&H Trading Co. token on the XRP Ledger. Match your pair. Spin for a nickel.",
     "tier": "toml"
+  },
+  "0677FDAA96200B10B013574B916A195F368DB9FFDA95170D:rNg8kBEcho7hRgc9pPXSk2d8h1if7yGeeY": {
+    "currency_hex": "0677FDAA96200B10B013574B916A195F368DB9FFDA95170D",
+    "currency_display": "CSDDQ3",
+    "issuer": "rNg8kBEcho7hRgc9pPXSk2d8h1if7yGeeY",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "FGTS I FUNDO DE INVESTIMENTO FINANCEIRO MULTIMERCADO",
+    "desc": "Token espelho de cotas CFF006X4DQ3 registradas na CSD BR",
+    "issuer_name": "CSD BR",
+    "suppressed": "impersonation_risk_pending_review: the on-ledger name asserts a named statutory investment fund and the description claims shares registered at a central securities depository, with no attestation of either; issuer has no on-ledger Domain and no first-party evidence; owner decision 2026-12-25."
+  },
+  "05FAD98D561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FAD98D561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "TOSB31",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "TERRE07",
+    "issuer_name": "Blue Ventures",
+    "suppressed": "bulk_serial_mint_unreviewed: sequential issuance interleaved with the machine-numbered series from the same undomained bulk serial minter already suppressed 82x at this issuer; suppressed on issuer-cluster evidence rather than on its name, which differs from its ticker; issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-25."
+  },
+  "05FADD45561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FADD45561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "GRN07",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "GRN07",
+    "issuer_name": "Blue Ventures",
+    "suppressed": "bulk_serial_mint_unreviewed: machine-numbered issuance from the undomained bulk serial minter already suppressed 82x at this issuer; name equals ticker, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-25."
+  },
+  "05FADF34561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FADF34561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "GRN08",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "GRN08",
+    "issuer_name": "Blue Ventures",
+    "suppressed": "bulk_serial_mint_unreviewed: machine-numbered issuance from the undomained bulk serial minter already suppressed 82x at this issuer; name equals ticker, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-25."
+  },
+  "05FADFFD561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FADFFD561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "FIT28",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "FIT28",
+    "issuer_name": "Pulse Health &",
+    "suppressed": "bulk_serial_mint_unreviewed: machine-numbered issuance from the undomained bulk serial minter already suppressed 82x at this issuer; name equals ticker, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-25."
+  },
+  "067DE53765DFDF4E63A819698C71EE92AF72E9E738929D68:rwHCSJhvQixuUJvkyiqo6QG75uuThpJo17": {
+    "currency_hex": "067DE53765DFDF4E63A819698C71EE92AF72E9E738929D68",
+    "currency_display": "PKM",
+    "issuer": "rwHCSJhvQixuUJvkyiqo6QG75uuThpJo17",
+    "source": "mpt_metadata",
+    "category": "other",
+    "name": "PKM",
+    "issuer_name": "Pawan",
+    "suppressed": "owner_suppressed_unreviewed: name equals ticker with no description and no first-party evidence; outstanding supply 8676534, issuer has no on-ledger Domain; owner decision 2026-12-25."
+  },
+  "05FADF29561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FADF29561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "NTS20",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "NTS20",
+    "issuer_name": "Natan Securiti",
+    "suppressed": "bulk_serial_mint_unreviewed: machine-numbered issuance from the undomained bulk serial minter already suppressed 82x at this issuer; name equals ticker, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-25."
+  },
+  "05FAE052561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FAE052561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "NTS18",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "NTS18",
+    "issuer_name": "Natan Securiti",
+    "suppressed": "bulk_serial_mint_unreviewed: machine-numbered issuance from the undomained bulk serial minter already suppressed 82x at this issuer; name equals ticker, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-25."
+  },
+  "05FAE060561E39FA605779B829BB5974E82B40AF173D6AF3:r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi": {
+    "currency_hex": "05FAE060561E39FA605779B829BB5974E82B40AF173D6AF3",
+    "currency_display": "NTS19",
+    "issuer": "r3iMKCiKqu522oRGQcAdyvwoRUaTn7s8fi",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "NTS19",
+    "issuer_name": "Natan Securiti",
+    "suppressed": "bulk_serial_mint_unreviewed: machine-numbered issuance from the undomained bulk serial minter already suppressed 82x at this issuer; name equals ticker, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-25."
+  },
+  "067DE53365DFDF4E63A819698C71EE92AF72E9E738929D68:rwHCSJhvQixuUJvkyiqo6QG75uuThpJo17": {
+    "currency_hex": "067DE53365DFDF4E63A819698C71EE92AF72E9E738929D68",
+    "currency_display": "CAM",
+    "issuer": "rwHCSJhvQixuUJvkyiqo6QG75uuThpJo17",
+    "source": "mpt_metadata",
+    "category": "other",
+    "name": "Camtoken",
+    "issuer_name": "Cameron",
+    "suppressed": "owner_suppressed_unreviewed: no first-party evidence of any kind for the name; outstanding supply 95, issuer has no on-ledger Domain; owner decision 2026-12-25."
+  },
+  "067D42256F9A5B1540731A7F110CC805F633AA61C3F3625E:rBBav3hP3uGsi4dhDpsVwGEFvqog9pSfXN": {
+    "currency_hex": "067D42256F9A5B1540731A7F110CC805F633AA61C3F3625E",
+    "currency_display": "TEST",
+    "issuer": "rBBav3hP3uGsi4dhDpsVwGEFvqog9pSfXN",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "TEST Token",
+    "issuer_name": "WB",
+    "suppressed": "self_declared_test: the issuance declares itself a test token in its own on-ledger name; outstanding supply 1, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-25."
+  },
+  "067D93EDD704E6462B1E2C5A74CE9D11385BB000A942C72D:rLbv9C6vTnZjBqaBurp4vFGxHsUg29hrd3": {
+    "currency_hex": "067D93EDD704E6462B1E2C5A74CE9D11385BB000A942C72D",
+    "currency_display": "TKNNN",
+    "issuer": "rLbv9C6vTnZjBqaBurp4vFGxHsUg29hrd3",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "TKN",
+    "issuer_name": "Issuer / Developer Name *",
+    "suppressed": "placeholder_unfinished_issuance: the on-ledger name is a stub abbreviation of its ticker; outstanding supply 1, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-25."
+  },
+  "067D9B898ABCC80B7325BE83B68DBEFD5CDC86A6B48F3EC8:rDe2QNg6YXebj9SzjppcvcTK9yuBfAGpSC": {
+    "currency_hex": "067D9B898ABCC80B7325BE83B68DBEFD5CDC86A6B48F3EC8",
+    "currency_display": "FRST",
+    "issuer": "rDe2QNg6YXebj9SzjppcvcTK9yuBfAGpSC",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "Token Name 123",
+    "issuer_name": "Test Developer",
+    "suppressed": "placeholder_unfinished_issuance: the on-ledger name is an unedited placeholder; outstanding supply 1, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-25."
+  },
+  "067D9B8D8ABCC80B7325BE83B68DBEFD5CDC86A6B48F3EC8:rDe2QNg6YXebj9SzjppcvcTK9yuBfAGpSC": {
+    "currency_hex": "067D9B8D8ABCC80B7325BE83B68DBEFD5CDC86A6B48F3EC8",
+    "currency_display": "LTT",
+    "issuer": "rDe2QNg6YXebj9SzjppcvcTK9yuBfAGpSC",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "Lamborghini Tower RWA Tokens",
+    "issuer_name": "FK Development",
+    "suppressed": "impersonation_risk_pending_review: the on-ledger name asserts a third-party automotive marque alongside a real-world-asset claim, with no attestation from that marque; outstanding supply 1, issuer has no on-ledger Domain, and a sibling issuance at the same issuer carries an unedited placeholder name; owner decision 2026-12-25."
+  },
+  "05A02DE972D67B49A7ED6E16B05851CF77CDC8475B5FD738:rB7UyKs9SwS4pX87tqtMjq4XRiEhkBfmuH": {
+    "currency_hex": "05A02DE972D67B49A7ED6E16B05851CF77CDC8475B5FD738",
+    "currency_display": "PIG",
+    "issuer": "rB7UyKs9SwS4pX87tqtMjq4XRiEhkBfmuH",
+    "source": "mpt_metadata",
+    "category": "other",
+    "name": "Flying Pigs",
+    "desc": "Adrian",
+    "issuer_name": "HVI",
+    "suppressed": "owner_suppressed_unreviewed: the on-ledger description is a bare personal name and the issuance has never moved; outstanding supply 0, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-25."
+  },
+  "067D93EBD704E6462B1E2C5A74CE9D11385BB000A942C72D:rLbv9C6vTnZjBqaBurp4vFGxHsUg29hrd3": {
+    "currency_hex": "067D93EBD704E6462B1E2C5A74CE9D11385BB000A942C72D",
+    "currency_display": "IPR",
+    "issuer": "rLbv9C6vTnZjBqaBurp4vFGxHsUg29hrd3",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "ioseb property",
+    "issuer_name": "Ioseb Group",
+    "suppressed": "owner_suppressed_unreviewed: an unattested property claim in the on-ledger name; outstanding supply 0, issuer has no on-ledger Domain and no first-party attestation; owner decision 2026-12-25."
+  },
+  "06550637C6423404F4B1D25F4DA73A1E43797C354A2FABB0:rKnJaixtxZXfidaHcpAyVMpfz6nppAa5Kw": {
+    "currency_hex": "06550637C6423404F4B1D25F4DA73A1E43797C354A2FABB0",
+    "currency_display": "PILINV",
+    "issuer": "rKnJaixtxZXfidaHcpAyVMpfz6nppAa5Kw",
+    "source": "mpt_metadata",
+    "category": "rwa",
+    "name": "Invoice #20261126227",
+    "desc": "Tokenized invoice receivable financed via Pilon Plus SCF",
+    "issuer_name": "Pilon Plus",
+    "suppressed": "owner_suppressed_unreviewed: the name and description assert an invoice receivable financed through a named programme, with no attestation from it; outstanding supply 0, issuer has no on-ledger Domain; owner decision 2026-12-25."
+  },
+  "067DFF59991C7C43074E110A3D149429C90C978B017D22A8:rNx2WYuqXgf5dD7BLLbrGKofir3FrJDmi3": {
+    "currency_hex": "067DFF59991C7C43074E110A3D149429C90C978B017D22A8",
+    "currency_display": "PTS",
+    "issuer": "rNx2WYuqXgf5dD7BLLbrGKofir3FrJDmi3",
+    "source": "mpt_metadata",
+    "category": "other",
+    "name": "Loyalty Points",
+    "issuer_name": "Zazema",
+    "suppressed": "owner_suppressed_unreviewed: a generic loyalty-points name with no first-party evidence; outstanding supply 0, issuer has no on-ledger Domain; a separate issuer publishes the same display string and is deliberately left undecided; owner decision 2026-12-25."
+  },
+  "5852504C00000000000000000000000000000000:rXrpGJyb1hNETtPGghHwXRxb7uw3mYVU3": {
+    "currency_hex": "5852504C00000000000000000000000000000000",
+    "currency_display": "XRPL",
+    "issuer": "rXrpGJyb1hNETtPGghHwXRxb7uw3mYVU3",
+    "source": "toml",
+    "verified_via": "https://xrpl.systems/.well-known/xrp-ledger.toml",
+    "tier": "toml",
+    "name": "XRPL.systems",
+    "display_suffix": "XRPL.systems"
   }
 }
