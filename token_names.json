@@ -12137,7 +12137,6 @@
     "issuer": "rXrpGJyb1hNETtPGghHwXRxb7uw3mYVU3",
     "source": "toml",
     "verified_via": "https://xrpl.systems/.well-known/xrp-ledger.toml",
-    "tier": "toml",
     "name": "XRPL.systems",
     "display_suffix": "XRPL.systems"
   }

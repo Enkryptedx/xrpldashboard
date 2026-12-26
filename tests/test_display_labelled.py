@@ -339,10 +339,10 @@ class TestSuppression:
 class TestDisplaySuffix:
     """`display_suffix` -- the project name for a ticker that is not the name.
 
-    Added 2026-12-25 for XRPL / "XRPL.systems". The owner approved the exact
-    visible string `XRPL - XRPL.systems` (middle dot, not a hyphen), so it is
-    pinned here as equality: this class is the approval record for that wording
-    in the same way the MPT dict above is for the caveats.
+    Added 2026-12-25 for XRPL / "XRPL.systems", at `toml` tier. The mechanism
+    in token_label.py is unchanged and its unit cases below still hold, but the
+    approved visible string `XRPL - XRPL.systems` (middle dot, not a hyphen)
+    NO LONGER RENDERS, and this class is the record of why.
 
     Why `name` could not do this job: no token surface has a `.name` print
     site. /tokens (tokens.html `{{ t.display }}`), the token page (token.html
@@ -350,9 +350,23 @@ class TestDisplaySuffix:
     nothing else, so a project name stored in `name` rendered NOWHERE and the
     row showed the bare ticker. Measured before the fix: 0 `.name` print sites
     in tokens.html, token.html and pools.html; only wallet.html has any.
+
+    Why the suffix did not fix it either (2026-12-25, same day): a template
+    print site names a VARIABLE, not a producer. `{{ t.display }}` and
+    `{{ data.display }}` are composed by their own route builders -- /tokens in
+    app.py, the token page in token_data.py fetch_token_data -- and
+    _build_inferred_label_lookup behind /tokens/labels.json is a third
+    assembler again, so all three bypass the display_labelled() chokepoint the
+    suffix was added to. Measured at ccf656b: 0 occurrences of the approved
+    string on either surface, and a bare ">XRPL<" heading on the token page.
+    The tier therefore published the ticker with NO tag at all, so the owner
+    reverted `tier` to unset; source_label() now fills the qualifier slot and
+    the suffix is structurally unreachable behind it, exactly as a caveat makes
+    it unreachable in test_a_suffix_never_displaces_a_caveat below. The suffix
+    stays in the data for the day a surface actually reads the chokepoint.
     """
 
-    def test_the_approved_suffix_wording_is_exact(self):
+    def test_the_suffix_is_held_behind_the_source_tag(self):
         raw = json.load(open(NAMES_JSON, encoding="utf-8"))
         got = {}
         for v in raw.values():
@@ -360,9 +374,15 @@ class TestDisplaySuffix:
                 continue
             got[v["currency_display"]] = tl.display_labelled(v, short=True)
         # EQUALITY on purpose, same contract as the MPT caveat dict: a new
-        # suffix appearing without an approval must fail the build.
+        # suffix appearing without an approval must fail the build. The value
+        # MOVED on 2026-12-25 when XRPL's `tier` was reverted to unset: the
+        # entry keeps its citation (source=toml, verified_via=xrpl.systems),
+        # so source_bucket() reads `toml-cited` and its short tag takes the
+        # qualifier slot ahead of the suffix. If this ever reads
+        # "XRPL - XRPL.systems" again, a tier was re-applied or the slot order
+        # changed -- both need an owner decision, not a re-baseline.
         assert got == {
-            "XRPL": "XRPL \u00b7 XRPL.systems",
+            "XRPL": "XRPL \u00b7 unconfirmed",
         }, got
 
     def test_currency_display_stays_pristine(self):
