@@ -266,6 +266,22 @@ CONSECUTIVE_FAILURE_THRESHOLD = 3
 # escrow seed walk at ~2.5h (itself cadence NULL), and all five walkers
 # in flight at 2026-10-15 08:10Z were under 10 minutes old.
 STUCK_FLOOR_SECONDS = 6 * 3600
+# 2026-12-26 wound: the Mac lost Wi-Fi at 04:19:55 ET and mpt_snapshot --
+# cadence 24h, started 03:54 ET -- died mid-run with the network. Its row
+# sat `run_in_progress` with last_run_completed NULL, and the old
+# max(cadence*3, floor) rule put its page at 24h*3 = 72h. A daily walker
+# could therefore be wedged for three days before anything said so, which
+# is longer than the data it feeds stays useful.
+#
+# The scaling is capped rather than removed: cadence*3 is still the right
+# shape for sub-hourly walkers (it absorbs a slow tick), but it must not
+# grow past the point where a human would want to know. Measured across
+# every completed run in walker_health on 2026-12-26, the longest genuine
+# scheduled run was verify_toml at 42.9 min; the only rows above that are
+# NULL-cadence MCP telemetry whose start/complete pair is not a run
+# duration. An 8h ceiling therefore keeps ~11x headroom over the slowest
+# real walker while bounding the worst case at 8h instead of 72h.
+STUCK_CEILING_SECONDS = 8 * 3600
 STUCK_MAX_AGE_SECONDS = 30 * 86400          # skip fossils, as stale does
 RUN_IN_PROGRESS_SENTINEL = "run_in_progress"
 
@@ -276,11 +292,16 @@ def _stuck_threshold_for(cadence_s: int | None) -> int:
     cadence None (paused, or never declared) gets the bare floor: there
     is no cadence to scale from, and "paused" is precisely the case this
     check exists to cover.
+
+    The cadence-scaled value is clamped to STUCK_CEILING_SECONDS so a
+    long-cadence walker cannot buy itself days of silence -- see the
+    constant's note for the 72h wound this closes.
     """
     if cadence_s is None:
         return STUCK_FLOOR_SECONDS
-    return max(int(cadence_s) * STALE_CADENCE_MULTIPLIER,
-               STUCK_FLOOR_SECONDS)
+    return min(max(int(cadence_s) * STALE_CADENCE_MULTIPLIER,
+                   STUCK_FLOOR_SECONDS),
+               STUCK_CEILING_SECONDS)
 
 
 def _is_stuck_row(last_run_completed, last_run_message, cadence_s,
