@@ -224,6 +224,28 @@ AI_CRAWLER_UA_SUBSTRINGS = (
     "amazonbot",
     "applebot",
     "duckduckbot",
+    # ── Charlie go 2026-12-27 08:16 ET: found by the Dec 25-27 vs Dec 23-25
+    # ── traffic review. UNLIKE #292/#296/#300, this crawler was NOT already
+    # ── excluded from human counts -- it was the first real human-count leak
+    # ── any of these reviews turned up. See the long note beside "SEOkicks"
+    # ── in public_analytics_filters.py for the sizing; the short version is
+    # ── 1,675 rows all-time, only 90 stamped is_bot=TRUE, and 1,522 human
+    # ── pageviews from 5 visitor hashes inside one 48h window.
+    # ──
+    # ── The entry here is the LABEL half and is useless on its own, per this
+    # ── tuple's pairing invariant: without the CRAWLER_BUCKETS entry below,
+    # ── bucket_for() answers "other". stylecrawl-pilot is the live proof of
+    # ── the inverse -- a KNOWN_BOT fragment since 2026-12-07 that still read
+    # ── as UNLISTED until it was given both halves.
+    # ──
+    # ── Bucket is search-seo from the operator's OWN declared purpose at the
+    # ── URL in its UA (seokicks.de/robot.html, read 2026-12-27): a backlink
+    # ── and SEO index crawler. No training use is claimed.
+    # ──
+    # ── Placed AFTER the search-index block, not before: this tuple returns
+    # ── on FIRST match, and no earlier fragment can match "seokicks" -- the
+    # ── only other seo-bearing entry is "dataforseobot" (checked 2026-12-27).
+    "seokicks",
 )
 
 
@@ -353,6 +375,13 @@ CRAWLER_BUCKETS = {
                                        # operator as stylecrawl-pilot above,
                                        # which its page names as its earlier
                                        # crawl, so it inherits that bucket
+    "seokicks":          "search-seo", # seokicks.de/robot.html: backlink +
+                                      # SEO index crawler. Pairs with the
+                                      # "seokicks" entry in
+                                      # AI_CRAWLER_UA_SUBSTRINGS; neither half
+                                      # works alone. Added 2026-12-27 with
+                                      # the KNOWN_BOT fragment that closes its
+                                      # human-count leak.
     "kakaobot":          "search-seo", # cs.kakao.com help page; Kakao's
                                        # portal/search index crawler. Widest
                                        # hash spread of the four (478 over

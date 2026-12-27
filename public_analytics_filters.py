@@ -144,6 +144,39 @@ KNOWN_BOT_UA_FRAGMENTS = (
                               # is_bot=TRUE. Matched case-insensitively as a
                               # substring, consistent with the rest of this
                               # tuple.
+    # Added 2026-12-27 (Charlie, from the Dec 25-27 vs Dec 23-25 traffic
+    # review). READ THIS ONE DIFFERENTLY FROM EVERY ADDITION ABOVE: this is
+    # the first entry in this tuple that closes a REAL human-count leak.
+    # Every prior addition was labeling-only on rows the behavioural
+    # is_bot_writer had already stamped TRUE. SEOkicks was not stamped.
+    #
+    # Sized read-only all-time via jj_ro, 2026-12-27:
+    #   SEOkicks   1,675 rows total -- is_bot=TRUE 90, is_bot IS NULL 1,585
+    #              NULL rows by ET day: 2026-12-25 869, 2026-12-26 653,
+    #              2026-09-21 63
+    #              Inside the human set for Dec 25 08:00 -> Dec 27 08:00 ET:
+    #              1,522 pv / 5 visitor hashes / 1,210 distinct paths
+    #              Top paths /contact 180, /check 90, then a long
+    #              /amendments/<name> tail at ~4 each
+    #
+    # Those 1,522 pv were 19% of that window's raw human pageview total and
+    # had to be subtracted mid-report (7,919 -> 6,388). Unique VISITORS were
+    # barely affected (5,217 -> 5,204) because the whole cluster is 5 hashes.
+    #
+    # Why the writer never caught it: page_view_classification_meta's
+    # last_classified_ts was already PAST those rows at sizing time, so this
+    # is a genuine classifier gap and not writer lag -- unlike KakaoBot's 19
+    # rows in #296 or ExaSearchBot's 6 in #292, which were both lag. The UA
+    # contains no "bot"/"crawl" token, which is why neither the behavioural
+    # writer nor the not-bot-UA clause excluded it.
+    #
+    # Forward-only: existing NULL rows stay NULL. The leak closes immediately
+    # anyway, because this clause is applied at QUERY time to every human
+    # count rather than depending on the stamp.
+    "SEOkicks",               # declared SEO crawler, UA carries its
+                              # +https://www.seokicks.de/robot.html URL.
+                              # Matched case-insensitively as a substring,
+                              # consistent with the rest of this tuple.
 )
 
 

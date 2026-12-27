@@ -2643,6 +2643,30 @@ jobs:
           DATABASE_URL: ""
         run: pytest tests/test_crawler_bucket_labeling.py -q
 
+      # SEOkicks (2026-12-27). UNLIKE every addition the step above covers,
+      # this one closed a REAL human-count leak rather than being cosmetic.
+      # SEOkicks was NOT stamped is_bot=TRUE: 1,675 rows all-time with only 90
+      # TRUE, and 1,522 human pageviews from just 5 visitor hashes inside the
+      # Dec 25-27 review window -- 19% of that window's raw human pageview
+      # total, which had to be subtracted mid-report (7,919 -> 6,388). Unique
+      # visitors barely moved (5,217 -> 5,204), which is the trap: a
+      # pageview-weighted leak hides behind a healthy visitor count.
+      #
+      # last_classified_ts was already past those rows, so this was a genuine
+      # classifier gap, not writer lag (contrast KakaoBot's 19 rows in #296).
+      # The UA carries no "bot"/"crawl" token, so nothing else excluded it.
+      #
+      # Pins the discriminating assertion (the observed UA leaves human
+      # counts), that the fix works at QUERY time so the 1,585 never-stamped
+      # rows drop out without a backfill, case-insensitivity, a real-reader
+      # control, both halves of the labelling pairing, and the scope pin that
+      # KakaoBot must stay OUT of KNOWN_BOT_UA_FRAGMENTS -- it is already
+      # fully handled and adding it would be cosmetic churn.
+      - name: SEOkicks leaves human counts and is bucketed search-seo (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_seokicks_human_exclusion.py -q
+
       # The shared WSS retry ladder (2026-12-13, PR 1). tokens.html and
       # wallet.html used to hand-roll their own socket: try our node, concede
       # after 2 closes, switch to the SINGLE configured fallback for the rest

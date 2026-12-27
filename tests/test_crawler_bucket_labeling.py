@@ -237,12 +237,23 @@ def test_the_existing_buckets_were_not_disturbed():
     ai-answer and scraper are UNCHANGED, which is what still makes this a guard
     -- an accidental edit that files a new crawler as a citation engine, or
     quietly moves an existing class, still fails here.
+
+    search-seo moved again on 2026-12-27, 10 -> 11, on the same terms: seokicks
+    joined it from the operator's own declared purpose at the URL in its UA
+    (seokicks.de/robot.html -- a backlink and SEO index crawler, no training use
+    claimed). That addition is the one case in this file's history that was NOT
+    labeling-only: SEOkicks was never stamped is_bot=TRUE, so it was sitting in
+    the human set at 1,522 pageviews from 5 visitor hashes. See
+    tests/test_seokicks_human_exclusion.py. ai-answer, training and scraper are
+    all UNCHANGED by it, so this still guards the thing it was written to guard.
     """
     from collections import Counter
     sizes = Counter(atrl.CRAWLER_BUCKETS.values())
     assert sizes["ai-answer"] == 24, "ai-answer must stay at 24 classes"
     assert sizes["training"] == 5, "3 before + riverbot + mirendilbot"
-    assert sizes["search-seo"] == 10, "7 + exasearchbot + kakaobot + woxasearch"
+    assert sizes["search-seo"] == 11, (
+        "7 + exasearchbot + kakaobot + woxasearch + seokicks"
+    )
     assert sizes["scraper"] == 7, (
         "3 + shapbot + stylecrawl-pilot + spiderling + pircrawl"
     )
