@@ -1,7 +1,10 @@
 """The windowed arms run hourly, and their diff never runs without them.
 
-WHY. Per-statement timers (#288) measured the 11:11 ET tick: the three
-WINDOWED arms plus the diff they feed were 16,540 of 17,454 ms.
+WHY. Per-statement timers (#288) measured the 11:11 ET tick: the WINDOWED
+arms plus the diff they feed were 16,540 of 17,454 ms. That measurement was
+taken when there were three of them; rule 5 (/lang switcher, 2026-12-30) made
+it four. The figures below are kept as the historical evidence that motivated
+the gate, not as a current inventory -- re-measure before quoting them.
 
     08 create_temp._desired_bot_hashes      60 ms
     09 delete._desired_bot_hashes           32 ms
@@ -108,6 +111,8 @@ def test_signature_is_stable_and_distinct_from_the_pattern_one():
     ("CONTACT_SCANNER_LOOKBACK_DAYS", 401),
     ("CLAIMS_SCANNER_PATH_PREFIX", "/claim/"),
     ("CLAIMS_SCANNER_LOOKBACK_DAYS", 399),
+    ("LANG_SWITCHER_PATH_PREFIX", "/locale/"),
+    ("LANG_SWITCHER_LOOKBACK_DAYS", 399),
 ])
 def test_editing_any_windowed_constant_changes_the_signature(
         monkeypatch, attr, new):
@@ -192,13 +197,33 @@ def test_nothing_touching_the_desired_set_runs_outside_the_gate():
     )
 
 
-def test_all_three_windowed_arms_are_inside_the_gate():
+def test_all_four_windowed_arms_are_inside_the_gate():
+    """2026-12-30: was three. Rule 5 (/lang switcher) is the fourth.
+
+    The count alone is weak -- four arms of the wrong kind would pass it --
+    so each arm is also pinned by the scratch table or predicate only it
+    carries. A fifth arm added outside the gate still fails
+    test_no_desired_statement_escapes_the_gate above; this one catches an arm
+    that is gated but silently dropped.
+    """
     stmts = [s for s, _ln in _sql_literals(_gate_node(_refresh_fn()))]
     arms = [s for s in stmts if s.startswith(f"INSERT INTO {DESIRED}")]
-    assert len(arms) == 3, (
-        f"expected the growth, contact and claims arms inside the gate, "
+    assert len(arms) == 4, (
+        f"expected the growth, contact, claims and lang arms inside the gate, "
         f"found {len(arms)}"
     )
+    # Pin each arm by the source only it selects from. The claims arm's
+    # referrer-host clause is built as an f-string fragment, so it is NOT
+    # present in the SQL literal this AST walker sees -- match its FROM
+    # instead of reaching for SUBSTRING(referrer FROM ...), which is absent
+    # here for that reason rather than because the arm is missing.
+    joined = "\n".join(arms)
+    assert "FROM _contact_arm_rows" in joined, "contact arm not gated"
+    assert "FROM _lang_arm_rows" in joined, "lang arm not gated"
+    assert "SELECT DISTINCT 'visitor', visitor_hash FROM (" in joined, (
+        "growth arm not gated")
+    assert "SELECT DISTINCT 'visitor', visitor_hash FROM page_views" in joined, (
+        "claims arm not gated")
 
 
 def test_the_diff_is_inside_the_gate_with_them():

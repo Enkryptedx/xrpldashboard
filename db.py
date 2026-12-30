@@ -8410,6 +8410,65 @@ CLAIMS_REFERRER_HOSTS = ("aocr.org", "www.aocr.org")
 CLAIMS_SCANNER_PATH_PREFIX = "/claims/"
 CLAIMS_SCANNER_LOOKBACK_DAYS = 400
 
+# ── v6 rule 5: /lang/<code> switcher-only fetchers (approved 2026-12-30) ──
+# `/lang/<code>` (i18n.py, init_i18n -> set_language) is NOT a content page.
+# It sets a locale cookie and 302s back to request.referrer (or /). That one
+# fact is the whole discriminator:
+#
+#   A human clicking the switcher was ALREADY on a page (that page is a
+#   pageview), the hit carries OUR OWN referrer, and they land back on a page
+#   (another pageview). Minimum real footprint: >=2 pageviews + own-site
+#   referrer. The junk shape is a visitor whose ENTIRE recorded history is
+#   ONE no-referrer hit on a redirect endpoint. A person using the feature
+#   cannot produce that.
+#
+# SIZED AT GO-TIME, 2026-12-30 (NOT the 2026-12-16 proposal figures -- the
+# actor kept running for 14 more days and the match set nearly doubled, from
+# 6,358 hashes / -5,356 human. Re-derive before quoting):
+#
+#   11,471 visitor hashes match the shape (this is what `added=` will equal)
+#   -10,135 human visitors of 137,082 all-time = -7.39%
+#    -9,711 human pageviews of 207,971 all-time = -4.67%
+#   1,335 of the 11,471 are ALREADY is_bot=TRUE, which is why the writer's
+#     hash-table match exceeds the human-filtered impact. A correct run must
+#     NOT be read as over-matching.
+#   width check: 0 shape violations / 0 off-scope paths (both must be 0)
+#   per ET day it removes ~340-400 human visitors, ~14% of the daily line
+#     (Dec 24 -343 - Dec 25 -351 - Dec 26 -398 - Dec 27 -353 - Dec 28 -340 -
+#      Dec 29 -350)
+#
+# Per-locale split is near-UNIFORM, which is the tell -- real preference
+# skews hard to English: en 649 - ja 613 - pt 598 - fr 594 - es 587 -
+# zh 587 - de 583 - ko 555 - hi 519 - ar 517. Countries spread broadly
+# (VN - US - BD - BR - FR - ID - GB - MX - SG - CA), and 99.5% of matching
+# visitors touch exactly ONE locale -- the INVERSE of a crawler walking the
+# nav, which is what the first 2026-12-16 report got wrong before correction.
+#
+# UA families are all ordinary browsers (Mac Chrome 2,840 - Windows Chrome
+# 1,244 - iPhone OS 13_2_3 334 - Linux x86_64 231), so NO UA fragment can
+# express this. That is why it lives here as a per-visitor behavioural rule
+# and not in public_analytics_filters, which only carries UA fragments.
+#
+# SCOPE DELIBERATELY NOT TAKEN (owner ruling 2026-12-16, unchanged): a
+# SECOND, LARGER population exists -- visitors with an OWN-SITE referrer but
+# still no other pageview. An own-site referrer is exactly what a genuine
+# switcher click looks like, so a rule over it risks real users. Left human.
+# Every share above is therefore a FLOOR on this actor's footprint, not its
+# extent.
+#
+# FORWARD-ONLY (owner ruling). December alone was ~83% of all matches -- a
+# ~16x step change, not drift -- so applying this retroactively would rewrite
+# the most recently published numbers hardest. Existing rows keep their
+# values; the published series carries a dated annotation instead. See
+# docs/LANG_SWITCHER_RULE_2026-12-30.md for the annotation text.
+#
+# Threshold is exact (=1), not >=: any second pageview, any second path, or
+# any referrer excludes the visitor. An open tab is never a bot (standing
+# rule 2026-10-14), and this rule cannot reach one because a polling tab
+# accumulates pageviews.
+LANG_SWITCHER_PATH_PREFIX = "/lang/"
+LANG_SWITCHER_LOOKBACK_DAYS = 400
+
 
 BOT_UA_PATTERNS = (
     "%AhrefsBot%",
@@ -9445,7 +9504,7 @@ def bot_pattern_signature():
 
 
 def bot_window_arms_signature():
-    """Stable short hash of the constants the three WINDOWED arms scan with.
+    """Stable short hash of the constants the four WINDOWED arms scan with.
 
     Why this exists alongside bot_pattern_signature(): that one deliberately
     covers only BOT_PATH_PATTERNS and BOT_UA_PATTERNS, the lists the PATTERN
@@ -9472,6 +9531,9 @@ def bot_window_arms_signature():
     for host in sorted(CLAIMS_REFERRER_HOSTS):
         h.update(b"claims_h\x00" + host.encode("utf-8") + b"\x00")
     h.update(b"claims_d\x00%d\x00" % CLAIMS_SCANNER_LOOKBACK_DAYS)
+    h.update(b"lang_p\x00" + LANG_SWITCHER_PATH_PREFIX.encode("utf-8")
+             + b"\x00")
+    h.update(b"lang_d\x00%d\x00" % LANG_SWITCHER_LOOKBACK_DAYS)
     return h.hexdigest()[:16]
 
 
@@ -9894,6 +9956,50 @@ def refresh_bot_hash_tables():
                         [claims_ts, CLAIMS_SCANNER_PATH_PREFIX + "%"]
                         + list(CLAIMS_REFERRER_HOSTS),
                     )
+                    # v6 rule 5 -- /lang/<code> switcher-only fetchers
+                    # (approved 2026-12-30). A visitor whose ENTIRE history is
+                    # one no-referrer hit on the locale-switcher redirect. See
+                    # the sizing block at LANG_SWITCHER_PATH_PREFIX for the
+                    # go-time numbers and the own-site-referrer group this is
+                    # deliberately NOT scoped over.
+                    #
+                    # CTAS for the same reason as the contact arm above: this
+                    # is the identical shape -- a 400-day GroupAggregate over
+                    # page_views -- and Postgres gives no parallel plan to a
+                    # data-modifying statement, so `INSERT .. SELECT` would run
+                    # it single-threaded. The rows then move across with a
+                    # trivial INSERT, so only HOW it is computed differs from
+                    # the claims arm, never what it produces.
+                    #
+                    # PREFIX, not equality: the contact arm pins one exact path
+                    # (MIN(path) = '/contact') while this family is
+                    # '/lang/<code>' across ~11 locales, plus the observed
+                    # '/lang/en.php' and trailing-slash variants. MIN(path)
+                    # LIKE '/lang/%' with COUNT(DISTINCT path) = 1 still pins
+                    # the visitor to exactly ONE path -- the prefix widens
+                    # WHICH path qualifies, never how many a visitor may have.
+                    lang_ts = int(time.time()) - LANG_SWITCHER_LOOKBACK_DAYS * 86400
+                    cur.execute("DROP TABLE IF EXISTS _lang_arm_rows")
+                    cur.execute(
+                        "CREATE TEMP TABLE _lang_arm_rows AS "
+                        "SELECT 'visitor' AS hash_type, visitor_hash AS hash "
+                        "  FROM page_views "
+                        " WHERE visitor_hash IS NOT NULL AND ts > %s "
+                        " GROUP BY visitor_hash "
+                        "HAVING COUNT(*) = 1 "
+                        "   AND COUNT(DISTINCT path) = 1 "
+                        "   AND MIN(path) LIKE %s "
+                        "   AND COUNT(*) FILTER ("
+                        "         WHERE referrer IS NOT NULL AND referrer <> ''"
+                        "       ) = 0",
+                        [lang_ts, LANG_SWITCHER_PATH_PREFIX + "%"],
+                    )
+                    cur.execute(
+                        "INSERT INTO _desired_bot_hashes (hash_type, hash) "
+                        "SELECT hash_type, hash FROM _lang_arm_rows "
+                        "ON CONFLICT DO NOTHING"
+                    )
+                    cur.execute("DROP TABLE _lang_arm_rows")
                     # Diff the WINDOWED arms only. No TRUNCATE (would take
                     # AccessExclusive against the analytics readers).
                     cur.execute(
