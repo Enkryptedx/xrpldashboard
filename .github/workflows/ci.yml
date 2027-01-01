@@ -3003,3 +3003,15 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amendments_enabled_leaves_race.py tests/test_amendments_330_set_templated.py -q
+      # 2026-12-31: the homepage hard-coded "escrow refresh paused" into a
+      # static caption with no {% if %} anywhere near it, so it claimed a
+      # permanent outage while escrow_walker was healthy (last_run_ok=t, 0
+      # consecutive failures). Two outside AI audits reported it as a real
+      # outage. A status word is a claim about runtime state and must come
+      # from state, never from typed copy -- typed copy can never become
+      # false again on its own. This job pins the clause out and guards the
+      # whole .xc-sub caption against the same word class.
+      - name: homepage has no hard-coded live-status word (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_homepage_no_hardcoded_status.py -q
