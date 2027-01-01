@@ -4122,10 +4122,30 @@ def health():
 
     pulse = fetch_pulse_cached()
 
+    # 2027-01-01: /health printed a bare amms_in_index (31,496) while the
+    # homepage printed ranked_pool_count (30,163). They are DIFFERENT
+    # quantities -- pools indexed vs pools ranked-and-browsable -- but two
+    # bare numbers on two pages invite a reader to conclude one is stale. An
+    # outside audit did exactly that. Passing the ranked count here lets the
+    # sentence name both and explain the gap.
+    #
+    # read_amm_homepage_stats aggregates in SQL (see its docstring: built to
+    # stop the homepage pulling ~30,300 rows per render), so top_n=1 is a
+    # cheap read, not a second full scan.
+    ranked_pool_count = None
+    try:
+        if db.pg_available():
+            _amm_stats = db.read_amm_homepage_stats(top_n=1)
+            if _amm_stats:
+                ranked_pool_count = _amm_stats.get("pool_count")
+    except Exception:
+        pass
+
     rendered = render_template(
         "health.html",
         overall=overall,
         pulse=pulse,
+        ranked_pool_count=ranked_pool_count,
         scan={
             "alive": scan_alive,
             "finished": pool_finished,

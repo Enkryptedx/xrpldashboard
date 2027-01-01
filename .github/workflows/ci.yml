@@ -3141,3 +3141,17 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_rlusd_chain_list.py -q
+      # 2027-01-01 audit: /health printed "A live catalogue of the 31,496 AMM
+      # pools we currently track" while the homepage printed "22,296 priced of
+      # 30,163 pools". Both correct for what they measure -- amms_in_index is
+      # pools INDEXED (len(amm_index), app.py:4089), ranked_pool_count is
+      # pools RANKED and browsable -- but two bare numbers on two pages read
+      # as one being stale, and an outside audit concluded exactly that. The
+      # sentence now names both and explains the gap. Pins that neither count
+      # is typed, that the ranked clause is omitted (not half-printed) when
+      # the route cannot supply it, and that /health reads the SQL aggregate
+      # rather than materialising ~30,300 rows.
+      - name: /health names indexed vs ranked pools (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_health_pool_label.py -q
