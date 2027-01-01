@@ -5,8 +5,10 @@ For each indexed AMM (account ID + asset pair from the bootstrap scan),
 hit AMMInfo on the XRP Ledger to get current reserves and trading fee,
 compute TVL in USD, and write the ranked list to amm_ranked.json.
 
-XRP-paired pools (77% of the index) get a precise TVL using XRP_USD_PRICE
-plus any token-side USD peg from token_names.json. Token-token pools
+XRP-paired pools (77% of the index) get a TVL using the LIVE XRP price
+(resolved once per invocation from xrp_price.fetch_xrp_price(), the same
+XRP/RLUSD AMM reference the site renders) plus any token-side USD peg from
+token_names.json. Token-token pools
 (23%) are tagged tvl_status="non_xrp_pair" — TVL is best-effort if we
 know both sides' pegs, otherwise None and they sort to the bottom.
 
@@ -55,7 +57,19 @@ WALKER_CADENCE_SECONDS = 3600
 WALKER_NAME = "rank_amms"
 _sink = None            # xrpl_client.RunFallbackSink for the current pass
 _rpc_made_this_run = False
-XRP_USD_PRICE = 1.44   # mirrors amm_scan_pools.py — single source of truth later
+# 2027-01-01 Charlie fix: this was `XRP_USD_PRICE = 1.44`, a literal committed
+# in 676c60a ("Launch state") on 2026-05-06 and NEVER updated — so every
+# tvl_usd row the ranker has ever written priced XRP at $1.44 regardless of
+# the market. On 2027-01-01 the live price was $0.7495, making the published
+# /pools total 1.92x too high ($36.84M reported vs ~$19.2M real).
+#
+# Now resolved ONCE per invocation from xrp_price.fetch_xrp_price() -- the
+# same XRP/RLUSD AMM reference the site renders -- and deliberately left as
+# None until that resolution happens. There is NO fallback constant: if the
+# price cannot be fetched the pass aborts rather than writing USD figures
+# derived from a guess. A wrong number that looks authoritative is worse
+# than a missing one.
+XRP_USD_PRICE = None
 DEFAULT_RPS = 5.0      # safe under public-node throttling
 MAX_RETRIES = 6
 BACKOFF_BASE = 2.0
@@ -96,7 +110,25 @@ STATE_PATH   = os.path.join(HERE, "amm_rank_state.json")
 LOG_PATH     = os.path.join(HERE, "amm_rank.log")
 TOKEN_NAMES_PATH = os.path.join(HERE, "token_names.json")
 
-USD_PEGGED_CATEGORIES = {"stablecoin", "fiat"}
+# 2027-01-01 Charlie fix: peg USD stablecoins by EXPLICIT (currency_hex,
+# issuer) allowlist, never by the token's self-declared `category` string.
+#
+# The old test was `cat in {"stablecoin", "fiat"}`. That pegged NOTHING --
+# zero pools were ever tvl_status="exact" -- because real RLUSD is
+# categorised "stablecoin_regulated" and real USDC is "unlabeled". Worse,
+# token_names.json contains exactly ONE entry with category "stablecoin":
+# NRLUSD, an MPT carrying `suppressed: impersonation_risk_pending_review`
+# because its name imitates RLUSD. So the obvious one-line "fix" -- widening
+# the category set -- would have handed a $1.00 peg to a known impersonator
+# and inflated its pool straight into the TVL rankings.
+#
+# Category is attacker-controlled metadata. Issuer identity is not. The
+# allowlist lives in usd_pegs.py because amm_scan_pools.py carried its own
+# divergent copy of the same broken idea ({"stablecoin"} vs
+# {"stablecoin","fiat"}); that module's comment promised a "single source of
+# truth later" on 2026-05-06 and this is it. usd_pegs is dependency-free so
+# app.py can import it through amm_scan_pools without pulling in a walker.
+from usd_pegs import USD_PEG_ISSUERS  # noqa: E402
 
 
 def log(msg):
@@ -124,21 +156,72 @@ def save_json(path, obj):
     os.replace(tmp, path)
 
 
+def resolve_xrp_price(fetcher=None):
+    """Resolve the live XRP/USD price and publish it as XRP_USD_PRICE.
+
+    Returns the float on success. Raises RuntimeError if the price cannot be
+    established -- callers MUST let that abort the pass. Writing tvl_usd from
+    a fallback constant is exactly the failure this replaced (a $1.44 literal
+    that went unexamined from 2026-05-06 to 2027-01-01 and published a total
+    1.92x too high).
+    """
+    global XRP_USD_PRICE
+    fetch = fetcher
+    if fetch is None:
+        import xrp_price
+        fetch = xrp_price.fetch_xrp_price
+
+    data = fetch() or {}
+    if data.get("error"):
+        raise RuntimeError(f"XRP price unavailable: {data['error']}")
+
+    price = data.get("price")
+    try:
+        price = float(price)
+    except (TypeError, ValueError):
+        raise RuntimeError(f"XRP price malformed: {price!r}")
+
+    # A zero/negative price would silently zero out the whole index; a wildly
+    # high one means we misread the reserves. Refuse both rather than publish.
+    if not (0 < price < 1000):
+        raise RuntimeError(f"XRP price out of sane range: {price}")
+
+    XRP_USD_PRICE = price
+    return price
+
+
 def load_token_pegs():
-    """Return dict[(currency_hex, issuer)] -> {peg_usd, display, category}."""
+    """Return dict[(currency_hex, issuer)] -> {peg_usd, display, category}.
+
+    peg_usd comes ONLY from USD_PEG_ISSUERS -- issuer identity -- and never
+    from the token's self-declared ``category``. See that constant for why.
+    """
     pegs = {}
     raw = load_json(TOKEN_NAMES_PATH, {})
     for entry in raw.values():
         if not isinstance(entry, dict):
             continue
         key = (entry.get("currency_hex"), entry.get("issuer"))
-        cat = entry.get("category")
-        peg = 1.00 if cat in USD_PEGGED_CATEGORIES else None
+        spec = USD_PEG_ISSUERS.get(key)
         pegs[key] = {
-            "peg_usd": peg,
+            "peg_usd": spec["peg_usd"] if spec else None,
             "display": entry.get("currency_display"),
-            "category": cat,
+            "category": entry.get("category"),
         }
+
+    # An allowlisted issuer must price even if the token-name walker has not
+    # written token_names.json yet: the peg is ours, not the file's.
+    for key, spec in USD_PEG_ISSUERS.items():
+        existing = pegs.get(key)
+        if existing is None:
+            pegs[key] = {
+                "peg_usd": spec["peg_usd"],
+                "display": spec["display"],
+                "category": "stablecoin_allowlisted",
+            }
+        else:
+            existing["peg_usd"] = spec["peg_usd"]
+
     return pegs
 
 
@@ -600,6 +683,17 @@ def main():
         "errors": 0, "skipped": 0,
     })
     ranked = load_json(RANKED_PATH, [])
+
+    # 2027-01-01 Charlie fix: resolve the XRP price ONCE per invocation,
+    # before a single pool is priced. Previously a $1.44 literal from
+    # 2026-05-06 priced every pool in every pass. Abort on failure -- a pass
+    # that cannot price XRP must not write USD figures at all.
+    try:
+        _price = resolve_xrp_price()
+    except Exception as e:
+        log(f"FATAL xrp price unresolved, refusing to write tvl_usd: {e}")
+        return 1
+    log(f"xrp price for this pass: ${_price:,.6f} (live, XRP/RLUSD AMM)")
 
     # 2026-09-21 Charlie fix (item 2): rank_amms writes token_prices at
     # the top of EVERY invocation. Prior state: token_prices.run_once() was

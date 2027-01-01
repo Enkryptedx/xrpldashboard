@@ -3141,3 +3141,23 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_rlusd_chain_list.py -q
+
+      # 2027-01-01 Charlie fix: every XRP leg in tvl_usd was priced at a
+      # $1.44 literal committed 2026-05-06 in 676c60a ("Launch state") and
+      # never updated, so /pools published a total 1.92x too high for the
+      # site's entire public life ($36.835M against a real $19.171M).
+      #
+      # Two invariants are pinned here. (1) The price resolves once per
+      # invocation from the live XRP/RLUSD AMM with NO fallback constant --
+      # an AST check fails if a numeric default or the 1.44 literal returns,
+      # because a silent fallback is what let this run unexamined for 240
+      # days. (2) USD pegs come from an explicit (currency_hex, issuer)
+      # allowlist, never the token's self-declared `category`: the only
+      # token in token_names.json claiming category "stablecoin" is NRLUSD,
+      # a suppressed RLUSD impersonator, so "fixing" the old category test
+      # by widening the set would have pegged the impersonator at $1.00 and
+      # inflated its pool into the public TVL rankings.
+      - name: AMM TVL uses live XRP price, USD pegs by issuer (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_amm_tvl_live_xrp_price.py -q

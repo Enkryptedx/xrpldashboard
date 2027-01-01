@@ -23,7 +23,34 @@ import xrpl_client
 # LABEL (never a raw URL) in its result.
 WALKER_NAME = "amm_scan_pools"
 OWN_NODE_LABEL = "our own rippled node (LAN)"
-XRP_USD_PRICE = 1.44
+
+# 2027-01-01 Charlie fix: this module carried `XRP_USD_PRICE = 1.44`, the
+# twin of the literal in rank_amms.py -- both committed 2026-05-06 in
+# 676c60a and never updated. rank_amms' copy published a /pools total 1.92x
+# too high for 240 days; this copy priced only the Mac-side CLI output, so
+# it misled no reader, but it was the same trap waiting for whoever revived
+# the scan path. There is no replacement constant: the price is resolved
+# live per call, and a pool whose price cannot be resolved reports an error
+# rather than a USD figure derived from a guess.
+
+
+def _live_xrp_price():
+    """Live XRP/USD from the XRP/RLUSD AMM, or None if unavailable.
+
+    Imported inside the function so importing this module (app.py does, for
+    fmt_money/fmt_num/KNOWN_TOKENS) pulls in no extra graph. Uses the cached
+    fetcher, so a scan over N pools costs roughly one RPC, not N.
+    """
+    try:
+        import xrp_price
+        data = xrp_price.fetch_xrp_price_cached() or {}
+        if data.get("error"):
+            return None
+        price = float(data.get("price"))
+    except Exception:
+        return None
+    # Zero would silently zero the table; a huge value means misread reserves.
+    return price if 0 < price < 1000 else None
 
 
 def _node_label(client):
@@ -38,10 +65,12 @@ TOKEN_NAMES_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "token_names.json"
 )
 
-# Categories whose tokens we treat as USD-pegged for TVL math. Anything
-# outside this set returns usd_peg=None and TVL is shown as "estimated"
-# in the UI.
-USD_PEGGED_CATEGORIES = {"stablecoin"}
+# USD pegs come from the shared issuer allowlist, never from a token's
+# self-declared `category`. This module's old test was
+# `category in {"stablecoin"}` -- and the ONLY token in token_names.json
+# claiming that category is NRLUSD, a suppressed RLUSD impersonator. See
+# usd_pegs.py for the full rationale.
+from usd_pegs import peg_for  # noqa: E402
 
 # Server-side cache for scan results. Without this, every visitor triggers a
 # fresh round of N XRPL queries — at scale that's expensive (hosting bills,
@@ -69,7 +98,7 @@ def _load_known_tokens():
         if not display or not currency or not issuer:
             continue
         category = entry.get("category")
-        usd_peg = 1.00 if category in USD_PEGGED_CATEGORIES else None
+        usd_peg = peg_for(currency, issuer)
         tokens.append({
             "name": display,
             "currency": currency,
@@ -150,7 +179,11 @@ def fetch_pool(client, token_info):
     fee_raw = amm.get("trading_fee", 0)
     fee_pct = format_trading_fee(fee_raw)
 
-    xrp_tvl_usd = xrp_amount * XRP_USD_PRICE
+    xrp_price_usd = _live_xrp_price()
+    if xrp_price_usd is None:
+        return {"error": "xrp price unavailable; refusing to compute USD TVL"}
+
+    xrp_tvl_usd = xrp_amount * xrp_price_usd
     token_tvl_usd = token_amount * token_info["usd_peg"] if token_info["usd_peg"] else None
 
     if token_tvl_usd is not None:
