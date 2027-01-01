@@ -126,29 +126,56 @@ def test_six_non_launch_chains_implied_by_the_copy():
 # Canary parse + compare (pure)
 # --------------------------------------------------------------------------
 
-_SAMPLE = """
-## Blockchain explorers
+# Fixture is the REAL fetched HTML, not hand-shaped markdown.
+#
+# 2027-01-01: the first version of this file defined _SAMPLE inline as
+# markdown bullets, because I had read Ripple's page through a markdown
+# extractor. The canary fetches with urllib and receives 388KB of raw HTML
+# with zero markdown bullets, so it parsed 0 chains on its first real run --
+# while this test passed. The fixture and the regex shared one wrong
+# assumption, which is the only way a parser test can be both green and
+# useless. tests/fixtures/ripple_token_addresses_anchors.html is extracted by
+# the same urllib path the canary uses.
+_FIXTURE = os.path.join(HERE, "tests", "fixtures",
+                        "ripple_token_addresses_anchors.html")
 
-* [XRPL](https://livenet.xrpl.org/accounts/rMxC)
-* [Ethereum](https://etherscan.io/token/0x8292)
-* [Base](https://basescan.org/token/0x8d58)
-* [INK](https://explorer.inkonchain.com/address/0x8d58)
-* [Optimism](https://explorer.optimism.io/token/0x8d58)
-* [Robinhood Chain](https://robinhoodchain.blockscout.com/token/0x8d58)
-* [Unichain](https://unichain.blockscout.com/address/0x8d58)
-* [XRPL EVM Sidechain](https://explorer.xrplevm.org/address/0x8d58)
-"""
+
+def _sample() -> str:
+    with open(_FIXTURE, encoding="utf-8") as fh:
+        return fh.read()
 
 
 def test_parse_reads_the_explorer_list():
-    assert parse_chains(_SAMPLE) == list(EXPECTED_CHAINS)
+    assert parse_chains(_sample()) == list(EXPECTED_CHAINS)
+
+
+def test_fixture_is_real_html_not_markdown():
+    """Guard the guard. If this fixture ever becomes markdown again, the
+    parser test stops testing the shape the canary actually receives."""
+    s = _sample()
+    assert "<a " in s, "fixture must be HTML anchors"
+    assert "* [" not in s, "fixture has reverted to markdown bullets"
 
 
 def test_compare_reports_no_drift_on_todays_page():
-    r = compare(parse_chains(_SAMPLE))
+    r = compare(parse_chains(_sample()))
     assert r["matches"] is True
     assert r["added"] == [] and r["removed"] == []
     assert r["count"] == 8
+
+
+def test_parser_ignores_non_explorer_links():
+    """A nav or footer link whose text reads like a chain must not count."""
+    noise = ('<a href="https://example.com/docs">Base</a>'
+             '<a href="https://ripple.com/careers">Optimism</a>')
+    assert parse_chains(noise) == []
+    assert parse_chains(_sample() + noise) == list(EXPECTED_CHAINS)
+
+
+def test_parser_dedupes_a_repeated_explorer_link():
+    """The same explorer linked twice is not a chain-count change."""
+    doubled = _sample() + _sample()
+    assert parse_chains(doubled) == list(EXPECTED_CHAINS)
 
 
 def test_compare_detects_an_added_chain():
