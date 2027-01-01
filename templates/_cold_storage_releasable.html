@@ -1,0 +1,84 @@
+{# _cold_storage_releasable.html — "Releasable now, not yet claimed".
+
+   THE THIRD STATE (2027-01-01). /cold-storage had exactly two escrow
+   sections and an escrow could fall between them:
+
+     Upcoming releases      db.read_upcoming_escrow_releases -> finish_after > now
+     Monthly release history  escrow_unlock_events -> OBSERVED EscrowFinish only
+
+   An escrow whose FinishAfter has passed but that nobody has finished yet is
+   in neither: it left "Upcoming" the instant it became finishable, and it
+   cannot enter "history" until someone submits the finish. It is also absent
+   from the hero's liquid figure ("unlocked but not yet swept"), because that
+   counts SWEPT balance and this XRP is still escrowed.
+
+   On 2027-01-01 that blind spot hid three escrows totalling 1,000,000,000
+   XRP from 00:00 UTC onward -- visible on the page the day before, invisible
+   the day it actually became claimable. Charlie caught it.
+
+   Times render Eastern-first per the house rule, and deliberately show BOTH
+   clocks: this tranche became releasable at 00:00 UTC, which is the previous
+   EVENING in ET, so an ET-only label reads as the wrong month. The existing
+   UTC/ET caveat lower down cold_storage.html warns about the same boundary.
+
+   Context: escrows.releasable_unclaimed / releasable_total_xrp /
+   releasable_owner_count, built in escrow_snapshot._build_page_data().
+   Ordered amount DESC by the query so two escrows sharing one account and
+   one timestamp read as distinct lines. #}
+<div class="card" data-releasable-unclaimed="{{ escrows.releasable_unclaimed | length }}">
+  <div class="section-head" style="margin-bottom: 0.4em;">
+    <h2>{{ _('Releasable now — not yet claimed') }}</h2>
+    <span class="meta">
+      {% if escrows.snapshot_age_seconds is not none %}
+        {{ _('snapshot') }} {{ (escrows.snapshot_age_seconds // 60) | int }}{{ _('m ago') }}
+        {%- if escrows.snapshot_ledger_index %}
+          · {{ _('ledger') }} {{ "{:,}".format(escrows.snapshot_ledger_index) }}
+        {%- endif %}
+      {% endif %}
+    </span>
+  </div>
+
+  {% if escrows.releasable_unclaimed %}
+    <div class="scope-note">
+      {{ _('Escrows whose FinishAfter has passed but that no one has finished yet. These are no longer counted in Upcoming releases and have not entered Monthly release history — XRP that is contractually releasable but still locked on-ledger.') }}
+    </div>
+
+    <div class="releasable-total" style="margin: 0.6em 0 0.5em; color: var(--text); font-size: 1.02rem;"
+         data-releasable-total-xrp="{{ escrows.releasable_total_xrp | round(0) | int }}">
+      <strong style="font-family: var(--mono);">{{ "{:,.0f}".format(escrows.releasable_total_xrp) }} XRP</strong>
+      {{ _('across') }}
+      {{ ngettext('%(n)d escrow', '%(n)d escrows', escrows.releasable_unclaimed | length, n=escrows.releasable_unclaimed | length) }}
+      {{ _('on') }}
+      {{ ngettext('%(n)d account', '%(n)d accounts', escrows.releasable_owner_count, n=escrows.releasable_owner_count) }}
+    </div>
+
+    <ul class="releasable-list" style="list-style: none; padding: 0; margin: 0;">
+      {% for r in escrows.releasable_unclaimed %}
+        <li class="releasable-row" data-releasable-row="{{ loop.index }}"
+            style="padding: 0.5em 0; border-top: 1px solid var(--border);">
+          <strong style="font-family: var(--mono); color: var(--text);">
+            {%- if r.amount_xrp is not none -%}
+              {{ "{:,.0f}".format(r.amount_xrp) }} XRP
+            {%- else -%}
+              {{ _('amount unavailable') }}
+            {%- endif -%}
+          </strong>
+          {% if r.releasable_since_label %}
+            — {{ _('releasable since') }} {{ r.releasable_since_label }}, {{ _('not yet claimed') }}
+          {% else %}
+            — {{ _('not yet claimed') }}
+          {% endif %}
+          {% if r.owner_name %}
+            — {{ r.owner_name }}
+          {% elif r.owner_short %}
+            — <span class="mono">{{ r.owner_short }}</span>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <div class="scope-note" data-releasable-empty="1">
+      {{ _('No cohort escrows are currently releasable but unclaimed.') }}
+    </div>
+  {% endif %}
+</div>

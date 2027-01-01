@@ -11936,6 +11936,52 @@ def read_upcoming_escrow_releases(limit=50, now_ripple_seconds=None):
         return []
 
 
+def read_releasable_unclaimed_escrows(limit=200, now_ripple_seconds=None):
+    """Return cohort escrows whose FinishAfter has PASSED but which are still
+    sitting on the ledger -- releasable, unclaimed, and invisible everywhere
+    else on /cold-storage.
+
+    2027-01-01: read_upcoming_escrow_releases filters `finish_after > now`, so
+    the instant an escrow becomes finishable it drops out of "Upcoming
+    releases". It does not enter "Monthly release history" either -- that
+    section is built from OBSERVED EscrowFinish/EscrowCreate rows in
+    escrow_unlock_events, which only exist once someone actually submits the
+    finish. And it is not in the hero's liquid figure, because the XRP is
+    still escrowed, not swept. Net effect on 2027-01-01: three escrows
+    totalling 1,000,000,000 XRP were releasable from 00:00 UTC and appeared
+    in NO section of the page. This query is the missing third state.
+
+    Ordered by amount DESC (not FinishAfter) so two escrows sharing one
+    account and one timestamp read as distinct lines rather than looking like
+    a single combined entry. Same row shape as read_upcoming_escrow_releases
+    so _decorate_row() applies unchanged.
+    """
+    if not pg_available():
+        return []
+    if now_ripple_seconds is None:
+        RIPPLE_EPOCH = 946684800
+        now_ripple_seconds = int(time.time()) - RIPPLE_EPOCH
+    try:
+        with pg_connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT ledger_index_hash, owner, owner_name, destination, "
+                    "       denom, amount_drops, amount_json, finish_after, "
+                    "       cancel_after, condition_present "
+                    "  FROM escrows_snapshot "
+                    " WHERE finish_after IS NOT NULL "
+                    "   AND finish_after <= %s "
+                    " ORDER BY amount_drops DESC NULLS LAST, finish_after ASC "
+                    " LIMIT %s",
+                    (now_ripple_seconds, limit),
+                )
+                cols = [d.name for d in cur.description]
+                return [dict(zip(cols, r)) for r in cur.fetchall()]
+    except Exception as e:
+        _log_err("read_releasable_unclaimed_escrows_failed", e)
+        return []
+
+
 # ---------------------------------------------------------------------------
 # escrow_unlock_events — observed monthly escrow release history
 # ---------------------------------------------------------------------------

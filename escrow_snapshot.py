@@ -13,6 +13,7 @@ import os
 import threading
 import time
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import db
 from escrow_headline import build_escrow_headline
@@ -42,6 +43,37 @@ def _to_utc_iso(ripple_seconds):
         ).isoformat()
     except (TypeError, ValueError, OSError, OverflowError):
         return None
+
+
+def releasable_since_label(finish_after):
+    """Eastern-first label for a PASSED FinishAfter, per the house time rule.
+
+    Renders e.g. `7:00 PM ET Dec 31 (2027-01-01 00:00 UTC)`. Both clocks are
+    shown on purpose: the 2027-01-01 tranche became releasable at 00:00 UTC,
+    which is the PREVIOUS EVENING in ET -- so an ET-only label reads as the
+    wrong month and a UTC-only label contradicts the rest of the page. The
+    existing UTC/ET caveat further down cold_storage.html warns about exactly
+    this boundary.
+
+    Returns None when the timestamp is missing or unparseable, so the template
+    can omit the clause rather than print a half-formed date.
+    """
+    if finish_after is None:
+        return None
+    try:
+        secs = int(finish_after) + RIPPLE_EPOCH
+        utc = datetime.fromtimestamp(secs, tz=timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    try:
+        et = utc.astimezone(ZoneInfo("America/New_York"))
+    except Exception:
+        return utc.strftime("%Y-%m-%d %H:%M UTC")
+    hour = et.strftime("%I").lstrip("0") or "12"
+    day = et.strftime("%d").lstrip("0") or "1"
+    return (f"{hour}:{et.strftime('%M')} {et.strftime('%p')} ET "
+            f"{et.strftime('%b')} {day} "
+            f"({utc.strftime('%Y-%m-%d %H:%M')} UTC)")
 
 
 def _decorate_row(r):
@@ -99,6 +131,19 @@ def _build_page_data():
     upcoming_raw = db.read_upcoming_escrow_releases(limit=200)
     upcoming = [_decorate_row(r) for r in upcoming_raw]
 
+    # 2027-01-01: the third state. `upcoming` is FinishAfter > now and the
+    # history section is observed-EscrowFinish only, so an escrow that is
+    # finishable-but-unclaimed belonged to neither -- 1,000,000,000 XRP went
+    # invisible on 2027-01-01. Same snapshot rows, no extra node load.
+    releasable = []
+    for r in db.read_releasable_unclaimed_escrows(limit=200):
+        row = _decorate_row(r)
+        row["releasable_since_label"] = releasable_since_label(r.get("finish_after"))
+        releasable.append(row)
+    releasable_total_xrp = sum(
+        r["amount_xrp"] for r in releasable if r.get("amount_xrp") is not None)
+    releasable_owner_count = len({r.get("owner") for r in releasable if r.get("owner")})
+
     # Month-grouped calendar for the template. Aggregates XRP totals and
     # object counts per month; per-escrow rows are also carried so the
     # template can expand a month into its releases without a second query.
@@ -122,6 +167,9 @@ def _build_page_data():
     return {
         "rows": rows,
         "upcoming": upcoming,
+        "releasable_unclaimed": releasable,
+        "releasable_total_xrp": releasable_total_xrp,
+        "releasable_owner_count": releasable_owner_count,
         "calendar": calendar,
         "token_escrow_observed": snap.get("token_escrow_observed", False),
         "snapshot_fetched_at": snap.get("fetched_at"),
