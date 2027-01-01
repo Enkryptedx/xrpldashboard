@@ -880,6 +880,33 @@ CADENCE_FALLBACK: dict[str, int] = {
 }
 
 
+# Ran EXACTLY ONCE, by design, and will not run again. Not RETIRED (that map
+# is for jobs that once had a schedule and lost it), not RESEARCH_ONLY or
+# ON_DEMAND (those can be invoked again when there is something to run them
+# for). A one-shot remediation has no cadence because "overdue" is not a
+# defined idea for it -- the work is finished.
+#
+# The row is kept rather than deleted, on the same reasoning the RETIRED map
+# states: deleting a walker_health row destroys the history that proves when
+# the job last worked. For a remediation that rewrote money figures in the
+# public table, that provenance is the point -- it is the DB-side record that
+# the reprice ran, succeeded, and with which price.
+ONE_SHOT: dict[str, str] = {
+    "amm_tvl_reprice_oneshot": (
+        "its own last message: 'applied price=0.737831 scaled=22295 "
+        "recomputed=2 before=36835032.61 after=18876567.77'. One-time "
+        "catch-up (Charlie, 2027-01-01) for rows the fixed ranker had not yet "
+        "re-reached after ddff0e5 replaced a hardcoded $1.44 XRP price that "
+        "had stood since 2026-05-06. Run through "
+        "workspace scripts/run_reprice_amm_tvl.sh with --apply; pre-state "
+        "backup at backups/amm_tvl_reprice_2027-01-01/ verified by sha256 "
+        "BEFORE the write. There is no plist and there should not be: the "
+        "ranker now prices every pass live, so a second run would have "
+        "nothing to correct. cadence_seconds is NULL because the job has no "
+        "cadence, not because it forgot to declare one."
+    ),
+}
+
 # Every exemption table, in one place so the guards below cannot miss one.
 EXEMPTION_TABLES: tuple[tuple[str, dict[str, str]], ...] = (
     ("demand-driven", DEMAND_DRIVEN),
@@ -887,6 +914,7 @@ EXEMPTION_TABLES: tuple[tuple[str, dict[str, str]], ...] = (
     ("retired", RETIRED),
     ("research-only", RESEARCH_ONLY),
     ("on-demand", ON_DEMAND),
+    ("one-shot", ONE_SHOT),
 )
 
 

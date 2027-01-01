@@ -314,12 +314,61 @@ def test_the_resumed_walker_is_not_exempt_anywhere():
         assert "supply_escrow_walker" not in table
 
 
-def test_all_five_categories_are_guarded():
+def test_all_categories_are_guarded():
     """EXEMPTION_TABLES is what every guard iterates; a category missing
-    from it would be exempt but unguarded."""
+    from it would be exempt but unguarded.
+
+    Was test_all_five_categories_are_guarded. "one-shot" was added
+    2027-01-01 for amm_tvl_reprice_oneshot; the count is no longer in the
+    name, because the name needing an edit every time a category is added
+    is what makes people edit the assertion instead of thinking about it.
+    """
     kinds = {k for k, _t in c.EXEMPTION_TABLES}
     assert kinds == {"demand-driven", "paused", "retired",
-                     "research-only", "on-demand"}
+                     "research-only", "on-demand", "one-shot"}
+
+
+# ── one-shot: ran once by design, row kept for provenance ───────────
+
+def test_reprice_oneshot_is_exempt_as_one_shot():
+    """A one-time remediation has no cadence because the work is finished.
+
+    It is NOT retired (that map is for jobs that once had a schedule) and
+    NOT on-demand/research-only (those can be invoked again).
+    """
+    assert reasons_for(
+        [row("amm_tvl_reprice_oneshot", cadence=None, age=None)],
+        "amm_tvl_reprice_oneshot",
+    ) == ["exempt:one-shot"]
+
+
+def test_reprice_oneshot_stays_exempt_however_old_it_gets():
+    """The whole point: it will never run again, so age means nothing."""
+    assert reasons_for(
+        [row("amm_tvl_reprice_oneshot", cadence=None, age=99 * 86400)],
+        "amm_tvl_reprice_oneshot",
+    ) == ["exempt:one-shot"]
+
+
+def test_one_shot_reason_records_the_price_it_applied():
+    """The reason is the row's own message, so the provenance survives in
+    source even if the walker_health row is ever lost."""
+    reason = c.ONE_SHOT["amm_tvl_reprice_oneshot"]
+    assert "0.737831" in reason
+    assert "36835032.61" in reason and "18876567.77" in reason
+    assert "no plist" in reason.lower()
+
+
+def test_one_shot_row_is_declared_not_deleted():
+    """Charlie offered declare-or-delete; declare was chosen because the
+    RETIRED map's own reasoning applies -- deleting a walker_health row
+    destroys the history proving when the job last worked, and for a
+    remediation that rewrote public money figures that record IS the point.
+    """
+    assert "amm_tvl_reprice_oneshot" in c.ONE_SHOT
+    other = [k for kind, t in c.EXEMPTION_TABLES if kind != "one-shot"
+             for k in t]
+    assert "amm_tvl_reprice_oneshot" not in other
 
 
 # ── nft_activity_backfill: a declared cadence, not an exemption ──────
