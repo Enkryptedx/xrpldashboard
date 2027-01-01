@@ -3045,3 +3045,16 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_cold_storage_releasable_unclaimed.py -q
+      # 2027-01-01: escrow_unlock_walker moved from a daily 04:20 ET calendar
+      # slot to StartInterval 900, because Ripple's monthly tranche became
+      # finishable at 00:00 UTC and sat unclaimed for hours -- a daily slot
+      # could miss a release by ~24h. 96 fires/day breaks the reason the
+      # wall-clock slot existed (its own comment listed jobs it must not
+      # overlap: pg_backup holds ACCESS SHARE on every table; refresh_ofac_sdn
+      # commits AND pushes from this tree), so those windows are now enforced
+      # in code as mode=deferred. This job pins the decision table, and above
+      # all that a hot tranche can never stampede a pg_dump.
+      - name: escrow_unlock hot/idle/deferred gate (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_escrow_unlock_gate.py -q
