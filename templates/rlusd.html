@@ -487,10 +487,24 @@
 <div class="wrap">
   {% include "_nav.html" %}
 
-  <h1>RLUSD · live across two chains</h1>
+  {# 2027-01-01: was "live across two chains", the same false claim as the
+     lede below it -- a reader saw it directly above "RLUSD is on 8 chains".
+     Reframed as OUR coverage rather than RLUSD's footprint, which is what it
+     was always describing. #}
+  <h1>RLUSD · tracked on XRPL and Ethereum</h1>
+  {# 2027-01-01: was "RLUSD is a stablecoin that lives on two networks at
+     once — Ethereum and the XRP Ledger." Ripple's own docs list EIGHT
+     chains, so that was a false claim about RLUSD rather than a scope
+     statement about us. Charlie's wording, verbatim. The chain list is
+     pinned in scripts/rlusd_chain_list_canary.py and flagged if Ripple's
+     page changes — do not edit the names here without updating that pin,
+     or the canary will report drift against stale copy. #}
   <p class="lede">
-    RLUSD is a stablecoin that lives on two networks at once — Ethereum and
-    the XRP Ledger. Each circle below is the supply on that chain. Watch
+    RLUSD is on <a href="https://docs.ripple.com/products/stablecoin/overview/token-addresses">8 chains</a>:
+    XRPL, Ethereum, Base, INK, Optimism, Robinhood Chain, Unichain, XRPL EVM
+    Sidechain. This site tracks XRPL and Ethereum, the two chains RLUSD
+    launched on. The other six share one contract address.
+    Each circle below is the supply on that chain. Watch
     new dollars appear, old ones disappear, and money cross between them.
   </p>
 

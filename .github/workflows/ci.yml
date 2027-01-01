@@ -3127,3 +3127,17 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_subprocessors_privacy_agree.py -q
+      # 2027-01-01 audit: /rlusd said "RLUSD is a stablecoin that lives on two
+      # networks at once" and its <h1> said "live across two chains", while
+      # Ripple's own docs list EIGHT. Both were false claims about RLUSD, not
+      # scope statements about us. I first cleared this as "not a bug" by
+      # quoting a DIFFERENT sentence on the page; grepping the reporter's
+      # exact string is what settled it.
+      # The chain names are pinned ONCE in scripts/rlusd_chain_list_canary.py
+      # (EXPECTED_CHAINS) and the template is asserted against that pin, so
+      # editing the copy without updating the pin fails here rather than
+      # silently leaving the canary comparing Ripple's page to stale text.
+      - name: /rlusd names Ripple's real chain list (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_rlusd_chain_list.py -q
