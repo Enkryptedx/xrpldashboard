@@ -402,7 +402,15 @@
     </summary>
     <div class="card-detail">
       <h4>{{ _('What this is') }}</h4>
-      <p>{{ _('A live catalogue of the') }} <strong>{{ "{:,}".format(scan.amms_in_index) if scan.amms_in_index is not none else "—" }}</strong> {{ _('AMM pools we currently track on the XRP Ledger. AMMs are pools of two assets that let people swap one for the other without an order book — they handle a big chunk of XRPL token trading.') }}</p>
+      {# 2027-01-01: said "AMM pools we currently track" beside a bare
+         amms_in_index (31,496) while the homepage printed ranked_pool_count
+         (30,163). Different quantities -- indexed vs ranked-and-browsable --
+         but two bare numbers on two pages read as one being stale, and an
+         outside audit concluded exactly that. Both are now named and the gap
+         explained. ranked_pool_count is passed by the /health route; the
+         clause is omitted entirely if it is unavailable rather than printing
+         a half-sentence. #}
+      <p>{{ _('A live catalogue of the') }} <strong>{{ "{:,}".format(scan.amms_in_index) if scan.amms_in_index is not none else "—" }}</strong> {{ _('AMM pools indexed on the XRP Ledger.') }}{% if ranked_pool_count is not none %} {{ _('The') }} <strong>{{ "{:,}".format(ranked_pool_count) }}</strong> {{ _('that are ranked appear on') }} <a href="/pools">/pools</a>; {{ _('the rest are still being scanned or have no usable price.') }}{% endif %} {{ _('AMMs are pools of two assets that let people swap one for the other without an order book — they handle a big chunk of XRPL token trading.') }}</p>
       <h4>{{ _('How we know') }}</h4>
       <p>{{ _('A background worker scans the ledger every few hours, finds new AMM pools as they\'re created, and ranks them by how much value they hold (TVL). The result is the catalogue that powers the /pools page. "Ready" means the catalogue has been built; "building" means it\'s still being scanned for the first time.') }}</p>
     </div>
