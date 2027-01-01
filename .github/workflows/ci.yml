@@ -3141,3 +3141,19 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_rlusd_chain_list.py -q
+      # 2027-01-01 audit: the What's-new strip rendered "10:45 PM ET (03:45
+      # UTC)" with NO DATE. It shows the most recent daily envelope, up to
+      # ~24h old, so a reader at 9:17 PM ET saw a stamp 1.5h in the future and
+      # reported a clock bug. The ledger index beside it was ~23.6h behind --
+      # a day-old envelope, not a broken clock. Missing date qualifier on a
+      # stale-by-design summary.
+      # THE TRAP: the obvious fix prints envelope["date"], which is the UTC
+      # label. For a 2027-01-01T03:45Z run that reads "2027-01-01" while the
+      # instant is 10:45 PM ET on 2026-12-31 -- off by a day, and
+      # changes_walker always fires 00:00-05:00 UTC so it would be wrong every
+      # time. The date is derived from the SAME timestamp as the time, so the
+      # two cannot contradict. as_of_utc is deliberately untouched.
+      - name: What's-new strip shows its own ET date (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_changes_strip_date.py -q
