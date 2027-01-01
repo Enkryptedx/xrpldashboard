@@ -3015,3 +3015,17 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_homepage_no_hardcoded_status.py -q
+      # 2026-12-31: /cold-storage showed "walker refresh delayed" on every
+      # request while its hero rendered FRESH own-node data. The template
+      # renders escrows.headline and only falls back to locked.total_xrp in
+      # an {% elif %}, but the route folded locked["sourcing"] into
+      # page_sourcing unconditionally -- and escrow_supply_snapshot has had
+      # no writer since escrow_supply_walker was retired 2026-09-25 (~98d
+      # stale), so an undisplayed fetch permanently tainted the disclosure.
+      # Two outside AI audits read it as a live outage. This job pins that a
+      # fallback may only taint the banner when it IS the rendered source,
+      # and that a genuinely stale rendered source still discloses.
+      - name: /cold-storage fallback must not taint sourcing (no DB)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_cold_storage_fallback_sourcing.py -q

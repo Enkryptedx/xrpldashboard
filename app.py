@@ -11460,7 +11460,19 @@ def cold_storage():
     # stale-cache taints the whole page per the disclosure symmetry rule
     # (banner + footer key off page_sourcing).
     page_sourcing = data.get("sourcing") or SOURCING_SOVEREIGN
-    if locked and locked.get("sourcing"):
+    # 2026-12-31: `locked` only reaches the page as the {% elif %} fallback
+    # behind escrows.headline (templates/cold_storage.html:323/:338/:361).
+    # Folding its sourcing in unconditionally flagged the WHOLE page
+    # stale-cache on a fetch the template never displayed: the singleton
+    # escrow_supply_snapshot row has had no writer since
+    # escrow_supply_walker was retired 2026-09-25 (row fetched_at
+    # 2026-09-24 21:21:58Z, ~98 days stale), so it reported stale-cache on
+    # every request while the hero rendered FRESH own-node data from
+    # `escrows`. Two outside AI audits read the resulting banner as a live
+    # walker outage. Mirror the template's precedence: the fallback may only
+    # taint the disclosure when it is actually the rendered source.
+    _locked_is_rendered = not (escrows and escrows.get("headline"))
+    if _locked_is_rendered and locked and locked.get("sourcing"):
         page_sourcing = worse_sourcing(page_sourcing, locked["sourcing"])
 
     import cold_storage as cold_storage_module
