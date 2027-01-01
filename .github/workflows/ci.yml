@@ -2975,3 +2975,31 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_lang_switcher_junk_rule.py -q
+
+      # 2026-12-31 post-activation fixes. fixCleanup3_5_0 enabled at 3:33:51 PM
+      # ET and two surfaces kept describing the world as it was before.
+      #   (1) THE RACE. roll_call_card deliberately keeps an enabled amendment
+      #       as a row (status 'enabled') so its own card reads as an
+      #       on-ledger fact rather than a meaningless vote state. The race
+      #       block consumed roll_call.rows UNFILTERED, so the enabled
+      #       amendment stayed in "The vote race" with a bar and was counted
+      #       by the "being voted on" tile (8), its name not even tappable
+      #       because the link needs state.in_flight, which the ledger drops
+      #       at activation. The 2026-12-15 tile/race reconciliation was never
+      #       the bug and is pinned here too: ONE filtered list still feeds
+      #       the tile, the unnamed note and the loop.
+      #   (2) THE 3.3.0 BOX. It typed "fixCleanup3_3_0 is already enabled on
+      #       mainnet; the other five still have to ..." while the node's
+      #       feature RPC reported THREE enabled (BatchV1_1,
+      #       PermissionDelegationV1_1, fixCleanup3_3_0). Counts, name lists
+      #       and plurals are now templated from state.recognized_enabled;
+      #       the release-history half stays TYPED and is pinned that way.
+      # The singular branches have their own cases on purpose -- "The last one
+      # ... still HAS to hold" is the same has/have trap as the minute/minutes
+      # fix -- as does the 6-enabled branch, where the voting sentence must
+      # disappear entirely. "80 percent" is scanned for, spelled out: a
+      # literal % inside a {{ _() }} string is a render-killer here.
+      - name: /amendments post-activation race + 3.3.0 box (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_amendments_enabled_leaves_race.py tests/test_amendments_330_set_templated.py -q

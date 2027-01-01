@@ -1,0 +1,85 @@
+{# rippled 3.3.0 amendment set. Extracted from templates/amendments.html on
+   2026-12-31 under the owner's standing rule (no large edit to that file):
+   all of this box's markup lives here and amendments.html carries one
+   {% include %} line.
+
+   TEMPLATED vs TYPED -- the carve-out this box lives on:
+     * The release-history half ("The 3.3.0 release bundles six amendments
+       ... <the six names>") stays TYPED. It is HISTORY -- which six that
+       release introduced -- and templating it would rewrite a true statement
+       into a false one on every upgrade (#300's defect inverted). The six
+       names are also printed in that canonical order, not in vote order.
+     * Every COUNT, every NAME LIST and every plural after it is TEMPLATED
+       from state.recognized_enabled, i.e. our own node's `feature` RPC.
+       Until 2026-12-31 the second sentence typed "fixCleanup3_3_0 is already
+       enabled on mainnet; the other five still have to ...", which went
+       wrong the moment BatchV1_1 and PermissionDelegationV1_1 activated --
+       and on 2026-12-31 it was still claiming five were waiting while the
+       node reported three enabled.
+
+   "80 percent" is SPELLED OUT on purpose. A literal % inside a {{ _() }}
+   string is a known render-killer here: Babel treats it as a format spec and
+   the page dies with "TypeError: %o format: an integer is required". #}
+{% set _330_set = ['BatchV1_1', 'ConfidentialTransfer', 'DynamicMPT', 'PermissionDelegationV1_1', 'Sponsor', 'fixCleanup3_3_0'] %}
+{% set _330_enabled_names = (state.recognized_enabled | map(attribute='name') | list) if state and state.recognized_enabled else [] %}
+{% set _330_on = _330_set | select('in', _330_enabled_names) | list %}
+{% set _330_off = _330_set | reject('in', _330_enabled_names) | list %}
+{% set _330_cap = {1: _('One'), 2: _('Two'), 3: _('Three'), 4: _('Four'), 5: _('Five')} %}
+{% set _330_low = {1: _('one'), 2: _('two'), 3: _('three'), 4: _('four'), 5: _('five'), 6: _('six')} %}
+{%- macro _330_names(names) -%}
+  {%- if names | length == 1 -%}{{ names[0] }}
+  {%- elif names | length == 2 -%}{{ names[0] }} {{ _('and') }} {{ names[1] }}
+  {%- else -%}{{ names[:-1] | join(', ') }} {{ _('and') }} {{ names[-1] }}
+  {%- endif -%}
+{%- endmacro -%}
+<div id="rippled-3-3-0" class="recent-callout" data-release-set="3.3.0" style="border-color: rgba(34,211,238,0.24); background: linear-gradient(180deg, rgba(34,211,238,0.04), var(--card));">
+  {# "our node runs" is templated from the live build; the "rippled 3.3.0
+     amendment set" half is HISTORY and stays typed on purpose. #}
+  <div class="label" style="color: var(--cyan);">{{ _('rippled 3.3.0 amendment set · six new amendments') }}{% if node_version %} · {{ _('our node runs') }} {{ node_version }}{% endif %}</div>
+  <p data-release-status="3.3.0" style="margin: 6px 0 0;">
+    {{ _('The 3.3.0 release bundles six amendments aimed at institutional Multi-Purpose-Token tokenization:') }}
+    <code>BatchV1_1</code>, <code>ConfidentialTransfer</code>, <code>DynamicMPT</code>,
+    <code>PermissionDelegationV1_1</code>, <code>Sponsor</code>, {{ _('and') }} <code>fixCleanup3_3_0</code>.
+    {% if _330_on | length == 6 %}
+      {{ _('All six are now enabled on mainnet.') }}
+    {% elif _330_on | length == 0 %}
+      {{ _('None of the six are enabled on mainnet yet.') }}
+      {{ _('All six still have to hold more than 80 percent of trusted validators for 14 consecutive days before activation.') }}
+    {% elif _330_on | length == 1 %}
+      {{ _('One of the six is now enabled on mainnet') }} — {{ _330_names(_330_on) }}.
+    {% else %}
+      {{ _330_cap[_330_on | length] }} {{ _('of the six are now enabled on mainnet') }} — {{ _330_names(_330_on) }}.
+    {% endif %}
+    {# The voting sentence. With nothing enabled it is carried by the branch
+       above ("All six still have to ..."); with nothing left voting it
+       disappears entirely. The one-left branch is SINGULAR ("still has"):
+       same has/have trap as the minute/minutes fix. #}
+    {% if _330_on | length > 0 and _330_off | length == 1 %}
+      {{ _('The last one') }} — {{ _330_off[0] }} — {{ _('still has to hold more than 80 percent of trusted validators for 14 consecutive days before activation.') }}
+    {% elif _330_on | length > 0 and _330_off | length > 1 %}
+      {{ _('The other') }} {{ _330_low[_330_off | length] }} — {{ _330_names(_330_off) }} — {{ _('still have to hold more than 80 percent of trusted validators for 14 consecutive days before activation.') }}
+    {% endif %}
+  </p>
+  <p data-release-tracking="3.3.0" style="margin: 10px 0 0; color: var(--muted); font-size: 0.92rem;">
+    {{ _('All six are recognised by our node') }}{% if node_version %} (xrpld {{ node_version }}){% endif %} {{ _('from the') }}
+    <code>feature</code> {{ _('RPC.') }}
+    {% if _330_off %}{{ _('The') }} {{ _330_low[_330_off | length] }} {{ _('still voting') }}
+      {%- if _330_off | length == 1 %} {{ _('is tracked below with its live trusted-validator vote count') }}
+      {%- else %} {{ _('are tracked below with their live trusted-validator vote counts') }}{% endif %}
+      {%- if _330_on %};{% else %}.{% endif %}
+    {% endif %}
+    {% if _330_on %}{% if _330_off %}{{ _('the') }}{% else %}{{ _('The') }}{% endif %} {{ _330_low[_330_on | length] }} {{ _('already enabled') }}
+      {%- if _330_on | length == 1 %} {{ _('is counted in') }}
+      {%- else %} {{ _('are counted in') }}{% endif %} <em>{{ _('live on mainnet') }}</em>.
+    {% endif %}
+    {{ _('No manual edit here — the page follows the wire.') }}
+  </p>
+  <p style="margin: 12px 0 0; font-size: 0.86rem; color: var(--dim);">
+    {{ _('Release notes:') }}
+    <a href="https://xrpl.org/blog/2026/xrpld-3.3.0" rel="nofollow noopener" target="_blank">xrpl.org · rippled 3.3.0</a>.
+    {{ _('Third-party market context — CoinDesk (2026-08-07) reports RWA.xyz aggregates ~$1.38B in tokenized real-world assets on XRPL, largest cohorts RLUSD (~$845.7M) and Ondo (~$212.6M). Aggregator estimates drift daily; these figures are cited, not measured by xrpldashboard:') }}
+    <a href="https://www.coindesk.com/tech/2026/08/07/new-xrp-ledger-amendments-target-usd530-million-in-tokenized-wall-street-assets" rel="nofollow noopener" target="_blank">{{ _('CoinDesk 2026-08-07') }}</a>.
+    {{ _('For the issuer side — which institutional wallets have closed a two-way TOML attestation loop on XRPL today — see') }}
+    <a href="/rwa">/rwa</a>.
+  </p>
+</div>
