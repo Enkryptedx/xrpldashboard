@@ -354,6 +354,11 @@
     </div>
   </div>
 
+  {# Latest movement (2027-01-01). Sits above the tiles because "what just
+     happened" is the question readers arrive with; the tiles answer "how much
+     is locked". See templates/_cold_storage_latest_movement.html. #}
+  {% include "_cold_storage_latest_movement.html" %}
+
   <div class="kpi-strip">
     <div class="kpi">
       <div class="l">{{ _('Locked in escrows') }}</div>
@@ -369,12 +374,12 @@
           {{ _('fetching from XRPL') }}…
         {% endif %}
         {# Discoverability (2026-11-04): the history section shipped 11-02 and
-           took 23 pageviews in its first week because nothing linked to it. #}
-        {% if unlocks and unlocks.has_data %}
-          <div class="hero-meta" style="margin-top: 0.6em;">
-            <a href="#monthly-release-history">{{ _('See what was actually released each month →') }}</a>
-          </div>
-        {% endif %}
+           took 23 pageviews in its first week because nothing linked to it.
+           That link now lives in the Latest movement box above
+           (_cold_storage_latest_movement.html) rather than buried in this
+           tile's subtitle -- MOVED, not dropped. Two links to one anchor on
+           the same screen read as a rendering bug, and the box is the more
+           discoverable home. Do not re-add it here. #}
       </div>
     </div>
     <div class="kpi">
@@ -399,11 +404,14 @@
         {% if live %}· {{ live.owner_count }} {{ _('currently hold one') }}{% endif %}
       </div>
     </div>
-    <div class="kpi">
-      <div class="l">{{ _('Source') }}</div>
-      <div class="v" style="font-size: var(--fs-md);">xrp-ledger.toml</div>
-      <div class="sub">{{ _('first-party verified') }}</div>
-    </div>
+  </div>
+  {# Source demoted from a KPI tile to a provenance footer (Charlie
+     2027-01-01). It is provenance, not a metric, and as a 5th tile it
+     orphaned onto its own row in the repeat(4, 1fr) grid. Demoting it leaves
+     exactly four metric tiles, so the grid fits with NO css change. #}
+  <div class="kpi-provenance" data-kpi-provenance="1"
+       style="margin: -0.3em 0 1.1em; color: var(--dim); font-size: 0.82rem;">
+    {{ _('Source:') }} xrp-ledger.toml · {{ _('first-party verified') }}
   </div>
 
   <div class="card">

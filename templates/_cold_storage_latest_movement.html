@@ -1,0 +1,110 @@
+{# _cold_storage_latest_movement.html — "Latest movement".
+
+   2027-01-01. /cold-storage answered "how much is locked" but not "what just
+   happened", which is the question a reader actually arrives with. The facts
+   were all on the page already, spread across four sections and a calendar.
+
+   ALWAYS RENDERS (Charlie 2027-01-01): on a quiet month "nothing moved" is
+   itself the answer, so there is no hidden state. `has_data` False only when
+   no rows exist at all.
+
+   TWO SHAPES, chosen by data not by date:
+     month in progress  releases recorded, no re-escrow yet -> lead with what
+                        was released and what is still waiting.
+     month complete     both legs present -> lead with the completed unlock
+                        and the computed net.
+
+   EVERY DATE IS ITS OWN EVENT'S ET DATE. The monthly tranche closes at 00:00
+   UTC on the 1st, which is the PREVIOUS EVENING in ET -- December's release
+   is "7:00 PM ET Nov 30", its re-escrow "Dec 1". A single month-level date
+   would be wrong for one of the two legs. Same-timestamp events collapse to
+   one stamp; a spread renders as a range. No relative phrasing ("this
+   morning") at any point: absolute dates only.
+
+   Numbers are templated throughout -- net is computed in
+   escrow_unlock_history.build_latest_movement, never typed. #}
+{% set lm = unlocks.latest_movement if unlocks else None %}
+<div class="card latest-movement" data-latest-movement="{{ 1 if (lm and lm.has_data) else 0 }}"
+     style="border-color: rgba(34,211,238,0.22);">
+  <div class="section-head" style="margin-bottom: 0.4em;">
+    <h2>{{ _('Latest movement') }}</h2>
+    <span class="meta">
+      {% if escrows and escrows.snapshot_ledger_index %}
+        {{ _('ledger') }} {{ "{:,}".format(escrows.snapshot_ledger_index) }}
+      {% endif %}
+    </span>
+  </div>
+
+  {% if lm and lm.has_data %}
+    <p class="lm-body" style="margin: 0; color: var(--muted); line-height: 1.6;">
+      {% if lm.month_complete %}
+        {# ---- completed month ---- #}
+        <span data-lm-complete="1">
+          {{ lm.month_name }}{{ _("'s unlock is complete:") }}
+          <strong style="color: var(--text); font-family: var(--mono);">{{ "{:,.0f}".format(lm.released.xrp) }} XRP</strong>
+          {{ _('released at') }}
+          <strong style="color: var(--text);">{{ lm.released.et_time }} ET {{ lm.released.et_day }}</strong>
+          ({{ lm.released.utc_stamp }})
+          {{ _('across') }}
+          {{ ngettext('%(n)d escrow', '%(n)d escrows', lm.released.count, n=lm.released.count) }},
+          {{ _('and') }}
+          <strong style="color: var(--text); font-family: var(--mono);">{{ "{:,.0f}".format(lm.re_escrowed.xrp) }} XRP</strong>
+          {{ _('re-escrowed on') }}
+          {% if lm.re_escrowed.et_time %}
+            <strong style="color: var(--text);">{{ lm.re_escrowed.et_day }} {{ _('at') }} {{ lm.re_escrowed.et_time }} ET</strong>
+          {% else %}
+            <strong style="color: var(--text);">{{ lm.re_escrowed.et_day }} {{ _('between') }} {{ lm.re_escrowed.et_time_from }} {{ _('and') }} {{ lm.re_escrowed.et_time_to }} ET</strong>
+          {% endif %}
+          —
+          {{ _('a net') }}
+          <strong style="color: var(--text); font-family: var(--mono);">{{ "{:,.0f}".format(lm.net_xrp) }} XRP</strong>
+          {{ _('into circulation.') }}
+        </span>
+      {% else %}
+        {# ---- month in progress ---- #}
+        <span data-lm-inprogress="1">
+          <strong style="color: var(--text); font-family: var(--mono);">{{ "{:,.0f}".format(lm.released.xrp) }} XRP</strong>
+          {{ _('was released on') }}
+          <strong style="color: var(--text);">{{ lm.released.et_day }} {{ _('at') }} {{ lm.released.et_time }} ET</strong>
+          ({{ lm.released.utc_stamp }})
+          {%- if lm.released.owner_name %} {{ _('from') }} {{ lm.released.owner_name }}{% endif -%}
+          {% if lm.released.count > 1 %}
+            {{ _('across') }}
+            {{ ngettext('%(n)d escrow', '%(n)d escrows', lm.released.count, n=lm.released.count) }}
+          {% endif %}.
+        </span>
+      {% endif %}
+
+      {% if escrows and escrows.releasable_unclaimed %}
+        <br>
+        <span data-lm-waiting="1">
+          <strong style="color: var(--text);">{{ _('Still waiting:') }}</strong>
+          <strong style="font-family: var(--mono);">{{ "{:,.0f}".format(escrows.releasable_total_xrp) }} XRP</strong>
+          {{ _('across') }}
+          {{ ngettext('%(n)d escrow', '%(n)d escrows', escrows.releasable_unclaimed | length, n=escrows.releasable_unclaimed | length) }}
+          {{ _('has been releasable since') }}
+          <strong style="color: var(--text);">{{ escrows.releasable_unclaimed[0].releasable_since_label }}</strong>
+          {{ _('and is not yet claimed.') }}
+        </span>
+      {% else %}
+        <br>
+        <span data-lm-waiting="0">{{ _('Nothing is releasable right now.') }}</span>
+      {% endif %}
+
+      {% if not lm.month_complete %}
+        <br>
+        <span data-lm-reescrow="0">{{ _('Nothing has been re-escrowed yet this month.') }}</span>
+      {% endif %}
+    </p>
+
+    {% if unlocks and unlocks.has_data %}
+      <div class="hero-meta" style="margin-top: 0.7em;">
+        <a href="#monthly-release-history">{{ _('See what was released each month →') }}</a>
+      </div>
+    {% endif %}
+  {% else %}
+    <p class="lm-body" style="margin: 0; color: var(--muted);" data-lm-empty="1">
+      {{ _('No escrow releases observed yet. This box fills in once the walker records its first EscrowFinish or EscrowCreate.') }}
+    </p>
+  {% endif %}
+</div>
