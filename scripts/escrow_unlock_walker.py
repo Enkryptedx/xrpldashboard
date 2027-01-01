@@ -72,6 +72,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import db  # noqa: E402
+import escrow_unlock_gate as gate  # noqa: E402
 from escrow_walker import _classify_amount  # noqa: E402
 from tools.anchor_nodes import full_history_nodes  # noqa: E402
 from xrpl_client import get_client  # noqa: E402
@@ -84,7 +85,13 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 WALKER_NAME = "escrow_unlock_walker"
-WALKER_CADENCE_SECONDS = 86_400  # daily
+# 2027-01-01: 15-minute ticks, gated. Ripple's monthly tranche became
+# finishable at 00:00 UTC and sat unclaimed for hours, so a daily 04:20 ET slot
+# could miss a release by ~24h. The plist now uses StartInterval 900 and
+# escrow_unlock_gate decides per tick whether to walk (hot), exit free (idle),
+# or stand down inside a protected window (deferred). See that module for why
+# the wall-clock slot's overlap constraints moved into code.
+WALKER_CADENCE_SECONDS = 900
 
 LOOKBACK_DAYS = 3
 RIPPLE_EPOCH = 946684800
@@ -92,6 +99,10 @@ UTC = timezone.utc
 ET_ZONE = zoneinfo.ZoneInfo("America/New_York")
 
 NAMED_ACCOUNTS_PATH = os.path.join(HERE, "named_accounts.json")
+# Runtime cache the gate reads. launchd_state/ is gitignored: generated state,
+# not source of truth. A missing/corrupt file makes the gate fall through to a
+# full walk rather than silently idle.
+GATE_STATE_PATH = os.path.join(HERE, "launchd_state", "escrow_unlock_gate.json")
 
 ESCROW_TX_TYPES = ("EscrowFinish", "EscrowCreate")
 
@@ -420,9 +431,53 @@ def run() -> tuple[bool, int, str]:
     return True, len(findings), msg
 
 
+def refresh_gate_cache(now_utc) -> dict:
+    """Recompute the gate cache after a full walk, from DB reads only.
+
+    Both inputs come from escrows_snapshot, which escrow_walker already
+    refreshes every 1800s -- so this adds no node calls. Deliberately uses the
+    same two complementary queries /cold-storage renders from, so the walker's
+    idea of "finishable" can never disagree with the page's.
+    """
+    try:
+        open_rows = db.read_releasable_unclaimed_escrows(limit=400)
+        finishable_open = len(open_rows)
+    except Exception:
+        log.exception("gate cache: releasable read failed")
+        finishable_open = 0
+    next_iso = None
+    try:
+        nxt = db.read_upcoming_escrow_releases(limit=1)
+        if nxt and nxt[0].get("finish_after") is not None:
+            next_iso = datetime.fromtimestamp(
+                int(nxt[0]["finish_after"]) + RIPPLE_EPOCH, tz=UTC).isoformat()
+    except Exception:
+        log.exception("gate cache: upcoming read failed")
+    state = gate.build_state(now_utc, finishable_open, next_iso, walked=True)
+    if not gate.save_state(GATE_STATE_PATH, state):
+        log.warning("gate cache write failed (costs one extra full walk)")
+    return state
+
+
 def main() -> int:
+    now_utc = datetime.now(UTC)
+    prior_state = gate.load_state(GATE_STATE_PATH)
+    mode, reason = gate.decide_mode(now_utc, prior_state)
+
+    if mode != gate.MODE_HOT:
+        # Idle/deferred ticks touch neither the node nor escrow_unlock_events.
+        # Still stamped so 95 quiet runs a month read as healthy rather than
+        # as a silent walker, and so `mode=` is always visible in health.
+        db.write_walker_health_start(WALKER_NAME,
+                                     cadence_seconds=WALKER_CADENCE_SECONDS)
+        message = f"mode={mode} · {reason} · elapsed=0.0s"
+        log.info("SKIP: %s", message)
+        db.write_walker_health_end(WALKER_NAME, ok=True, message=message,
+                                   findings_count=0)
+        return 0
+
     db.write_walker_health_start(WALKER_NAME, cadence_seconds=WALKER_CADENCE_SECONDS)
-    log.info("start")
+    log.info("start (mode=%s: %s)", mode, reason)
     t0 = time.time()
     try:
         ok, n_findings, message = run()
@@ -432,6 +487,12 @@ def main() -> int:
                                    message=f"unhandled: {type(e).__name__}: {e}")
         return 1
     elapsed = time.time() - t0
+    if ok:
+        cache = refresh_gate_cache(now_utc)
+        message = (f"mode={mode} · {message} · "
+                   f"finishable_open={cache.get('finishable_open')}")
+    else:
+        message = f"mode={mode} · {message}"
     message = f"{message} · elapsed={elapsed:.1f}s"
     if ok:
         log.info("PASS: %s", message)
