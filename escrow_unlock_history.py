@@ -295,8 +295,15 @@ def build_latest_movement(rows: list[dict], now_utc: datetime | None = None,
     if released and re_escrowed:
         net = released["xrp"] - re_escrowed["xrp"]
 
+    # Newest ledger among the facts this box actually states. The box used to
+    # print escrows_snapshot's ledger, which is a DIFFERENT and usually older
+    # observation than the release events it describes -- so it stamped
+    # ledger 109,385,013 beside a release that happened at 109,385,199.
+    ledgers = [t["ledger_index"] for t in in_month if t.get("ledger_index")]
+
     return {
         "has_data": True,
+        "ledger_index": max(ledgers) if ledgers else None,
         "month": newest_key,
         "month_name": datetime.strptime(newest_key, "%Y-%m").strftime("%B"),
         "month_complete": bool(released and re_escrowed),

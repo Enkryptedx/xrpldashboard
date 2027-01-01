@@ -124,6 +124,46 @@ def _escrow_cohort_size():
     ) or None
 
 
+def exclude_finished(releasable, finish_events):
+    """Drop snapshot rows whose escrow already has an EscrowFinish. Pure.
+
+    escrows_snapshot lags up to 1800s behind escrow_walker, so between a
+    release landing and the next pass a finished escrow is still listed here
+    with its FinishAfter in the past. On 2027-01-01 that made the box read
+    "1,000,000,000 released" and "500,000,000 still waiting" about overlapping
+    escrows. escrow_unlock_events is written from the ledger and is the
+    fresher of the two, so a finish event wins over a stale snapshot row.
+
+    COUNT-AWARE, deliberately. Neither table stores OfferSequence or the
+    deleted escrow's LedgerIndex, so (owner, amount_drops) is the only key
+    available -- and as a plain set it would erase BOTH of two same-sized
+    escrows on one account when only one was released (Charlie, 2027-01-01).
+    Consuming one finish event per matched row instead means two 300M escrows
+    plus one 300M finish leaves exactly one still waiting.
+
+    Follow-up (not done here): persist the EscrowFinish metadata's
+    DeletedNode.LedgerIndex, which equals escrows_snapshot.ledger_index_hash
+    and gives an exact 1:1 identity instead of this composite. Needs a schema
+    migration plus a walker change.
+    """
+    remaining = {}
+    for ev in finish_events or []:
+        if (ev or {}).get("tx_type") != "EscrowFinish":
+            continue
+        key = (ev.get("escrow_owner"), ev.get("amount_drops"))
+        remaining[key] = remaining.get(key, 0) + 1
+    if not remaining:
+        return list(releasable or [])
+    kept = []
+    for r in releasable or []:
+        key = (r.get("owner"), r.get("amount_drops"))
+        if remaining.get(key, 0) > 0:
+            remaining[key] -= 1
+            continue
+        kept.append(r)
+    return kept
+
+
 def _build_page_data():
     snap = db.read_escrows_snapshot()
     rows = [_decorate_row(r) for r in snap.get("rows") or []]
@@ -140,6 +180,13 @@ def _build_page_data():
         row = _decorate_row(r)
         row["releasable_since_label"] = releasable_since_label(r.get("finish_after"))
         releasable.append(row)
+    # Never claim the same XRP is both released AND still waiting.
+    try:
+        finish_events = db.read_escrow_unlock_events(months=2)
+    except Exception:
+        finish_events = []
+    releasable = exclude_finished(releasable, finish_events)
+
     releasable_total_xrp = sum(
         r["amount_xrp"] for r in releasable if r.get("amount_xrp") is not None)
     releasable_owner_count = len({r.get("owner") for r in releasable if r.get("owner")})

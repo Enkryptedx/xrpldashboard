@@ -230,6 +230,109 @@ def test_build_history_carries_latest_movement():
 # Template: tile demotion + single anchor link
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# Fix: a finished escrow must not also appear as "Still waiting"
+# --------------------------------------------------------------------------
+
+def _snap(owner, xrp):
+    """escrows_snapshot-shaped row as read_releasable_unclaimed_escrows returns it."""
+    return {"owner": owner, "amount_drops": int(xrp * 1_000_000),
+            "amount_xrp": float(xrp)}
+
+
+def _finish(owner, xrp):
+    return {"tx_type": "EscrowFinish", "escrow_owner": owner,
+            "amount_drops": int(xrp * 1_000_000)}
+
+
+def test_two_same_amount_escrows_only_one_finished_leaves_one_waiting():
+    """Charlie 2027-01-01. Neither table stores OfferSequence or the deleted
+    escrow's LedgerIndex, so (owner, amount_drops) is the only available key --
+    and as a plain SET it would erase both of two identical escrows when only
+    one was released. Count-aware consumption is what makes this safe.
+    """
+    from escrow_snapshot import exclude_finished
+    owner = "rB3WNZc45gxzW31zxfXdkx8HusAhoqscPn"
+    releasable = [_snap(owner, 300_000_000), _snap(owner, 300_000_000)]
+    kept = exclude_finished(releasable, [_finish(owner, 300_000_000)])
+    assert len(kept) == 1, (
+        "one finish must consume exactly one matching row, not all of them"
+    )
+    assert kept[0]["amount_xrp"] == 300_000_000
+
+
+def test_both_finished_leaves_none_waiting():
+    from escrow_snapshot import exclude_finished
+    owner = "rB3WNZc45gxzW31zxfXdkx8HusAhoqscPn"
+    releasable = [_snap(owner, 300_000_000), _snap(owner, 300_000_000)]
+    kept = exclude_finished(releasable,
+                            [_finish(owner, 300_000_000)] * 2)
+    assert kept == []
+
+
+def test_todays_real_shape_clears_the_contradiction():
+    """The 2027-01-01 case: 200M + 300M on Escrow #03, both finished."""
+    from escrow_snapshot import exclude_finished
+    o3 = "rB3WNZc45gxzW31zxfXdkx8HusAhoqscPn"
+    releasable = [_snap(o3, 300_000_000), _snap(o3, 200_000_000)]
+    kept = exclude_finished(releasable,
+                            [_finish(o3, 200_000_000), _finish(o3, 300_000_000)])
+    assert kept == [], "box must not say released and waiting for the same XRP"
+
+
+def test_unmatched_finish_does_not_remove_anything():
+    from escrow_snapshot import exclude_finished
+    releasable = [_snap("rOwnerA", 100_000_000)]
+    kept = exclude_finished(releasable, [_finish("rOwnerB", 100_000_000)])
+    assert len(kept) == 1, "a finish on a different account must not match"
+
+
+def test_escrow_create_events_are_ignored():
+    """Re-escrows must never suppress a waiting row."""
+    from escrow_snapshot import exclude_finished
+    owner = "rOwnerA"
+    releasable = [_snap(owner, 100_000_000)]
+    create = {"tx_type": "EscrowCreate", "escrow_owner": owner,
+              "amount_drops": 100_000_000_000_000}
+    kept = exclude_finished(releasable, [create])
+    assert len(kept) == 1
+
+
+def test_no_finish_events_passes_through_unchanged():
+    from escrow_snapshot import exclude_finished
+    releasable = [_snap("rOwnerA", 100_000_000)]
+    assert len(exclude_finished(releasable, [])) == 1
+    assert len(exclude_finished(releasable, None)) == 1
+
+
+# --------------------------------------------------------------------------
+# Fix: the box stamps its OWN newest ledger
+# --------------------------------------------------------------------------
+
+def test_ledger_index_is_the_newest_fact_the_box_states():
+    rows = [
+        _row("EscrowFinish", 500_000_000, dt.datetime(2027, 1, 1, 11, 50, 32, tzinfo=UTC)),
+        _row("EscrowFinish", 300_000_000, dt.datetime(2027, 1, 1, 13, 2, 42, tzinfo=UTC)),
+    ]
+    rows[0]["ledger_index"] = 109_384_055
+    rows[1]["ledger_index"] = 109_385_199
+    lm = h.build_latest_movement(rows, names=NAMES)
+    assert lm["ledger_index"] == 109_385_199, (
+        "must be the newest ledger among its own facts, not the oldest"
+    )
+
+
+def test_partial_prefers_its_own_ledger_over_the_snapshot():
+    p = open(os.path.join(HERE, "templates",
+                          "_cold_storage_latest_movement.html"),
+             encoding="utf-8").read()
+    head = p[:p.index("</span>")]
+    assert "lm.ledger_index" in head, (
+        "the box stamped escrows_snapshot's ledger, a different and usually "
+        "older observation than the release it describes"
+    )
+
+
 def test_source_tile_demoted_and_link_not_duplicated():
     src = open(os.path.join(HERE, "templates", "cold_storage.html"),
                encoding="utf-8").read()

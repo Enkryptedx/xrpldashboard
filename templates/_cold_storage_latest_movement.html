@@ -28,8 +28,14 @@
      style="border-color: rgba(34,211,238,0.22);">
   <div class="section-head" style="margin-bottom: 0.4em;">
     <h2>{{ _('Latest movement') }}</h2>
-    <span class="meta">
-      {% if escrows and escrows.snapshot_ledger_index %}
+    {# Ledger of the NEWEST fact this box states, not escrows_snapshot's.
+       Those are different observations: on 2027-01-01 the snapshot sat at
+       109,385,013 while the release it describes happened at 109,385,199, so
+       the box stamped a ledger older than its own headline. #}
+    <span class="meta" data-lm-ledger="{{ (lm.ledger_index if lm and lm.ledger_index else (escrows.snapshot_ledger_index if escrows else '')) }}">
+      {% if lm and lm.ledger_index %}
+        {{ _('ledger') }} {{ "{:,}".format(lm.ledger_index) }}
+      {% elif escrows and escrows.snapshot_ledger_index %}
         {{ _('ledger') }} {{ "{:,}".format(escrows.snapshot_ledger_index) }}
       {% endif %}
     </span>
