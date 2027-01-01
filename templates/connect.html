@@ -108,7 +108,10 @@
     <li>{{ _('Name:') }} <code>xrpldashboard</code></li>
     <li>{{ _('Remote MCP server URL:') }} <code>https://mcp.xrpldashboard.com/mcp</code></li>
     <li>{{ _('Auth:') }} <em>{{ _('None') }}</em>{{ _(' (this endpoint is public.)') }}</li>
-    <li>{{ _('Save. The 15 tools appear under the') }} <code>xrpldashboard</code> {{ _('connector on your next new conversation.') }}</li>
+    {# 2027-01-01: was a typed "15" while openapi.json reported tool_count 19.
+       Both now read len(AGENT_TIER_MCP_INVENTORY_ENRICHED), the same source
+       the spec uses, so the page and the spec cannot disagree again. #}
+    <li>{{ _('Save. The') }} {{ tool_count }} {{ _('tools appear under the') }} <code>xrpldashboard</code> {{ _('connector on your next new conversation.') }}</li>
   </ol>
 
   <h3>{{ _('B · Config file (mcp-remote bridge)') }}</h3>

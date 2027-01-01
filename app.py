@@ -5993,11 +5993,16 @@ def about():
             attested_count = len(json.load(f))
     except Exception:
         pass
+    # One fetch, both figures. about.html used to hard-code "13 pending
+    # protocol amendments (10 in flight, 3 in their 14-day countdown)" while
+    # this route was already computing the live in-flight count and ignoring
+    # it -- by 2027-01-01 the real values were 7 and 0.
     amendments_in_flight = None
+    amendments_in_countdown = None
     try:
-        amendments_in_flight = (
-            fetch_amendments_state_cached().get("in_flight_count")
-        )
+        _amd_state = fetch_amendments_state_cached()
+        amendments_in_flight = _amd_state.get("in_flight_count")
+        amendments_in_countdown = len(_amd_state.get("majorities") or [])
     except Exception:
         pass
     rwa_family_count = None
@@ -6020,6 +6025,7 @@ def about():
         "about.html",
         attested_count=attested_count,
         amendments_in_flight=amendments_in_flight,
+        amendments_in_countdown=amendments_in_countdown,
         rwa_family_count=rwa_family_count,
     )
 
@@ -6436,7 +6442,9 @@ def methodology():
         _schema_version = "unavailable"
     return render_template("methodology.html",
                            new_accounts_tracking_since=_na_since,
-                           snapshot_schema_version=_schema_version)
+                           snapshot_schema_version=_schema_version,
+                           # See connect(): one source for the tool count.
+                           tool_count=len(AGENT_TIER_MCP_INVENTORY_ENRICHED))
 
 
 _TAXONOMY_HTML_CACHE = None
@@ -6982,6 +6990,10 @@ def connect():
     return render_template(
         "connect.html",
         last_verified=LAST_VERIFIED_AGENT_TIER_METHODOLOGY,
+        # Same source openapi.json reports as info.x-mcp-tools.tool_count,
+        # so the page and the spec cannot disagree again (they read 15 vs 19
+        # on 2027-01-01).
+        tool_count=len(AGENT_TIER_MCP_INVENTORY_ENRICHED),
     )
 
 
