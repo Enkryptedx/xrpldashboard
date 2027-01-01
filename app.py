@@ -3259,16 +3259,26 @@ def _build_xrp_distribution(ranked_full, amm_xrp_total=None):
         escrow_object_count = int(sb_escrow["object_count"])
         escrow_account_count = int(sb_escrow["account_count"])
     else:
-        try:
-            from escrow_supply import fetch_escrow_locked_from_db
-            esc = fetch_escrow_locked_from_db()
-        except Exception:
-            esc = None
-        escrowed_xrp = float(esc.get("total_xrp") or 0) if esc else 0.0
-        escrow_age = float(esc.get("cached_age_seconds")) if esc and esc.get(
-            "cached_age_seconds") is not None else None
+        # 2027-01-01: this used to fall back to escrow_supply_snapshot, whose
+        # only writer (escrow_supply_walker) was retired 2026-09-25 -- the
+        # singleton row has been frozen at fetched_at 2026-09-24 ever since.
+        #
+        # That dead read was ACCIDENTALLY LOAD-BEARING. Its ancient
+        # cached_age_seconds made escrow_age enormous, so escrow_stale went
+        # True and the template withheld the figure. Deleting the read without
+        # replacing that signal would leave escrow_age None -> escrow_stale
+        # False -> the donut rendering "0M XRP" and "0.0%", a flat false claim
+        # that no XRP is escrowed, with no as-of line to betray it (:982
+        # needs either escrow_stale or escrow_ledger_index, and would have had
+        # neither).
+        #
+        # escrow_unavailable is explicit so the template can tell ABSENT from
+        # STALE rather than inferring absence from a stale row's age.
+        escrow_unavailable = True
+        escrowed_xrp = 0.0
+        escrow_age = None
         escrow_ledger_index = None
-        escrow_object_count = (esc.get("object_count") if esc else 0) or 0
+        escrow_object_count = 0
         escrow_account_count = None
     escrow_ripple_xrp = float(sb_ripple["total_xrp"]) if sb_ripple else None
     escrow_ripple_object_count = (int(sb_ripple["object_count"])
@@ -3406,6 +3416,7 @@ def _build_xrp_distribution(ranked_full, amm_xrp_total=None):
         "total_is_fallback": total_is_fallback,
         "burned_since_genesis_xrp": burned_since_genesis_xrp,
         "escrow_stale": escrow_stale,
+        "escrow_unavailable": escrow_unavailable,
         "escrow_as_of_utc": escrow_as_of_utc,
         "escrow_census_as_of": escrow_census_as_of,
         "amm_stale": amm_stale,
@@ -11425,17 +11436,9 @@ def cold_storage():
     (per-escrow browser + upcoming-releases calendar) was already DB-
     backed via escrow_snapshot.py — unchanged."""
     from cold_storage import fetch_cold_storage_from_db
-    from escrow_supply import fetch_escrow_locked_from_db
-    from sovereign_tunnel_client import (
-        SOURCING_SOVEREIGN,
-        worse_sourcing,
-    )
+    from sovereign_tunnel_client import SOURCING_SOVEREIGN
 
     data = fetch_cold_storage_from_db()
-    try:
-        locked = fetch_escrow_locked_from_db()
-    except Exception:
-        locked = None
     try:
         from escrow_snapshot import fetch_escrow_snapshot_cached
         escrows = fetch_escrow_snapshot_cached()
@@ -11460,26 +11463,19 @@ def cold_storage():
     # stale-cache taints the whole page per the disclosure symmetry rule
     # (banner + footer key off page_sourcing).
     page_sourcing = data.get("sourcing") or SOURCING_SOVEREIGN
-    # 2026-12-31: `locked` only reaches the page as the {% elif %} fallback
-    # behind escrows.headline (templates/cold_storage.html:323/:338/:361).
-    # Folding its sourcing in unconditionally flagged the WHOLE page
-    # stale-cache on a fetch the template never displayed: the singleton
-    # escrow_supply_snapshot row has had no writer since
-    # escrow_supply_walker was retired 2026-09-25 (row fetched_at
-    # 2026-09-24 21:21:58Z, ~98 days stale), so it reported stale-cache on
-    # every request while the hero rendered FRESH own-node data from
-    # `escrows`. Two outside AI audits read the resulting banner as a live
-    # walker outage. Mirror the template's precedence: the fallback may only
-    # taint the disclosure when it is actually the rendered source.
-    _locked_is_rendered = not (escrows and escrows.get("headline"))
-    if _locked_is_rendered and locked and locked.get("sourcing"):
-        page_sourcing = worse_sourcing(page_sourcing, locked["sourcing"])
+    # 2027-01-01: the `locked` fallback is gone entirely. It read the
+    # singleton escrow_supply_snapshot row, whose only writer
+    # (escrow_supply_walker) was retired 2026-09-25 -- frozen at fetched_at
+    # 2026-09-24 21:21:58Z, ~98 days stale. #329 stopped it tainting
+    # page_sourcing when it was not the rendered source; this removes the read
+    # itself, the {% elif %} template branches it fed, and escrow_supply.py.
+    # page_sourcing now reflects only `data`, the one cache-backed fetch the
+    # page still has -- so worse_sourcing() is no longer needed here.
 
     import cold_storage as cold_storage_module
     return render_template(
         "cold_storage.html",
         data=data,
-        locked=locked,
         escrows=escrows,
         unlocks=unlocks,
         page_sourcing=page_sourcing,

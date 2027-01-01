@@ -3015,20 +3015,12 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_homepage_no_hardcoded_status.py -q
-      # 2026-12-31: /cold-storage showed "walker refresh delayed" on every
-      # request while its hero rendered FRESH own-node data. The template
-      # renders escrows.headline and only falls back to locked.total_xrp in
-      # an {% elif %}, but the route folded locked["sourcing"] into
-      # page_sourcing unconditionally -- and escrow_supply_snapshot has had
-      # no writer since escrow_supply_walker was retired 2026-09-25 (~98d
-      # stale), so an undisplayed fetch permanently tainted the disclosure.
-      # Two outside AI audits read it as a live outage. This job pins that a
-      # fallback may only taint the banner when it IS the rendered source,
-      # and that a genuinely stale rendered source still discloses.
-      - name: /cold-storage fallback must not taint sourcing (no DB)
-        env:
-          DATABASE_URL: ""
-        run: pytest tests/test_cold_storage_fallback_sourcing.py -q
+      # 2027-01-01: the step that ran tests/test_cold_storage_fallback_sourcing.py
+      # was removed with that suite. #329 taught the route not to let an
+      # undisplayed fallback taint page_sourcing; this PR removes the fallback
+      # itself, so there is no longer a fallback to mis-weight. The successor
+      # job below pins the stronger property: the dead read is gone and the
+      # absent case can never print a zero.
       # 2027-01-01: /cold-storage had exactly TWO escrow sections and an
       # escrow could fall between them. read_upcoming_escrow_releases filters
       # finish_after > now, so an escrow left "Upcoming releases" the instant
@@ -3089,3 +3081,20 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_issuer_facts_nul_copy_boundary.py -q
+      # 2027-01-01: escrow_supply.py is retired. Its singleton table had no
+      # writer since escrow_supply_walker was retired 2026-09-25 (frozen at
+      # fetched_at 2026-09-24), yet TWO paths still read it: /cold-storage's
+      # {% elif %} fallback and -- worse -- the homepage headline fallback in
+      # _build_xrp_distribution(). That homepage read was ACCIDENTALLY
+      # LOAD-BEARING: its ancient cached_age_seconds made escrow_stale True,
+      # which made the donut withhold. Removing it without a replacement
+      # signal left escrow_age None -> escrow_stale False -> "0M XRP" and
+      # "0.0%", a flat claim that nothing is escrowed, with no as-of line to
+      # betray it. The escrow_unavailable flag lets the template tell ABSENT
+      # from STALE. This job pins that the absent case can NEVER render a
+      # zero, that stale still says "paused", and that nothing imports the
+      # retired module. Supersedes the #329 fallback-sourcing job.
+      - name: escrow_supply retired; absent case never renders zero (no DB)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_escrow_supply_retired.py -q
