@@ -767,9 +767,9 @@
       {{ _('Every AMM liquidity pool on the XRP Ledger, ranked by total value locked. The constellation fires live comets as swaps, deposits, and withdrawals hit the ledger. The browse table shows every indexed pool — from the deepest stablecoin AMMs to small community token pairs.') }}
     </p>
     <p>
-      {{ _('TVL is computed from live on-chain balances, not reported figures. Pools with a USD-pegged token on one side are') }}
+      {{ _('TVL is computed from live on-chain balances, not reported figures. Pools paired with a verified USD stablecoin — RLUSD or USDC, matched by issuing account, not by name — are') }}
       <span class="status-exact">{{ _('stablecoin-anchored') }}</span> —
-      {{ _('dollar value reads direct from that side. XRP-paired pools without a fiat anchor are') }}
+      {{ _('dollar value reads direct from that side. XRP-paired pools without a verified stablecoin anchor are') }}
       <span class="status-estimated">{{ _('estimated · 2× XRP') }}</span> —
       {{ _('twice the XRP-side value, which is deterministic because AMM curves balance 50/50. Pools with no XRP side are') }}
       <span class="status-non_xrp_pair">{{ _('token-token pair') }}</span> —
