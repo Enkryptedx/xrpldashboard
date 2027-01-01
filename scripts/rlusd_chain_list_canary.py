@@ -68,10 +68,33 @@ EXPECTED_CHAINS = (
     "XRPL EVM Sidechain",
 )
 
-# Ripple's page enumerates each chain once in a "Blockchain explorers" list as
-# a markdown link. Matching THAT is far more stable than parsing the prose
+# Ripple's page enumerates each chain once in a "Blockchain explorers" list,
+# one anchor per chain. Matching THAT is far more stable than parsing the prose
 # above it, which groups six chains into a single sentence.
-_EXPLORER_LINE = re.compile(r"^\s*[-*]\s*\[([^\]]+)\]\(http", re.M)
+#
+# 2027-01-01, first run: this was originally a MARKDOWN-bullet regex
+# (r"^\s*[-*]\s*\[([^\]]+)\]\(http"), built from a fixture I shaped by hand
+# after reading the page through a markdown extractor. The canary fetches with
+# urllib and gets 388KB of raw HTML with zero markdown bullets, so it parsed 0
+# chains on its very first run. The unit test passed because the fixture and
+# the regex shared my wrong assumption -- a self-fulfilling fixture. The
+# fixture now comes from the real fetched HTML.
+#
+# Anchored on the explorer hostnames rather than the link text alone, so a
+# nav/footer link whose text happens to read "Base" cannot be mistaken for a
+# chain entry.
+_EXPLORER_HOSTS = (
+    "livenet.xrpl.org", "etherscan.io", "basescan.org",
+    "explorer.inkonchain.com", "explorer.optimism.io",
+    "robinhoodchain.blockscout.com", "unichain.blockscout.com",
+    "explorer.xrplevm.org",
+)
+_EXPLORER_LINE = re.compile(
+    r'<a[^>]+href="https?://[^"]*(?:'
+    + "|".join(re.escape(h) for h in _EXPLORER_HOSTS)
+    + r')[^"]*"[^>]*>([^<]{1,48})</a>',
+    re.I,
+)
 
 
 def _fetch(url: str = SOURCE_URL) -> str:
@@ -84,8 +107,19 @@ def _fetch(url: str = SOURCE_URL) -> str:
 
 
 def parse_chains(body: str) -> list[str]:
-    """Chain names from the Blockchain explorers list, in page order. Pure."""
-    return [m.strip() for m in _EXPLORER_LINE.findall(body)]
+    """Chain names from the Blockchain explorers list, in page order. Pure.
+
+    De-duplicates while preserving order: the same explorer may legitimately
+    be linked more than once on the page, and a duplicate would otherwise read
+    as a chain-count change.
+    """
+    seen, out = set(), []
+    for name in _EXPLORER_LINE.findall(body):
+        n = name.strip()
+        if n and n not in seen:
+            seen.add(n)
+            out.append(n)
+    return out
 
 
 def compare(found: list[str], expected=EXPECTED_CHAINS) -> dict:
