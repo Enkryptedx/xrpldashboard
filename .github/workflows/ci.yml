@@ -3074,3 +3074,18 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_cold_storage_latest_movement.py -q
+      # 2027-01-01: PR #326 stripped NULs on the FETCH path and it works --
+      # the 09:01 run sanitised rp2WpriCXbQ4M14AQpFtiuYUiLJFEcpzo3 (15 of 20
+      # chars) and completed clean. But CURSOR_PATH lets a killed run resume,
+      # and rows staged by a PRE-FIX run never pass through that sanitiser at
+      # all: the 01:27:46Z run resumed, went straight to apply_plan, and died
+      # one second in with psycopg DataError on a raw NUL. A full walk needs
+      # ~5,300s of RPC to reach apply_plan, so a one-second failure there can
+      # only be replayed rows. _scrub_nuls() sanitises at the COPY boundary
+      # where every row converges regardless of provenance, and asserts row
+      # arity against _UPSERT_COLS so a desync fails loudly rather than
+      # blaming the wrong field.
+      - name: issuer_facts NUL strip at the COPY boundary (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_issuer_facts_nul_copy_boundary.py -q
