@@ -156,8 +156,15 @@ def test_cold_storage_hero_reads_the_snapshot_headline_not_the_supply_block():
     # correct template (which is exactly what it did on the first run).
     hero = src.split('class="hero-inner"')[1].split('class="kpi-strip"')[0]
     assert "live.total_xrp" in hero
-    # The frozen supply-block figure may only appear as a fallback branch.
-    assert hero.index("live.total_xrp") < hero.index("locked.total_xrp")
+    # 2027-01-01: this used to assert the frozen figure appeared only AFTER
+    # the live one -- `hero.index("live.total_xrp") < hero.index(
+    # "locked.total_xrp")". escrow_supply.py is now retired and the
+    # `locked` fallback branch deleted, so that index() raised ValueError:
+    # substring not found. The original intent is satisfied more strongly
+    # than it could express -- the frozen figure is not a later branch, it is
+    # absent -- so the assertion is now that it cannot appear at all.
+    assert "locked.total_xrp" not in hero, (
+        "the retired escrow_supply fallback has returned to the hero")
 
 
 def test_homepage_pill_reads_the_live_cohort():
