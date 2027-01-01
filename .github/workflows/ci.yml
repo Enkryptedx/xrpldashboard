@@ -3115,3 +3115,29 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_public_draft_labels.py -q
+      # 2027-01-01 audit: /subprocessors and /privacy described the SAME Neon
+      # database in opposite terms -- "No PII; no per-visitor data" against
+      # "page_views, including a daily hashed visitor id". Resolved toward the
+      # more-disclosing page: a privacy disclosure must never be quietly
+      # downgraded to settle an inconsistency. "No PII" dropped because a
+      # daily hashed visitor id is pseudonymous and arguably personal data
+      # under GDPR. This job pins that neither page can deny what the other
+      # discloses, and that the three accurate negatives survived the edit.
+      - name: subprocessors and privacy agree about Neon (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_subprocessors_privacy_agree.py -q
+      # 2027-01-01 audit: /rlusd said "RLUSD is a stablecoin that lives on two
+      # networks at once" and its <h1> said "live across two chains", while
+      # Ripple's own docs list EIGHT. Both were false claims about RLUSD, not
+      # scope statements about us. I first cleared this as "not a bug" by
+      # quoting a DIFFERENT sentence on the page; grepping the reporter's
+      # exact string is what settled it.
+      # The chain names are pinned ONCE in scripts/rlusd_chain_list_canary.py
+      # (EXPECTED_CHAINS) and the template is asserted against that pin, so
+      # editing the copy without updating the pin fails here rather than
+      # silently leaving the canary comparing Ripple's page to stale text.
+      - name: /rlusd names Ripple's real chain list (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_rlusd_chain_list.py -q
