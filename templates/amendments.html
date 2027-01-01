@@ -765,8 +765,18 @@
   {% set _rc_rows = (roll_call.rows if roll_call and roll_call.rows else []) %}
   {% set _rc_hashes = _rc_rows | map(attribute='hash') | list %}
   {% set _untallied = (state.in_flight | rejectattr('hash', 'in', _rc_hashes) | list) if state.in_flight else [] %}
-  {% set race_total = (_rc_rows | length) + (_untallied | length) %}
-  {% set race_unnamed = _rc_rows | selectattr('unrecognized') | list | length %}
+  {# MEMBERSHIP RULE (2026-12-31). An ENABLED amendment is not being voted on.
+     roll_call_card keeps it as a row on purpose (status 'enabled', so its own
+     card reads as an on-ledger fact instead of a meaningless vote state), but
+     it must not be counted here or listed in the race -- it is already
+     represented by "Just went LIVE" and the "live on mainnet" tile. Found
+     live on 2026-12-31 when fixCleanup3_5_0 activated at 3:33:51 PM ET and
+     stayed in the race under a tile reading 8. The 2026-12-15 reconciliation
+     below is unchanged and still right: ONE filtered list feeds the tile, the
+     unnamed note and the loop, so they cannot disagree. #}
+  {% set _rc_live = _rc_rows | rejectattr('enabled') | list %}
+  {% set race_total = (_rc_live | length) + (_untallied | length) %}
+  {% set race_unnamed = _rc_live | selectattr('unrecognized') | list | length %}
   <div class="stats stats-linked">
     <a class="stat" href="#recently-enabled">
       <div class="num">{{ state.enabled_count }}</div>
@@ -859,7 +869,7 @@
     {% endif %}
   </p>
   {% if roll_call and roll_call.rows %}
-    {% set race_rows = roll_call.rows | sort(attribute='yes_carried', reverse=true) | list %}
+    {% set race_rows = _rc_live | sort(attribute='yes_carried', reverse=true) | list %}
     <div class="race-list" data-race-list>
       {% for r in race_rows %}
         {% set r_meta = summaries.get(r.name) if r.name else none %}
