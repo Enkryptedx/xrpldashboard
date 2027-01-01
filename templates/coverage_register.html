@@ -3,7 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>coverage register · internal · xrpldashboard</title>
+  {# 2027-01-01: was "internal". The page returns HTTP 200 publicly and is
+     indexable, so labelling it internal told every visitor and crawler they
+     were looking at something they should not be. "public draft" is honest
+     about its maturity without implying a leak. #}
+  <title>coverage register · public draft · xrpldashboard</title>
   <meta name="robots" content="noindex,nofollow">
   <style>
     :root {
@@ -76,7 +80,7 @@
 <div class="wrap">
   <div style="display:flex;justify-content:space-between;align-items:baseline;">
     <div>
-      <h1>Coverage Register <span style="color:var(--muted);font-weight:400;font-size:0.75em;">internal · pre-public soak</span></h1>
+      <h1>Coverage Register <span style="color:var(--muted);font-weight:400;font-size:0.75em;">public draft · actively maintained</span></h1>
       <div class="sub">Three-way diff: what the node knows vs. what the stream has seen vs. what the site has curated.</div>
     </div>
     <div class="footprint">rendered {{ now|unix_utc }} · <a href="/health">/health</a></div>
