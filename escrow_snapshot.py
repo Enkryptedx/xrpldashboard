@@ -144,6 +144,24 @@ def _build_page_data():
         r["amount_xrp"] for r in releasable if r.get("amount_xrp") is not None)
     releasable_owner_count = len({r.get("owner") for r in releasable if r.get("owner")})
 
+    # Next unlock: the AGGREGATE of every upcoming escrow sharing the earliest
+    # future FinishAfter. The Latest movement box says "The next N XRP becomes
+    # claimable at ...", so it must sum that group -- quoting upcoming[0]
+    # alone would understate a tranche split across several escrows (January's
+    # was 500M + 200M + 300M).
+    next_unlock = None
+    if upcoming:
+        first_fa = upcoming[0].get("finish_after")
+        group = [r for r in upcoming if r.get("finish_after") == first_fa]
+        next_unlock = {
+            "xrp": sum(r["amount_xrp"] for r in group
+                       if r.get("amount_xrp") is not None),
+            "count": len(group),
+            # Same renderer as the releasable label: it formats a timestamp,
+            # and the Eastern-first convention is identical either side of now.
+            "label": releasable_since_label(first_fa),
+        }
+
     # Month-grouped calendar for the template. Aggregates XRP totals and
     # object counts per month; per-escrow rows are also carried so the
     # template can expand a month into its releases without a second query.
@@ -170,6 +188,7 @@ def _build_page_data():
         "releasable_unclaimed": releasable,
         "releasable_total_xrp": releasable_total_xrp,
         "releasable_owner_count": releasable_owner_count,
+        "next_unlock": next_unlock,
         "calendar": calendar,
         "token_escrow_observed": snap.get("token_escrow_observed", False),
         "snapshot_fetched_at": snap.get("fetched_at"),

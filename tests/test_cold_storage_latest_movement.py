@@ -91,6 +91,55 @@ def test_same_timestamp_events_collapse_to_one_stamp():
     assert lm["released"]["et_time_to"] is None
 
 
+def test_multi_time_RELEASE_leg_renders_as_a_range_not_none():
+    """The 2027-01-01 bug. Every range test here originally targeted the
+    re-escrow leg, so a multi-time RELEASE leg was never covered -- and the
+    in-progress template branch printed only `et_time`, which is None the
+    moment releases span more than one ET minute. On the day the tranche
+    finished across 06:50 and 08:02 the box rendered "at None ET".
+
+    Reproduces that day's real shape: 500M at 06:50:32, then 200M and 300M
+    eleven seconds apart at 08:02.
+    """
+    rows = [
+        _row("EscrowFinish", 500_000_000, dt.datetime(2027, 1, 1, 11, 50, 32, tzinfo=UTC)),
+        _row("EscrowFinish", 200_000_000, dt.datetime(2027, 1, 1, 13, 2, 31, tzinfo=UTC),
+             owner="rB3WNZc45gxzW31zxfXdkx8HusAhoqscPn"),
+        _row("EscrowFinish", 300_000_000, dt.datetime(2027, 1, 1, 13, 2, 42, tzinfo=UTC),
+             owner="rB3WNZc45gxzW31zxfXdkx8HusAhoqscPn"),
+    ]
+    lm = h.build_latest_movement(rows, names=NAMES)
+    rel = lm["released"]
+    assert rel["xrp"] == 1_000_000_000 and rel["count"] == 3
+    assert rel["et_time"] is None, "multi-time leg must not claim a single stamp"
+    assert rel["et_time_from"] == "6:50 AM"
+    assert rel["et_time_to"] == "8:02 AM"
+    assert rel["utc_span"] == "11:50\u201313:02 UTC"
+
+
+def test_single_time_leg_has_no_utc_span():
+    """utc_span exists only for ranges; a single stamp must not grow one."""
+    rows = [_row("EscrowFinish", 500_000_000,
+                 dt.datetime(2027, 1, 1, 11, 50, tzinfo=UTC))]
+    rel = h.build_latest_movement(rows, names=NAMES)["released"]
+    assert rel["et_time"] == "6:50 AM"
+    assert rel["utc_span"] is None
+
+
+def test_in_progress_branch_never_prints_none():
+    """Template-level guard: the word None must not reach the reader."""
+    p = open(os.path.join(HERE, "templates",
+                          "_cold_storage_latest_movement.html"),
+             encoding="utf-8").read()
+    start = p.index('data-lm-inprogress="1"')
+    branch = p[start:p.index("</span>", start)]
+    assert "et_time_from" in branch, (
+        "in-progress branch needs the range fallback; without it a multi-time "
+        "release renders 'at None ET'"
+    )
+    assert "utc_span" in branch, "range case needs the UTC span, not one endpoint"
+
+
 def test_spread_events_render_as_a_range():
     rows = [
         _row("EscrowCreate", 400_000_000, dt.datetime(2026, 12, 1, 18, 52, tzinfo=UTC)),

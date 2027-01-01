@@ -250,6 +250,15 @@ def _summarise_leg(txs: list[dict], names=None) -> dict | None:
         "et_time_from": times[0] if len(times) > 1 else None,
         "et_time_to": times[-1] if len(times) > 1 else None,
         "utc_stamp": _as_utc(txs[0]["_close"]).strftime("%Y-%m-%d %H:%M") + " UTC",
+        # Range case needs a UTC SPAN, not one endpoint: quoting a single
+        # stamp beside "between 6:50 AM and 8:02 AM ET" silently attributes
+        # the whole group to the first event's minute.
+        "utc_span": (
+            _as_utc(min(t["_close"] for t in txs)).strftime("%H:%M")
+            + "\u2013"
+            + _as_utc(max(t["_close"] for t in txs)).strftime("%H:%M")
+            + " UTC"
+        ) if len({_et_clock(t["_close"]) for t in txs}) > 1 else None,
         "owner_name": next(iter(owners)) if len(owners) == 1 else None,
     }
 
