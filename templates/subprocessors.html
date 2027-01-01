@@ -117,7 +117,17 @@
           <td class="vendor">Neon</td>
           <td>{{ _('Managed Postgres for time-series and aggregate XRPL data') }}</td>
           <td class="region">{{ _('United States (Ohio)') }}</td>
-          <td>{{ _('Aggregated on-chain figures (whale events, pool rollups, snapshot metadata, MPT registry). No PII; no per-visitor data.') }}</td>
+          {# 2027-01-01: this cell said "No PII; no per-visitor data" while
+             privacy.html:143 disclosed that the SAME Neon database stores
+             "page_views, including a daily hashed visitor id". Same vendor,
+             same database, opposite claims. Resolved TOWARD the
+             more-disclosing page -- a privacy disclosure must never be
+             quietly downgraded -- and reusing privacy.html's exact phrasing
+             so the two can be diffed. "No PII" is dropped deliberately: a
+             daily hashed visitor id is pseudonymous and arguably personal
+             data under GDPR, so asserting "no PII" beside it is the part
+             least defensible. The three genuine negatives are kept. #}
+          <td>{{ _('Aggregated on-chain figures (whale events, pool rollups, snapshot metadata, MPT registry), plus page_views including a daily hashed visitor id. No accounts, no wallet keys, no raw IPs.') }}</td>
           <td class="dpa"><a href="https://neon.tech/dpa" target="_blank" rel="noopener noreferrer">DPA →</a></td>
         </tr>
         <tr>
