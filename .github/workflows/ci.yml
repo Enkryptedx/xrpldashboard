@@ -2946,3 +2946,19 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_walker_stuck_ceiling.py -q
+
+      # 2026-12-30: issuer_facts_writer finished its full ~88 minute walk and
+      # then died at the final batched COPY with "PostgreSQL text fields
+      # cannot contain NUL (0x00) bytes". AccountRoot.Domain is
+      # issuer-controlled arbitrary bytes and the decode could not catch it:
+      # errors="ignore" drops only INVALID UTF-8 and 0x00 is valid UTF-8,
+      # while .strip() removes whitespace and NUL is not whitespace. One bad
+      # issuer cost every other issuer its update, and the walker exited
+      # without stamping, leaving walker_health reading run_in_progress for
+      # nine hours. This job pins the strip, that the strip is LOGGED with the
+      # issuer (that log line is what names the offender on the next run), and
+      # that ordinary domains are untouched.
+      - name: issuer_facts domain NUL strip (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_issuer_facts_nul_strip.py -q

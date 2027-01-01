@@ -258,13 +258,34 @@ def assert_node_full() -> str:
     return state
 
 
-def hex_to_domain(h) -> str | None:
+def hex_to_domain(h, issuer: str | None = None) -> str | None:
     """AccountRoot.Domain is hex-encoded ASCII. Absent means no domain set,
-    which is a FACT about the issuer, not a missing observation."""
+    which is a FACT about the issuer, not a missing observation.
+
+    NUL BYTES ARE STRIPPED. Domain is issuer-controlled arbitrary bytes, and
+    PostgreSQL text columns cannot hold 0x00 at all. The decode below cannot
+    catch that on its own: errors="ignore" only drops INVALID UTF-8, and 0x00
+    is perfectly valid UTF-8 (U+0000), while .strip() removes whitespace and
+    NUL is not whitespace. So a NUL rode through into the COPY and psycopg
+    raised DataError client-side while formatting the row -- taking down the
+    whole batch, and with it the entire ~88 minute walk, on 2026-12-30.
+
+    One bad issuer must not cost every other issuer its update, so the byte is
+    removed rather than the row rejected. The strip is logged with the issuer
+    and the field, because the value is issuer-controlled and a silent repair
+    of someone else's data is not something to do quietly.
+    """
     if not h:
         return None
     try:
-        s = binascii.unhexlify(str(h)).decode("utf-8", "ignore").strip()
+        s = binascii.unhexlify(str(h)).decode("utf-8", "ignore")
+        if "\x00" in s:
+            log.warning(
+                "sanitised NUL byte(s) in field=domain issuer=%s "
+                "(removed %d of %d chars)",
+                issuer or "unknown", s.count("\x00"), len(s))
+            s = s.replace("\x00", "")
+        s = s.strip()
         return s or None
     except Exception:
         return None
@@ -402,7 +423,7 @@ def fetch_issuer(issuer: str, ledger_idx: int | None,
     row = {
         "issuer": issuer,
         "issuer_kind": issuer_kind,
-        "domain": hex_to_domain(ad.get("Domain")),
+        "domain": hex_to_domain(ad.get("Domain"), issuer),
         "transfer_rate": ad.get("TransferRate"),
         "regular_key": regular_key,
         "has_signer_list": has_signer_list,
