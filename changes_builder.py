@@ -387,12 +387,31 @@ def _fmt_instant(unix_ts: Any) -> Optional[str]:
 
 
 def _fmt_as_of_et_first(iso_utc: Optional[str]) -> Optional[str]:
-    """"8:23 PM ET (01:23 UTC)" — Eastern first, UTC in parentheses.
+    """"Dec 31, 10:45 PM ET (2027-01-01 03:45 UTC)" — Eastern first, with the
+    ET DATE, and the full UTC stamp in parentheses.
 
     Fix 3 (Charlie ruling 2026-11-03). The strip previously printed only
     "· 01:23 UTC", which reads as the middle of the night to a US reader
     when it is in fact the previous evening. ET is derived from the zone,
     never month arithmetic, so it stays correct across both DST switches.
+
+    2027-01-01: the date was added because a bare time is read as TODAY. The
+    strip shows the most recent daily envelope, which is up to ~24h old, so at
+    9:17 PM ET a reader saw "10:45 PM ET" and took it for a stamp 1.5h in the
+    future. An outside audit reported exactly that, alongside a ledger index
+    ~23.6h behind. Not a clock bug -- a missing date qualifier on a
+    stale-by-design summary.
+
+    THE DATE IS DERIVED FROM THE TIMESTAMP, NOT FROM envelope["date"].
+    header.date is the envelope's UTC label: for a run at 2027-01-01T03:45Z it
+    reads "2027-01-01", while that instant is 10:45 PM ET on 2026-12-31.
+    Pairing the UTC date with the ET time would misstate it by a full day --
+    and changes_walker always fires between 00:00 and 05:00 UTC, so it would
+    be wrong every single time. Same rule as the /cold-storage escrow labels:
+    a date and a time shown together must describe one instant.
+
+    The UTC side now carries its own date too, so the two clocks are
+    self-describing rather than implying a shared calendar day.
     """
     if not iso_utc:
         return None
@@ -402,7 +421,9 @@ def _fmt_as_of_et_first(iso_utc: Optional[str]) -> Optional[str]:
     except (ValueError, TypeError):
         return None
     et = utc.astimezone(_ET)
-    return f"{et.strftime('%-I:%M %p')} ET ({utc.strftime('%H:%M')} UTC)"
+    et_day = f"{et.strftime('%b')} {et.strftime('%-d')}"
+    return (f"{et_day}, {et.strftime('%-I:%M %p')} ET "
+            f"({utc.strftime('%Y-%m-%d %H:%M')} UTC)")
 
 
 def _detail_line(before: float, after: float, metric_type: str,
