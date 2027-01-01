@@ -3058,3 +3058,19 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_escrow_unlock_gate.py -q
+      # 2027-01-01: /cold-storage answered "how much is locked" but not "what
+      # just happened". The Latest movement box assembles that from rows the
+      # page already had. The property this job exists for is Eastern-first
+      # dating PER EVENT: the monthly tranche closes 00:00 UTC on the 1st,
+      # which is the PREVIOUS EVENING in ET, so December's release is
+      # "7:00 PM ET Nov 30" while its re-escrow is "Dec 1" -- two ET dates
+      # inside one unlock_month. A single month-level date would be wrong for
+      # one leg; that was the bug in the first draft of this copy. Also pins
+      # same-timestamp collapse vs range, computed (never typed) net, the
+      # always-render rule, that an unknown owner degrades to no name rather
+      # than a raw r-address, and that the release-history link is not
+      # duplicated after moving into the box.
+      - name: /cold-storage latest movement box (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_cold_storage_latest_movement.py -q

@@ -181,6 +181,138 @@ def group_by_month(rows: list[dict]) -> list[dict]:
     return months
 
 
+def _et_clock(dt: datetime) -> str:
+    """`6:50 AM` — ET clock time, no seconds, no leading zero."""
+    et = _as_utc(dt).astimezone(ET_ZONE)
+    return et.strftime("%-I:%M %p")
+
+
+def _et_daystamp(dt: datetime) -> str:
+    """`Jan 1` — ET calendar date, which is what a US reader means by 'when'.
+
+    Deliberately the ET date, not the UTC one: the monthly tranche closes at
+    00:00 UTC on the 1st, which is the PREVIOUS EVENING in ET. Labelling that
+    release 'Dec 1' would be wrong for every US reader, and labelling it
+    'Nov 30' without the UTC clock would contradict the rest of the page -- so
+    callers render both.
+    """
+    et = _as_utc(dt).astimezone(ET_ZONE)
+    return et.strftime("%b ") + et.strftime("%-d")
+
+
+def _owner_names() -> dict:
+    """named_accounts.json, for resolving an escrow owner to its cohort label.
+
+    Reuses cold_storage._load_named() rather than re-reading the file, so the
+    page and the walker cannot disagree about who is in the cohort. Returns {}
+    on any failure -- a missing name drops the clause, it never blocks the box.
+    """
+    try:
+        from cold_storage import _load_named
+        return _load_named() or {}
+    except Exception:
+        return {}
+
+
+def _resolve_owner_name(address, names) -> str | None:
+    """Friendly cohort name for an escrow owner, or None.
+
+    Falls back to None rather than the raw r-address: the copy reads
+    "from Ripple Escrow #02", and a 34-character address dropped into that
+    sentence is worse than omitting the clause entirely.
+    """
+    entry = (names or {}).get(address)
+    if isinstance(entry, dict):
+        return entry.get("name") or None
+    return None
+
+
+def _summarise_leg(txs: list[dict], names=None) -> dict | None:
+    """Collapse one month's releases (or re-escrows) into a single phrase.
+
+    Events sharing an ET clock time render as one stamp; a spread renders as a
+    range. The 2026-12 tranche is the worked example both ways: four
+    EscrowFinish rows all at 7:00 PM ET Nov 30 collapse to one stamp, while
+    two EscrowCreate rows at 1:52 and 1:55 PM ET Dec 1 become a range.
+    """
+    if not txs:
+        return None
+    total = sum(t["amount_xrp"] for t in txs if t.get("amount_xrp") is not None)
+    times = sorted({_et_clock(t["_close"]) for t in txs})
+    days = sorted({_et_daystamp(t["_close"]) for t in txs})
+    owners = {_resolve_owner_name(t.get("escrow_owner"), names) for t in txs}
+    owners.discard(None)
+    return {
+        "xrp": total,
+        "count": len(txs),
+        "et_day": days[0] if len(days) == 1 else f"{days[0]}\u2013{days[-1]}",
+        "et_time": times[0] if len(times) == 1 else None,
+        "et_time_from": times[0] if len(times) > 1 else None,
+        "et_time_to": times[-1] if len(times) > 1 else None,
+        "utc_stamp": _as_utc(txs[0]["_close"]).strftime("%Y-%m-%d %H:%M") + " UTC",
+        # Range case needs a UTC SPAN, not one endpoint: quoting a single
+        # stamp beside "between 6:50 AM and 8:02 AM ET" silently attributes
+        # the whole group to the first event's minute.
+        "utc_span": (
+            _as_utc(min(t["_close"] for t in txs)).strftime("%H:%M")
+            + "\u2013"
+            + _as_utc(max(t["_close"] for t in txs)).strftime("%H:%M")
+            + " UTC"
+        ) if len({_et_clock(t["_close"]) for t in txs}) > 1 else None,
+        "owner_name": next(iter(owners)) if len(owners) == 1 else None,
+    }
+
+
+def build_latest_movement(rows: list[dict], now_utc: datetime | None = None,
+                          names: dict | None = None) -> dict:
+    """Plain-language summary of the newest month's escrow movement. Pure.
+
+    Always returns a renderable payload -- the box shows on quiet months too
+    (Charlie 2027-01-01), because 'nothing moved' is itself the answer a reader
+    came for. `has_data` False only when no rows exist at all.
+
+    `month_complete` distinguishes the two shapes the copy needs: a month with
+    releases but no re-escrow yet is still in progress; one with both is done
+    and gets the net figure. Net is computed, never typed.
+    """
+    now_utc = now_utc or datetime.now(UTC)
+    if not rows:
+        return {"has_data": False, "month": None, "month_complete": False,
+                "released": None, "re_escrowed": None, "net_xrp": None}
+
+    newest_key = _month_key(rows[0])
+    in_month = []
+    for r in rows:
+        if _month_key(r) != newest_key:
+            continue
+        t = shape_tx(r)
+        t["_close"] = r["close_time"]
+        in_month.append(t)
+
+    released = _summarise_leg([t for t in in_month if t["is_released"]], names)
+    re_escrowed = _summarise_leg([t for t in in_month if t["is_re_escrowed"]], names)
+    net = None
+    if released and re_escrowed:
+        net = released["xrp"] - re_escrowed["xrp"]
+
+    # Newest ledger among the facts this box actually states. The box used to
+    # print escrows_snapshot's ledger, which is a DIFFERENT and usually older
+    # observation than the release events it describes -- so it stamped
+    # ledger 109,385,013 beside a release that happened at 109,385,199.
+    ledgers = [t["ledger_index"] for t in in_month if t.get("ledger_index")]
+
+    return {
+        "has_data": True,
+        "ledger_index": max(ledgers) if ledgers else None,
+        "month": newest_key,
+        "month_name": datetime.strptime(newest_key, "%Y-%m").strftime("%B"),
+        "month_complete": bool(released and re_escrowed),
+        "released": released,
+        "re_escrowed": re_escrowed,
+        "net_xrp": net,
+    }
+
+
 def build_history(rows: list[dict]) -> dict:
     """Assemble the full section payload from raw DB rows. Pure."""
     months = group_by_month(rows)
@@ -195,6 +327,9 @@ def build_history(rows: list[dict]) -> dict:
         # (buckets come from rows), so an empty list means "nothing observed
         # yet" and the section renders its empty state, never a 0 XRP claim.
         "has_data": bool(months),
+        # Latest-movement box (2027-01-01). Same raw rows, no extra query.
+        # Names injected so the pure function stays DB- and file-free.
+        "latest_movement": build_latest_movement(rows, names=_owner_names()),
     }
 
 

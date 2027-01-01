@@ -124,6 +124,46 @@ def _escrow_cohort_size():
     ) or None
 
 
+def exclude_finished(releasable, finish_events):
+    """Drop snapshot rows whose escrow already has an EscrowFinish. Pure.
+
+    escrows_snapshot lags up to 1800s behind escrow_walker, so between a
+    release landing and the next pass a finished escrow is still listed here
+    with its FinishAfter in the past. On 2027-01-01 that made the box read
+    "1,000,000,000 released" and "500,000,000 still waiting" about overlapping
+    escrows. escrow_unlock_events is written from the ledger and is the
+    fresher of the two, so a finish event wins over a stale snapshot row.
+
+    COUNT-AWARE, deliberately. Neither table stores OfferSequence or the
+    deleted escrow's LedgerIndex, so (owner, amount_drops) is the only key
+    available -- and as a plain set it would erase BOTH of two same-sized
+    escrows on one account when only one was released (Charlie, 2027-01-01).
+    Consuming one finish event per matched row instead means two 300M escrows
+    plus one 300M finish leaves exactly one still waiting.
+
+    Follow-up (not done here): persist the EscrowFinish metadata's
+    DeletedNode.LedgerIndex, which equals escrows_snapshot.ledger_index_hash
+    and gives an exact 1:1 identity instead of this composite. Needs a schema
+    migration plus a walker change.
+    """
+    remaining = {}
+    for ev in finish_events or []:
+        if (ev or {}).get("tx_type") != "EscrowFinish":
+            continue
+        key = (ev.get("escrow_owner"), ev.get("amount_drops"))
+        remaining[key] = remaining.get(key, 0) + 1
+    if not remaining:
+        return list(releasable or [])
+    kept = []
+    for r in releasable or []:
+        key = (r.get("owner"), r.get("amount_drops"))
+        if remaining.get(key, 0) > 0:
+            remaining[key] -= 1
+            continue
+        kept.append(r)
+    return kept
+
+
 def _build_page_data():
     snap = db.read_escrows_snapshot()
     rows = [_decorate_row(r) for r in snap.get("rows") or []]
@@ -140,9 +180,34 @@ def _build_page_data():
         row = _decorate_row(r)
         row["releasable_since_label"] = releasable_since_label(r.get("finish_after"))
         releasable.append(row)
+    # Never claim the same XRP is both released AND still waiting.
+    try:
+        finish_events = db.read_escrow_unlock_events(months=2)
+    except Exception:
+        finish_events = []
+    releasable = exclude_finished(releasable, finish_events)
+
     releasable_total_xrp = sum(
         r["amount_xrp"] for r in releasable if r.get("amount_xrp") is not None)
     releasable_owner_count = len({r.get("owner") for r in releasable if r.get("owner")})
+
+    # Next unlock: the AGGREGATE of every upcoming escrow sharing the earliest
+    # future FinishAfter. The Latest movement box says "The next N XRP becomes
+    # claimable at ...", so it must sum that group -- quoting upcoming[0]
+    # alone would understate a tranche split across several escrows (January's
+    # was 500M + 200M + 300M).
+    next_unlock = None
+    if upcoming:
+        first_fa = upcoming[0].get("finish_after")
+        group = [r for r in upcoming if r.get("finish_after") == first_fa]
+        next_unlock = {
+            "xrp": sum(r["amount_xrp"] for r in group
+                       if r.get("amount_xrp") is not None),
+            "count": len(group),
+            # Same renderer as the releasable label: it formats a timestamp,
+            # and the Eastern-first convention is identical either side of now.
+            "label": releasable_since_label(first_fa),
+        }
 
     # Month-grouped calendar for the template. Aggregates XRP totals and
     # object counts per month; per-escrow rows are also carried so the
@@ -170,6 +235,7 @@ def _build_page_data():
         "releasable_unclaimed": releasable,
         "releasable_total_xrp": releasable_total_xrp,
         "releasable_owner_count": releasable_owner_count,
+        "next_unlock": next_unlock,
         "calendar": calendar,
         "token_escrow_observed": snap.get("token_escrow_observed", False),
         "snapshot_fetched_at": snap.get("fetched_at"),
