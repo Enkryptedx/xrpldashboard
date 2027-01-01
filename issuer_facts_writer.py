@@ -609,6 +609,43 @@ def should_apply(dry_run: bool, brake_tripped: bool) -> bool:
     return (not dry_run) and (not brake_tripped)
 
 
+def _scrub_nuls(row: tuple) -> tuple:
+    """Last-resort NUL strip at the COPY boundary.
+
+    _domain_from_hex() already strips NULs on the FETCH path, and on
+    2027-01-01 it did exactly that for rp2WpriCXbQ4M14AQpFtiuYUiLJFEcpzo3
+    (15 of 20 chars). But CURSOR_PATH lets a killed run resume instead of
+    restarting from issuer 0, and rows staged by a PRE-FIX run never pass
+    through the fetch sanitiser at all. That is how the 2027-01-01T01:27:46Z
+    run died one second in: it resumed, went straight to apply_plan, and
+    handed psycopg a raw NUL -- `DataError: PostgreSQL text fields cannot
+    contain NUL (0x00) bytes`. A full walk needs ~5,300s of RPC to reach
+    apply_plan, so a one-second crash there can only be replayed rows.
+
+    Sanitising here makes that unreachable regardless of row provenance.
+    Logged at WARNING, never silent: a scrub at this boundary means the
+    fetch-path guard was bypassed, which is itself worth seeing.
+
+    The column pairing is only meaningful while plan_to_rows() emits values
+    in _UPSERT_COLS order, so that is asserted rather than assumed -- a
+    silent desync would mislabel which field carried the NUL.
+    """
+    if len(row) != len(_UPSERT_COLS):
+        raise ValueError(
+            f"row arity {len(row)} != _UPSERT_COLS arity {len(_UPSERT_COLS)}; "
+            "plan_to_rows() and _UPSERT_COLS have desynced")
+    out = []
+    for col, v in zip(_UPSERT_COLS, row):
+        if isinstance(v, str) and "\x00" in v:
+            log.warning(
+                "stripped NUL byte(s) at COPY boundary field=%s "
+                "(removed %d of %d chars) -- row likely from a pre-fix cursor",
+                col, v.count("\x00"), len(v))
+            v = v.replace("\x00", "")
+        out.append(v)
+    return tuple(out)
+
+
 def apply_plan(cur, plan: dict) -> int:
     """COPY into a temp table, then ONE INSERT ... ON CONFLICT DO UPDATE.
 
@@ -642,7 +679,7 @@ def apply_plan(cur, plan: dict) -> int:
         "COPY _if_stage (" + ", ".join(_UPSERT_COLS) + ") FROM STDIN"
     ) as cp:
         for r in rows:
-            cp.write_row(r)
+            cp.write_row(_scrub_nuls(r))
     cur.execute(
         """INSERT INTO issuer_facts
              (issuer, issuer_kind, domain, domain_two_way_proof,
