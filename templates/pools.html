@@ -409,6 +409,15 @@
     .status-exact { color: var(--green); }
     .status-estimated { color: var(--amber); }
     .status-non_xrp_pair { color: var(--dim); }
+
+    /* 2027-01-01 TVL correction note. Mirrors .reg-correction on
+       /regulation so a correction reads the same wherever it appears.
+       Self-expires via POOLS_CORRECTIONS; see app.py. */
+    .pool-correction { background: rgba(251,191,36,0.06); border: 1px solid rgba(251,191,36,0.28);
+                       border-left: 3px solid var(--amber); border-radius: 8px;
+                       padding: 12px 16px; margin: 0 0 20px; font-size: 0.92rem;
+                       color: var(--text); line-height: 1.55; }
+    .pool-correction strong { color: var(--amber); }
     .status-error { color: var(--red); }
     .row .tvl.is-non_xrp_pair { color: var(--dim); }
     .row .tvl.is-error { color: var(--red); }
@@ -495,6 +504,23 @@
 
   {% include "_nav.html" %}
   {% from "_explainer.html" import explainer %}
+
+  {# 2027-01-01 TVL correction. Dated list from app.py POOLS_CORRECTIONS,
+     each entry self-expiring after POOLS_CORRECTION_WINDOW_DAYS (7), the
+     same site-wide rule as /regulation. The whole block is inside the
+     guard so an expired list renders nothing at all rather than an empty
+     bordered box. The PERMANENT record is on /methodology and /snapshots;
+     this one is the 7-day heads-up for readers looking at the figure now.
+     id="correction" is the homepage link target -- do not rename without
+     updating templates/index.html. #}
+  {%- if pools_corrections %}
+  {%- for c in pools_corrections %}
+  <div class="pool-correction" id="correction" role="note"
+       aria-label="{{ _('correction to pool values') }}">
+    <strong>{{ _('Correction') }} &mdash; {{ c.date }}:</strong> {{ c.text }}
+  </div>
+  {%- endfor %}
+  {%- endif %}
 
   {% macro brand_warn(p) -%}
     {%- set unv_a = p.asset_a and p.asset_a.unverified_brand -%}

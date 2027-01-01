@@ -734,6 +734,44 @@ def _visible_regulation_corrections(today=None):
     return visible_corrections(REGULATION_CORRECTIONS, today,
                                REGULATION_CORRECTION_WINDOW_DAYS)
 
+# /pools + homepage TVL correction (2027-01-01). Same dated-window mechanism
+# as REGULATION_CORRECTIONS: each entry renders for its window after its own
+# date and then drops off by itself, so nobody has to remember to remove it.
+# The PERMANENT record is the corrections section on /methodology and the
+# errata on /snapshots -- those are static and are NOT windowed.
+#
+# Charlie's wording, VERBATIM 2027-01-01. Do not paraphrase, re-wrap for
+# tone, or "improve" it. tests/test_tvl_correction_note.py asserts the
+# rendered string equals this text exactly, so an edit here fails CI rather
+# than quietly changing what readers are told.
+POOLS_CORRECTION_WINDOW_DAYS = 7
+POOLS_CORRECTIONS = [
+    {
+        "date": "2027-01-01",
+        "text": (
+            "We found an issue that has existed since our first signed "
+            "record. Pool values (TVL) were calculated with a fixed XRP "
+            "price of $1.44 in place of the live price, which overstated "
+            "them from May 14, 2026 through Jan 1, 2027. We can't change "
+            "the signed records, and we wouldn't. We can only correct the "
+            "issue and move forward. Pool values are now priced live, "
+            "starting Jan 1, 2027."
+        ),
+        # Homepage sits next to the TVL figure and links to the full note.
+        "short": "Correction to pool values before Jan 1, 2027",
+    },
+]
+
+
+def _visible_pools_corrections(today=None):
+    """POOLS_CORRECTIONS entries still inside their display window.
+
+    Function-local import for the same reason as the /regulation helper.
+    """
+    from page_corrections import visible_corrections
+    return visible_corrections(POOLS_CORRECTIONS, today,
+                               POOLS_CORRECTION_WINDOW_DAYS)
+
 # CLARITY Act cloture vote — Senate-scheduled date. Rendered on
 # /regulation and computed to derive its day-of-week rather than
 # typed (Charlie ruling 2026-09-14 after "Monday" survived on the
@@ -3779,6 +3817,11 @@ def index():
         cold_storage=cold,
         xrp_distribution=xrp_distribution,
         changes_strip=_latest_changes_strip(),
+        # 2027-01-01 TVL correction: a one-line pointer beside the TVL
+        # figure, linking to the full note on /pools. Same self-expiring
+        # list, so both surfaces drop off together rather than one
+        # outliving the other.
+        pools_corrections=_visible_pools_corrections(),
     )
 
 
@@ -10485,6 +10528,9 @@ def pools():
         # GAP-5: provenance of the ranking pass behind this snapshot
         # (rank_amms heartbeat); banner fires only on fallback-public-rpc.
         page_sourcing=meta.get("sourcing") or "sovereign",
+        # 2027-01-01 TVL correction note. Self-expiring; see
+        # POOLS_CORRECTIONS. Empty list renders nothing at all.
+        pools_corrections=_visible_pools_corrections(),
     )
 
 

@@ -116,6 +116,43 @@
     </div>
     {% endif %}
 
+    {# PERMANENT errata. Placed OUTSIDE the chain_meta guard on purpose: an
+       errata about leaves already issued must render even if the chain
+       metadata is unavailable. Not routed through page_corrections -- the
+       7-day window applies to reader notices, never to the record of what a
+       signed leaf contains. Charlie ruling 2027-01-01. #}
+    <div class="card" id="errata">
+      <div><span class="pill">●</span> errata</div>
+      <div style="margin-top:8px">
+        <strong>2027-01-01 &mdash; AMM pool values (TVL) priced at a fixed $1.44.</strong>
+        From <code>2026-05-06</code> until <code>2027-01-01</code> the XRP side of every
+        AMM pool was valued at a hardcoded $1.44 instead of the live XRP price, so three
+        derived fields in the leaves below are overstated. The overstatement is the ratio
+        between $1.44 and the real XRP price on each day &mdash; 1.92&times; on
+        2027-01-01, and a different factor on every other date, so no single multiplier
+        corrects the series.
+      </div>
+      <div style="margin-top:10px">Affected fields</div>
+      <div class="muted" style="margin-top:4px">
+        <code>amm_pools_total_tvl_usd</code> &mdash; 224 leaves, 2026-05-14 to 2027-01-01<br>
+        <code>rwa_total_aum_usd</code> &mdash; 222 leaves, 2026-05-15 to 2027-01-01<br>
+        <code>rwa_amm_attributed_tvl_usd</code> &mdash; 101 leaves, 2026-09-23 to 2027-01-01
+      </div>
+      <div style="margin-top:10px">
+        Scope: <strong>leaves 0&ndash;228</strong>. The fixed price predates the chain, so
+        there is no unaffected earlier period. <code>rwa_onledger_supply_usd</code> sounds
+        related but is <em>not</em> affected &mdash; it is computed from on-ledger supply
+        and published NAV and never read pool values.
+      </div>
+      <div style="margin-top:10px">
+        <strong>The signed leaves are unchanged and will not be altered.</strong>
+        Rewriting a signed, Merkle-chained, on-ledger-anchored record to make it look
+        correct would defeat the only property that makes signing worthwhile. Leaf 229
+        onward is priced from the live XRP/RLUSD reference. Full entry:
+        <a href="/methodology#corrections">/methodology#corrections</a>.
+      </div>
+    </div>
+
     {% if dates %}
     <h2>Snapshots</h2>
     <div class="grid">
