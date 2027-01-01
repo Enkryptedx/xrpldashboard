@@ -97,10 +97,24 @@ def test_distinct_appears_exactly_twice(built):
     nothing to do with the 2026-10-09 session-arm hint. The invariant this
     test protects is "only the two session subqueries dedupe", and that is
     what the narrower string measures. rule 4's arm deliberately omits
-    DISTINCT for the same reason."""
+    DISTINCT for the same reason.
+
+    2026-12-30: the rule-5 (/lang switcher) arm is the same per-visitor
+    SHAPE as rule 3, so it carries its own `COUNT(DISTINCT path)` aggregate
+    and that count moves 1 -> 2. The planner-hint count is UNCHANGED at 2,
+    which is the invariant; rule 5 deliberately omits the hint for the same
+    reason rule 4 does (membership makes it semantics-free, and the set is
+    small relative to the ~150k the session arms dedupe). Both aggregate
+    occurrences are pinned to their own arm below so neither the hint nor
+    either aggregate can be silently dropped later."""
     frag, _ = built
     assert frag.count("SELECT DISTINCT ") == 2
-    assert frag.count("COUNT(DISTINCT path)") == 1
+    assert frag.count("COUNT(DISTINCT path)") == 2
+    # Pin each aggregate to the arm that owns it: rule 3 matches ONE exact
+    # path, rule 5 matches a PREFIX. If either arm loses its shape clause the
+    # count alone would still read 2, so match the discriminating line.
+    assert "AND MIN(path) = %s" in frag, "rule 3 exact-path arm missing"
+    assert "AND MIN(path) LIKE %s" in frag, "rule 5 prefix arm missing"
 
 
 # ── 2. semantics proof: identical to pre-fix SQL minus the hint ──────────
@@ -139,12 +153,18 @@ def test_params_identical_to_pre_fix(built, legacy):
     appends 5 params (two timestamps, the /contact path, the /claims/ LIKE
     pattern and the referrer-host array). The legacy params must be
     unchanged and still bound FIRST, because positional order is what pairs
-    them with the legacy arms."""
+    them with the legacy arms.
+
+    2026-12-30: rule 5 (/lang switcher) appends 2 more -- its lookback
+    timestamp and the '/lang/%' LIKE pattern -- so the expected count is now
+    n + 7. The leading-slice assertion is untouched and is what still proves
+    the legacy params are byte-identical and bound first; only the count of
+    appended params moves."""
     _, params = built
     n = len(legacy["params"])
     assert params[:n] == legacy["params"]
-    assert len(params) == n + 5, (
-        f"expected exactly 5 appended behavioural-rule params, got "
+    assert len(params) == n + 7, (
+        f"expected exactly 7 appended behavioural-rule params, got "
         f"{len(params) - n}"
     )
 
@@ -163,17 +183,24 @@ def test_params_are_three_rounds_of_row_pred_patterns(built):
 
 
 def test_behavioural_rule_params_are_appended_last(built):
-    """The five appended params, in the order their arms appear in the SQL.
+    """The seven appended params, in the order their arms appear in the SQL.
     Pins position so a future arm cannot be inserted between the legacy
-    rounds and these without failing here."""
+    rounds and these without failing here.
+
+    2026-12-30: was five. Rule 5 (/lang switcher) appends tail[5:7]. Each
+    param is still pinned to its own arm by VALUE, not merely counted, so an
+    arm inserted in the middle moves a value and fails here rather than
+    passing on an unchanged length."""
     _, params = built
     one_round = list(db.BOT_PATH_PATTERNS) + list(db.BOT_UA_PATTERNS)
     tail = params[len(one_round) * 3:]
-    assert len(tail) == 5, tail
+    assert len(tail) == 7, tail
     assert tail[1] == db.CONTACT_SCANNER_PATH
     assert tail[3] == db.CLAIMS_SCANNER_PATH_PREFIX + "%"
     assert tail[4] == list(db.CLAIMS_REFERRER_HOSTS)
+    assert tail[6] == db.LANG_SWITCHER_PATH_PREFIX + "%"
     assert isinstance(tail[0], int) and isinstance(tail[2], int)
+    assert isinstance(tail[5], int)
 
 
 # ── 4. all four classifier arms survive ──────────────────────────────────

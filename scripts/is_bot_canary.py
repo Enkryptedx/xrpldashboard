@@ -115,8 +115,8 @@ def _legacy_bot_pred():
         " AND (country, path, date_trunc('day', to_timestamp(ts))::DATE)"
         "     IN (SELECT country, path, burst_day FROM burst_cohort_days))"
     )
-    # ── v6 behavioural rules 3 & 4, RE-DERIVED (added 2026-11-05) ──────────
-    # db.refresh_bot_hash_tables() rules 3 and 4 tag per-VISITOR SHAPES that
+    # ── v6 behavioural rules 3, 4 & 5, RE-DERIVED (3+4 2026-11-05, 5 2026-12-30)
+    # db.refresh_bot_hash_tables() rules 3, 4 and 5 tag per-VISITOR SHAPES that
     # no path or UA fragment can express. Before this arm existed the column
     # counted them bot while this predicate still counted them human, so the
     # gap grew with every tagging run: on 2026-11-05 it reached
@@ -139,6 +139,7 @@ def _legacy_bot_pred():
     # the SQL (see PR #132: a bare '%.' crashed the daily report).
     contact_ts = int(time.time()) - db.CONTACT_SCANNER_LOOKBACK_DAYS * 86400
     claims_ts = int(time.time()) - db.CLAIMS_SCANNER_LOOKBACK_DAYS * 86400
+    lang_ts = int(time.time()) - db.LANG_SWITCHER_LOOKBACK_DAYS * 86400
     contact_pred = (
         "(visitor_hash IS NOT NULL AND visitor_hash IN ("
         "  SELECT visitor_hash FROM page_views"
@@ -166,9 +167,39 @@ def _legacy_bot_pred():
         "    AND SUBSTRING(referrer FROM 'https?://([^/]+)') = ANY(%s)"
         "))"
     )
+    # v6 rule 5 -- /lang/<code> switcher-only fetchers (2026-12-30). Same
+    # shape as contact_pred, with a PREFIX instead of an exact path because
+    # the family spans ~11 locales (plus '/lang/en.php' and trailing-slash
+    # variants). COUNT(DISTINCT path) = 1 still pins the visitor to exactly
+    # ONE path; the prefix only widens WHICH path qualifies.
+    #
+    # Shipped in the SAME change as the writer arm, deliberately. The canary
+    # compares the is_bot COLUMN against this live re-evaluation, so a new
+    # behavioural rule that moves only the column makes the two arms measure
+    # different populations -- the gap then grows with every tagging run until
+    # it crosses DRIFT_TOLERANCE (1%) and pages. That is exactly what rules 3
+    # and 4 did on 2026-11-05 (delta=-341, 3.79%, a false alarm about an
+    # improvement) before this arm existed.
+    #
+    # No DISTINCT, for the same reasons as contact_pred: membership makes it
+    # semantics-free, the set is small relative to the session arms, and
+    # test_distinct_appears_exactly_twice proves only those two arms carry the
+    # 2026-10-09 planner hint.
+    lang_pred = (
+        "(visitor_hash IS NOT NULL AND visitor_hash IN ("
+        "  SELECT visitor_hash FROM page_views"
+        "  WHERE visitor_hash IS NOT NULL AND ts > %s"
+        "  GROUP BY visitor_hash"
+        "  HAVING COUNT(*) = 1 AND COUNT(DISTINCT path) = 1"
+        "     AND MIN(path) LIKE %s"
+        "     AND COUNT(*) FILTER ("
+        "           WHERE referrer IS NOT NULL AND referrer <> ''"
+        "         ) = 0"
+        "))"
+    )
     full_pred = (
         f"({row_pred} OR {session_pred} OR {scanner_pred} OR {cohort_pred}"
-        f" OR {contact_pred} OR {claims_pred})"
+        f" OR {contact_pred} OR {claims_pred} OR {lang_pred})"
     )
     params = []
     params += list(db.BOT_PATH_PATTERNS) + list(db.BOT_UA_PATTERNS)  # outer row_pred
@@ -179,6 +210,7 @@ def _legacy_bot_pred():
     params += [contact_ts, db.CONTACT_SCANNER_PATH]
     params += [claims_ts, db.CLAIMS_SCANNER_PATH_PREFIX + "%",
                list(db.CLAIMS_REFERRER_HOSTS)]
+    params += [lang_ts, db.LANG_SWITCHER_PATH_PREFIX + "%"]
     return f"AND NOT {full_pred}", params
 
 

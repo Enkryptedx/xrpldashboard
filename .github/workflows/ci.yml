@@ -2962,3 +2962,16 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_issuer_facts_nul_strip.py -q
+      # 2026-12-30: v6 behavioural rule 5 -- /lang/<code> switcher-only
+      # fetchers. Pins BOTH halves in one job, because the writer arm without
+      # the matching is_bot_canary arm is the exact failure rules 3 and 4
+      # already produced: the column moved, _legacy_bot_pred() did not, the
+      # gap grew every tagging run and BetterStack paged at delta=-341
+      # (3.79%) on 2026-11-05 about what was actually an improvement. Also
+      # pins exact equality (>= would reach an open tab, which is never a
+      # bot) and the go-time sizing, so a reader cannot re-quote the
+      # 14-day-stale 2026-12-16 proposal figures as current.
+      - name: lang switcher junk rule, both halves (no DB)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_lang_switcher_junk_rule.py -q

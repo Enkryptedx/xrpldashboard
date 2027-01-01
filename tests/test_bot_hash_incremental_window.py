@@ -199,6 +199,28 @@ class FakeCursor:
                 "the CTAS must carry the contact-scanner predicate", flat)
             return
 
+        # Lang-switcher arm's CTAS scratch table (2026-12-30, v6 rule 5).
+        # Same reasoning as the contact arm directly above: identical shape,
+        # so it is materialised the same way and is equally out of this
+        # harness's scope (pattern arms, watermark, provenance DDL).
+        #
+        # Modelled as explicit cases for the same reason too -- the
+        # `unmodelled SQL` assertion below is what surfaced these four
+        # statements at all, and relaxing it to a prefix wildcard would let
+        # the NEXT arm's statements pass silently. Keeping it strict means
+        # every future arm must declare itself here.
+        if flat.startswith(("DROP TABLE IF EXISTS _lang_arm_rows",
+                            "DROP TABLE _lang_arm_rows")):
+            return
+        if flat.startswith("CREATE TEMP TABLE _lang_arm_rows AS"):
+            # LIKE, not `=`: this family spans ~11 locales plus /lang/en.php
+            # and trailing-slash variants, where the contact arm pins one
+            # exact path. COUNT(DISTINCT path) = 1 is what still holds the
+            # visitor to exactly ONE path.
+            assert "MIN(path) LIKE %s" in flat, (
+                "the CTAS must carry the lang-switcher prefix predicate", flat)
+            return
+
         # scanner-combo arms: out of scope here, answer empty
         if flat.startswith("SELECT"):
             self._result = []
