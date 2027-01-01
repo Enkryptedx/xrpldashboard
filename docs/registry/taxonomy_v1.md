@@ -1,6 +1,6 @@
 # XRPL Token Registry — Taxonomy v1
 
-**Version:** 1.0.0 (draft, awaiting the curator's approval before public)
+**Version:** 1.0.0 (public draft — published for review; categories may still be revised)
 **Published at:** `xrpldashboard.com/registry/taxonomy`
 **Changelog:** [CHANGELOG.md](./CHANGELOG.md)
 **Governance:** [../REGISTRY_GOVERNANCE.md](../REGISTRY_GOVERNANCE.md)

@@ -3102,3 +3102,16 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_counts_from_data.py -q
+      # 2027-01-01 audit: two publicly-served surfaces labelled themselves as
+      # not-for-public. /coverage returned HTTP 200 to anyone while its title
+      # said "internal" and its badge said "pre-public soak"; taxonomy_v1.md
+      # said "awaiting the curator's approval before public" on a page that is
+      # public. Neither was a leak -- both are deliberately public, the labels
+      # were pre-launch leftovers. Relabelled "public draft" (Charlie's
+      # wording), which keeps the maturity disclosure without implying the
+      # reader should not be there. Tests also pin that the draft status is
+      # still disclosed, so the fix cannot drift into claiming completeness.
+      - name: public pages must not label themselves internal (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_public_draft_labels.py -q
