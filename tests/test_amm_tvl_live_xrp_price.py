@@ -276,6 +276,95 @@ def test_impersonator_pool_stays_estimated():
     assert meta_b["peg_usd"] is None
 
 
+# --------------------------------------------------------------------------
+# 5. amm_scan_pools.py -- the twin literal, and one shared allowlist
+# --------------------------------------------------------------------------
+
+def test_scan_pools_has_no_price_literal():
+    """The twin of rank_amms' $1.44, committed the same day in 676c60a."""
+    tree = ast.parse((REPO / "amm_scan_pools.py").read_text())
+    floats = [
+        n.value
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Constant) and isinstance(n.value, float)
+    ]
+    assert 1.44 not in floats
+    assigned = [
+        t.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        for t in node.targets
+        if isinstance(t, ast.Name)
+    ]
+    assert "XRP_USD_PRICE" not in assigned, (
+        "amm_scan_pools must not define its own price constant"
+    )
+
+
+def test_scan_pools_has_no_category_pegging():
+    src = (REPO / "amm_scan_pools.py").read_text()
+    assert "USD_PEGGED_CATEGORIES" not in src
+
+
+def test_both_modules_share_one_allowlist():
+    """Two divergent copies ({"stablecoin"} vs {"stablecoin","fiat"}) is how
+    this drifted unnoticed for 240 days. One source, imported twice."""
+    import amm_scan_pools
+    import usd_pegs
+
+    assert rank_amms.USD_PEG_ISSUERS is usd_pegs.USD_PEG_ISSUERS
+    assert amm_scan_pools.peg_for is usd_pegs.peg_for
+
+
+def test_scan_pools_known_tokens_peg_only_allowlisted_issuers():
+    import amm_scan_pools
+
+    pegged = {
+        (t["currency"], t["issuer"])
+        for t in amm_scan_pools.KNOWN_TOKENS
+        if t["usd_peg"] is not None
+    }
+    assert pegged <= set(usd_pegs_keys()), (
+        f"unexpected pegged tokens: {pegged - set(usd_pegs_keys())}"
+    )
+
+
+def usd_pegs_keys():
+    import usd_pegs
+
+    return usd_pegs.USD_PEG_ISSUERS.keys()
+
+
+def test_scan_pools_does_not_peg_the_impersonator():
+    import amm_scan_pools
+
+    for t in amm_scan_pools.KNOWN_TOKENS:
+        if t["currency"] == NRLUSD[0] and t["issuer"] == NRLUSD[1]:
+            assert t["usd_peg"] is None, (
+                "NRLUSD self-declares category 'stablecoin' and must stay unpegged"
+            )
+
+
+def test_peg_for_contract():
+    import usd_pegs
+
+    assert usd_pegs.peg_for(*RLUSD) == 1.00
+    assert usd_pegs.peg_for(*USDC) == 1.00
+    assert usd_pegs.peg_for(*NRLUSD) is None
+    assert usd_pegs.peg_for("deadbeef", "rNobody") is None
+    # A real RLUSD currency code under the WRONG issuer must not peg.
+    assert usd_pegs.peg_for(RLUSD[0], "rImpostorIssuerAccount") is None
+
+
+def test_usd_pegs_is_dependency_free():
+    """app.py imports amm_scan_pools, which imports this -- keep it light."""
+    tree = ast.parse((REPO / "usd_pegs.py").read_text())
+    imports = [
+        n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
+    ]
+    assert imports == [], "usd_pegs must import nothing"
+
+
 def test_pools_legend_matches_issuer_based_reality():
     """The :771 legend must not claim a broader anchor than the code applies."""
     html = (REPO / "templates" / "pools.html").read_text()

@@ -122,16 +122,13 @@ TOKEN_NAMES_PATH = os.path.join(HERE, "token_names.json")
 # the category set -- would have handed a $1.00 peg to a known impersonator
 # and inflated its pool straight into the TVL rankings.
 #
-# Category is attacker-controlled metadata. Issuer identity is not. Both
-# issuers below are attested first-party in their own well-known TOML.
-USD_PEG_ISSUERS = {
-    # RLUSD -- https://ripple.com/.well-known/xrp-ledger.toml
-    ("524C555344000000000000000000000000000000",
-     "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De"): {"peg_usd": 1.00, "display": "RLUSD"},
-    # USDC -- https://circle.com/.well-known/xrp-ledger.toml
-    ("5553444300000000000000000000000000000000",
-     "rGm7WCVp9gb4jZHWTEtGUr4dd74z2XuWhE"): {"peg_usd": 1.00, "display": "USDC"},
-}
+# Category is attacker-controlled metadata. Issuer identity is not. The
+# allowlist lives in usd_pegs.py because amm_scan_pools.py carried its own
+# divergent copy of the same broken idea ({"stablecoin"} vs
+# {"stablecoin","fiat"}); that module's comment promised a "single source of
+# truth later" on 2026-05-06 and this is it. usd_pegs is dependency-free so
+# app.py can import it through amm_scan_pools without pulling in a walker.
+from usd_pegs import USD_PEG_ISSUERS  # noqa: E402
 
 
 def log(msg):
