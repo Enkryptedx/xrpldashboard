@@ -921,8 +921,17 @@
                number rather than print a month-old one. `escrow_stale` is the
                existing age gate (>60 min), so this restores itself on the
                walker's first fresh write -- no flag to remember to flip. #}
-            <text class="sat-val"   x="120" y="46" text-anchor="middle">{% if xd.escrow_stale %}{{ _('paused') }}{% elif xd.escrowed_xrp >= 1000000000 %}{{ "%.1f"|format(xd.escrowed_xrp/1000000000) }}B XRP{% else %}{{ "%.0f"|format(xd.escrowed_xrp/1000000) }}M XRP{% endif %}</text>
-            <text class="sat-pct"   x="120" y="60" text-anchor="middle">{% if not xd.escrow_stale %}{{ "%.1f"|format(xd.escrowed_pct) }}%{% endif %}</text>
+            {# escrow_unavailable is checked FIRST and separately from
+               escrow_stale (2027-01-01). They are different states: stale
+               means we have a figure and distrust its age; unavailable means
+               we have no figure at all. Until today absence was only ever
+               inferred from a 98-day-dead row's age making escrow_stale True
+               -- once that read was removed, escrow_age went None,
+               escrow_stale went False, and this line would have printed
+               "0M XRP" with "0.0%" beside it: a flat claim that nothing is
+               escrowed. Never render a zero here to mean "unknown". #}
+            <text class="sat-val"   x="120" y="46" text-anchor="middle">{% if xd.escrow_unavailable %}{{ _('unavailable') }}{% elif xd.escrow_stale %}{{ _('paused') }}{% elif xd.escrowed_xrp >= 1000000000 %}{{ "%.1f"|format(xd.escrowed_xrp/1000000000) }}B XRP{% else %}{{ "%.0f"|format(xd.escrowed_xrp/1000000) }}M XRP{% endif %}</text>
+            <text class="sat-pct"   x="120" y="60" text-anchor="middle">{% if not xd.escrow_stale and not xd.escrow_unavailable %}{{ "%.1f"|format(xd.escrowed_pct) }}%{% endif %}</text>
           </a>
 
           {# top-right: AMM → /pools #}
@@ -976,7 +985,15 @@
              silently becomes "73h ago" and then just a number ticking up. The
              relative age is kept as the fallback for when no absolute stamp
              is available. #}
-          {% if xd.escrow_stale %}
+          {# The unavailable branch comes first and does NOT reuse the stale
+             wording: "refresh paused since {{ escrow_as_of_utc }}" would
+             render "since None", because an absent block has no as-of stamp.
+             Without this branch neither arm fired (escrow_stale False AND
+             escrow_ledger_index None), so the zero above carried no as-of
+             line to betray it. #}
+          {% if xd.escrow_unavailable %}
+          <span style="color: rgba(255,193,7,0.92);">⚠ {{ _('escrow figure unavailable') }} · <a href="/cold-storage" style="color: inherit;">{{ _('live Ripple escrow cohort on /cold-storage') }}</a></span>
+          {% elif xd.escrow_stale %}
           <span style="color: rgba(255,193,7,0.92);">⚠ {{ _('escrow and wallet figures withheld: refresh paused since') }}
             {{ xd.escrow_as_of_utc }} · <a href="/cold-storage" style="color: inherit;">{{ _('live Ripple escrow cohort on /cold-storage') }}</a></span>
           {% elif xd.escrow_ledger_index and xd.escrow_age_seconds is not none %}

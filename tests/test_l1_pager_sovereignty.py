@@ -110,15 +110,20 @@ def test_silent_on_render_class_b_baseline():
     assert alerts == []
 
 
-def test_silent_on_render_flask_modules_cold_storage_escrow_supply():
-    """cold_storage / escrow_supply are Flask modules imported by app.py
-    on Render (not Mac walkers). Their fallback events are Render→Lenovo
-    hairpin — structurally impossible for AWS to reach 192.168.40.95.
-    Mis-shelved in Class A until 2026-08-17; regression test so they stay
-    in Class B. Flood-shape input from either name must NOT fire, while
-    an equivalent shape from a real Mac walker DOES."""
-    # Flood shape from the mis-shelved names — must be silent
-    for name in ("cold_storage", "escrow_supply"):
+def test_silent_on_render_flask_module_cold_storage():
+    """cold_storage is a Flask module imported by app.py on Render (not a Mac
+    walker). Its fallback events are Render→Lenovo hairpin — structurally
+    impossible for AWS to reach 192.168.40.95. Mis-shelved in Class A until
+    2026-08-17; regression test so it stays in Class B. Flood-shape input must
+    NOT fire, while an equivalent shape from a real Mac walker DOES.
+
+    2027-01-01: escrow_supply was covered here on identical grounds until
+    escrow_supply.py was retired. Dropped from the loop because asserting a
+    retired module sits in Class B pins a name that can no longer appear;
+    test_retired_escrow_supply_is_in_neither_class replaces that coverage.
+    """
+    # Flood shape from the mis-shelved name — must be silent
+    for name in ("cold_storage",):
         rows = [_row(name, minutes_ago=(24 * 60 - i * 15)) for i in range(96)]
         assert l1_pager._evaluate_sovereignty_rows(rows, NOW) == [], name
         assert name in l1_pager.SOVEREIGNTY_CLASS_B_WALKERS
@@ -129,6 +134,20 @@ def test_silent_on_render_flask_modules_cold_storage_escrow_supply():
     alerts = l1_pager._evaluate_sovereignty_rows(rows, NOW)
     assert len(alerts) == 1
     assert alerts[0]["walker"] == "escrow_walker"
+
+
+def test_retired_escrow_supply_is_in_neither_class():
+    """escrow_supply.py was retired 2027-01-01. The name must be gone from
+    Class B, and must NOT have drifted into Class A.
+
+    Removal is safe because _fetch_sovereignty_rows() passes only
+    SOVEREIGNTY_CLASS_A_WALKERS into the SQL, so a name in neither class is
+    never selected — Class B is belt-and-braces documentation, not the query
+    gate. Confirmed against zero walker_node_fallback rows for the name in the
+    trailing 48h before removal.
+    """
+    assert "escrow_supply" not in l1_pager.SOVEREIGNTY_CLASS_B_WALKERS
+    assert "escrow_supply" not in l1_pager.SOVEREIGNTY_CLASS_A_WALKERS
 
 
 def test_silent_on_mixed_class_a_and_class_b():

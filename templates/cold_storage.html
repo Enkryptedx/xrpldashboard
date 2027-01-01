@@ -319,7 +319,9 @@
       {# 2026-11-13: the hero reads escrows_snapshot (escrow_walker, 30 min,
          own node) via escrows.headline. It previously read the xrp_supply_block
          escrow side, frozen since supply_escrow_walker was paused 2026-10-14.
-         `locked` stays as the fallback for an empty snapshot table. #}
+         2027-01-01: the `locked` fallback that used to sit behind this was
+         removed with escrow_supply.py -- its table had had no writer since
+         2026-09-25, so it could only ever have served a ~98-day-old figure. #}
       {% set live = escrows.headline if escrows else None %}
       {% if live %}
         <div class="hero-name"><h1>{{ "{:,.0f}".format(live.total_xrp) }} {{ _('XRP locked') }}</h1></div>
@@ -335,16 +337,11 @@
             · {{ _('ledger index recorded from the next walker cycle onward') }}
           {% endif %}
         </div>
-      {% elif locked and locked.total_xrp %}
-        <div class="hero-name"><h1>{{ "{:,.0f}".format(locked.total_xrp) }} {{ _('XRP locked') }}</h1></div>
-        <div class="hero-meta">
-          {{ _('Across') }} {{ locked.object_count }} {{ _('active escrow objects on') }} {{ data.escrow_account_count }} {{ _('Ripple monthly-release accounts.') }}
-          {{ _('Liquid balance on these accounts:') }} <strong style="color: var(--text);">{{ "{:,.0f}".format(data.total_xrp) }} XRP</strong>
-          ({{ _('unlocked but not yet swept') }}).
-          {% if locked.cached_age_seconds is defined and locked.cached_age_seconds > 0 %}
-            · {{ _('cached') }} {{ locked.cached_age_seconds | round(0) | int }}{{ _('s ago') }}
-          {% endif %}
-        </div>
+      {# 2027-01-01: the `locked` fallback branch is gone. It rendered from
+         escrow_supply_snapshot, whose only writer was retired 2026-09-25 --
+         so this arm could only ever have shown a ~98-day-old figure. The
+         {% else %} below is now the sole fallback when escrows.headline is
+         absent, and it says so honestly instead of printing a stale total. #}
       {% else %}
         <div class="hero-name"><h1>{{ "{:,.0f}".format(data.total_xrp) }} {{ _('XRP liquid') }}</h1></div>
         <div class="hero-meta">
@@ -363,13 +360,11 @@
     <div class="kpi">
       <div class="l">{{ _('Locked in escrows') }}</div>
       <div class="v">
-        {% if live %}{{ "{:,.0f}".format(live.total_xrp) }}{% elif locked and locked.total_xrp %}{{ "{:,.0f}".format(locked.total_xrp) }}{% else %}—{% endif %}
+        {% if live %}{{ "{:,.0f}".format(live.total_xrp) }}{% else %}—{% endif %}
       </div>
       <div class="sub">
         {% if live %}
           {{ _('XRP across') }} {{ live.object_count }} {{ _('escrow objects') }} · {{ live.as_of }}
-        {% elif locked and locked.object_count %}
-          {{ _('XRP across') }} {{ locked.object_count }} {{ _('escrow objects') }}
         {% else %}
           {{ _('fetching from XRPL') }}…
         {% endif %}

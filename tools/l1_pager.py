@@ -494,14 +494,21 @@ SOVEREIGNTY_CLASS_A_WALKERS = frozenset({
 # Query below uses Class A explicitly (allowlist), so this set is
 # informational — a place for the on-call reader to see why Render-side
 # hairpin noise doesn't fire the pager.
-# cold_storage / escrow_supply are Flask modules imported by app.py on
-# Render (cold_storage.py + escrow_supply.py → xrpl_client → local first
-# → cascade). Render's AWS network cannot route to 192.168.40.95:5005,
-# so every request hairpins to s1/s2 by design. Rate tracks visitor
-# traffic, not walker cadence. Mis-shelved in Class A until 2026-08-17.
+# cold_storage is a Flask module imported by app.py on Render
+# (cold_storage.py → xrpl_client → local first → cascade). Render's AWS
+# network cannot route to 192.168.40.95:5005, so every request hairpins to
+# s1/s2 by design. Rate tracks visitor traffic, not walker cadence.
+# Mis-shelved in Class A until 2026-08-17.
+#
+# escrow_supply was listed here on the same grounds until 2027-01-01, when
+# escrow_supply.py was retired (its table had had no writer since
+# 2026-09-25). Removing the name is safe: this set is belt-and-braces only --
+# _fetch_sovereignty_rows() passes SOVEREIGNTY_CLASS_A_WALKERS to the SQL, so
+# a name absent from BOTH classes is never selected in the first place. There
+# were also zero walker_node_fallback rows for it in the trailing 48h.
 SOVEREIGNTY_CLASS_B_WALKERS = frozenset({
     "check_page", "token_page", "unknown",
-    "cold_storage", "escrow_supply",
+    "cold_storage",
 })
 SOVEREIGNTY_WINDOW_HOURS = 6                # rate-check window
 SOVEREIGNTY_MIN_EVENTS = 12                 # events in that window
