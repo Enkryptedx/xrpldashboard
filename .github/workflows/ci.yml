@@ -3089,3 +3089,16 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_issuer_facts_nul_copy_boundary.py -q
+      # 2027-01-01 audit: four visible counts were typed rather than rendered.
+      # /connect and methodology said "15 tools" while openapi.json reported
+      # 19; about.html said "13 pending protocol amendments (10 in flight, 3
+      # in their 14-day countdown)" against a live 7 and 0 -- while about()
+      # was ALREADY computing the in-flight count and the template ignored it.
+      # Both tool counts now read len(AGENT_TIER_MCP_INVENTORY_ENRICHED), the
+      # same source openapi uses, so page and spec cannot diverge again. The
+      # 600/hr MCP limit stays typed by explicit decision (correct, and no
+      # named constant exists to template from).
+      - name: visible counts render from data, not typed (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_counts_from_data.py -q

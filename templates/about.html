@@ -147,11 +147,30 @@
       <li>{{ _('MPT walker with concentration metrics and supply-history archive depth honesty') }}</li>
       <li>{{ _('Server-side signed QR codes on wallet pages (XLS-44d payment URI)') }}</li>
       <li>{{ _('Live whale streaming via WebSocket with 60-second server reconcile') }}</li>
-      <li>{{ _('/amendments live tracker — 13 pending protocol amendments (10 in flight, 3 in their 14-day countdown) summarized in plain language') }}</li>
+      {# 2027-01-01: was typed as "13 pending protocol amendments (10 in
+         flight, 3 in their 14-day countdown)" while about() was ALREADY
+         computing the live in-flight count and the template ignored it. By
+         2027-01-01 the real figures were 7 and 0, so the page overstated the
+         race by 6 and invented a countdown that had emptied. The countdown
+         clause is suppressed at zero rather than printing "0 in countdown",
+         which reads as broken. Falls back to count-free prose if the
+         amendments state is unavailable -- never renders "None". #}
+      <li>
+        {%- if amendments_in_flight is not none -%}
+        /amendments {{ _('live tracker —') }} {{ amendments_in_flight }} {{ _('protocol amendments being voted on') }}
+        {%- if amendments_in_countdown %}, {{ amendments_in_countdown }} {{ _('in their 14-day countdown') }}{% endif -%}
+        , {{ _('summarized in plain language') }}
+        {%- else -%}
+        /amendments {{ _('live tracker — protocol amendments summarized in plain language') }}
+        {%- endif -%}
+      </li>
       <li>{{ _('/credentials live tracker for XLS-70 on-ledger KYC attestations with continuous SHAMap walk and recent-transaction scan') }}</li>
       <li>{{ _('/cold-storage page surfacing every escrow-locked XRP account, including Ripple\'s 20-account programmatic vesting schedule') }}</li>
       <li>{{ _('/verify step-by-step guide for issuers to publish two-way TOML attestation (Domain field + xrp-ledger.toml) and earn the green ✓ badge') }}</li>
-      <li>{{ _('74 named accounts on our watchlist') }}</li>
+      {# attested_count reads named_accounts.json at render time. The typed
+         "74" happened to be correct on 2027-01-01, but it had no guard
+         against drifting as accounts are onboarded. #}
+      <li>{% if attested_count %}{{ attested_count }} {{ _('named accounts on our watchlist') }}{% else %}{{ _('named accounts on our watchlist') }}{% endif %}</li>
     </ul>
   </div>
 
