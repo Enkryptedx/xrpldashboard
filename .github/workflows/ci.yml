@@ -3029,3 +3029,19 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_cold_storage_fallback_sourcing.py -q
+      # 2027-01-01: /cold-storage had exactly TWO escrow sections and an
+      # escrow could fall between them. read_upcoming_escrow_releases filters
+      # finish_after > now, so an escrow left "Upcoming releases" the instant
+      # it became finishable; "Monthly release history" is built from OBSERVED
+      # EscrowFinish rows, which do not exist until someone submits the
+      # finish; and the hero's "unlocked but not yet swept" counts SWEPT
+      # liquid balance, not escrowed XRP. Three escrows totalling
+      # 1,000,000,000 XRP were therefore releasable from 00:00 UTC and shown
+      # in NO section. This job pins the third state: the two queries must
+      # partition finish_after exactly (one `>`, one `<=`), the Eastern-first
+      # label must show BOTH clocks across the month boundary, and the empty
+      # state must be explicit rather than a blank card.
+      - name: /cold-storage releasable-but-unclaimed escrows (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_cold_storage_releasable_unclaimed.py -q

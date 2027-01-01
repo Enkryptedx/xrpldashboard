@@ -509,6 +509,11 @@
   </div>
   {% endif %}
 
+  {# The THIRD escrow state, between the forward calendar above and the
+     realized history below. See templates/_cold_storage_releasable.html for
+     why it exists (2027-01-01: 1,000,000,000 XRP was in neither section). #}
+  {% if escrows %}{% include "_cold_storage_releasable.html" %}{% endif %}
+
   {# Monthly release history — observed EscrowFinish/EscrowCreate facts from
      escrow_unlock_events, written by scripts/escrow_unlock_walker.py. This
      is the REALIZED counterpart to the forward-looking calendar above. The
