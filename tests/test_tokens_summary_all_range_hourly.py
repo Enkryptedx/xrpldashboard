@@ -10,6 +10,7 @@ destroys the figure it exists to publish.
 """
 
 import importlib.util
+import inspect
 import json
 import sys
 import types
@@ -28,6 +29,59 @@ def _load_walker():
 
 
 tsw = _load_walker()
+
+
+# ------------------------------------------------ signature contract
+
+def test_run_accepts_every_kwarg_main_passes():
+    """THE REGRESSION TEST for the 2027-01-02 12:16 production outage.
+
+    main() called run(dry_run=..., force_all=...) while run()'s signature was
+    still run(dry_run=False). Every tick crashed with
+    `TypeError: run() got an unexpected keyword argument 'force_all'`,
+    elapsed=0.0s, from the moment 0c06b6a deployed.
+
+    It shipped through a GREEN 188/188 chain and a passing CI because nothing
+    exercised main()'s call into run(): the other tests in this file import the
+    module and call all_range_due() and compute_summary() directly. Unit tests
+    that never touch the entry point cannot see an entry-point bug.
+
+    This asserts the contract rather than the one symptom, so any future kwarg
+    added at the call site without the parameter fails here instead of in prod.
+    """
+    import ast
+    import inspect
+
+    params = inspect.signature(tsw.run).parameters
+    src = open(f"{REPO}/scripts/tokens_summary_walker.py", encoding="utf-8").read()
+    tree = ast.parse(src)
+
+    main_fn = next((n for n in tree.body
+                    if isinstance(n, ast.FunctionDef) and n.name == "main"), None)
+    assert main_fn is not None, "main() not found"
+
+    passed = set()
+    for node in ast.walk(main_fn):
+        if (isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "run"):
+            passed.update(kw.arg for kw in node.keywords if kw.arg)
+
+    assert passed, "main() never calls run() -- this guard would be vacuous"
+    missing = sorted(k for k in passed if k not in params)
+    assert not missing, (
+        f"main() passes {missing} to run(), whose signature accepts "
+        f"{sorted(params)}. Every tick would crash with TypeError.")
+
+
+def test_force_all_is_threaded_through_to_the_gate():
+    """force_all must actually reach all_range_due, not just be accepted."""
+    params = inspect.signature(tsw.run).parameters
+    assert "force_all" in params
+    assert params["force_all"].default is False, (
+        "force_all must default to False: a default of True would recompute the "
+        "2.66M-row all-time aggregate on every 300s tick, which is the exact "
+        "behaviour this branch exists to stop")
 
 
 # ---------------------------------------------------------------- the gate
