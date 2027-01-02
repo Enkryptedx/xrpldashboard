@@ -1,15 +1,22 @@
 -- audit_findings: the ONLY Neon object the public-number auditor writes.
 --
--- NOT APPLIED. This file is a dry-run artifact awaiting Charlie's explicit go
--- (2027-01-02: "The audit_findings CREATE is a prod write: dry run, then my go").
+-- APPROVED by Charlie 2027-01-02 08:32 ET ("Go on the audit_findings migration,
+-- as described"), after a dry run proved: table ABSENT, and jj_ro's CREATE
+-- refused with `permission denied for schema public` with no probe table left
+-- behind.
 --
--- HOW IT MUST BE APPLIED, when approved:
---   * As an ISOLATED migration, run once by a walker wrapper under owner creds.
---     NOT via init_schema() - that function is broken against prod, so schema
---     changes are migrated explicitly before deploy, never implicitly on boot.
---   * Never by me, and never from an interactive session: jj_ro is SELECT-only
---     and Postgres refusing these statements is the guardrail working, not an
---     obstacle to route around (Tier 0 secrets rule).
+-- HOW IT IS APPLIED:
+--   * ISOLATED one-shot: scripts/run_audit_findings_migration.sh ->
+--     scripts/apply_audit_findings_migration.py. NOT via init_schema(), which
+--     is broken against prod - schema changes are migrated explicitly before
+--     deploy, never implicitly on boot.
+--   * Never from an interactive session, and never by JJ sourcing creds. The
+--     wrapper sources the owner env exactly as every other run_*.sh does, and
+--     the applier reads DATABASE_URL from the PROCESS ENVIRONMENT only.
+--     It is never passed as an argument: `psql "$DATABASE_URL" -f file` would
+--     put the credential in argv where `ps` can read it (Tier 0 secrets rule).
+--   * Idempotent: every statement is IF NOT EXISTS, so a re-run is a no-op and
+--     a half-applied migration can be finished by running it again.
 --
 -- WHAT MAY NEVER GO IN A ROW HERE (Tier 0 secrets rule, 2027-01-02):
 --   no connection string, no key, no token, and no raw row of live data that
