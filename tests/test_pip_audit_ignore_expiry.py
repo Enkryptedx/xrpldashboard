@@ -14,7 +14,11 @@ nobody noticed. These tests lock the mechanism that prevents that:
   4. an unreachable OSV reads as "unchecked", never as "nothing to do".
 
 Filed 2026-12-22 alongside the GHSA-rr9w-vmjp-9cg9 (Pillow CVE-2026-137940)
-ignore.
+ignore. That ignore was retired 2027-01-02 when Pillow 13.1.0 shipped the
+fix, so IGNORED_VULNS is now empty and the mechanism tests drive synthetic
+entries instead of the live registry -- a wiring test that only passes while
+some real advisory happens to be suppressed is a test that disappears exactly
+when the registry is clean.
 
 No DB, no network: the OSV fetch and every subprocess boundary are stubbed.
 """
@@ -62,11 +66,15 @@ def _osv(events, package="pillow"):
 
 # ------------------------------------------------------------- registry
 
-def test_ignore_registry_is_not_silently_empty():
-    """Guard the guard: an empty registry makes every other test vacuous."""
-    assert paw.IGNORED_VULNS, (
-        "IGNORED_VULNS is empty -- the expiry mechanism would pass on nothing"
-    )
+def test_registry_shape_is_a_list():
+    """Empty is the healthy state; the type still has to be iterable.
+
+    The old version of this test asserted the registry was NON-empty, to stop
+    the mechanism tests passing vacuously. That guard is now carried by
+    driving those tests with synthetic entries (see module docstring), which
+    holds whether or not anything is currently suppressed.
+    """
+    assert isinstance(paw.IGNORED_VULNS, list)
 
 
 def test_every_ignore_is_fully_justified():
@@ -85,16 +93,30 @@ def test_every_ignore_is_fully_justified():
         )
 
 
-def test_pillow_ignore_records_why_the_path_is_unreachable():
-    """The specific claim this ignore rests on, so a reviewer can retest it."""
-    entry = next(e for e in paw.IGNORED_VULNS if e["id"] == "GHSA-rr9w-vmjp-9cg9")
-    assert "CVE-2026-137940" in entry["aliases"]
-    assert entry["package"] == "pillow"
-    reason = entry["reason"]
-    # The unreachability argument and the no-fix-exists argument are separate
-    # claims; both have to be on record.
-    assert "ImageMath" in reason
-    assert "last_affected" in reason
+def test_pillow_ignore_is_retired_and_the_pin_carries_the_fix():
+    """The retirement, locked both ways.
+
+    Removing the suppression without bumping the pin would leave the walker
+    correctly red; bumping the pin without removing the suppression would
+    leave it blind. Neither half is useful alone, so assert both.
+    """
+    ids = {(e or {}).get("id") for e in paw.IGNORED_VULNS}
+    assert "GHSA-rr9w-vmjp-9cg9" not in ids, (
+        "Pillow ImageMath ignore is back: fixed in 13.1.0, so pip-audit should "
+        "be allowed to report it"
+    )
+    assert "GHSA-rr9w-vmjp-9cg9" not in paw.ignore_flags()
+
+    reqs = os.path.join(REPO_ROOT, "requirements.txt")
+    with open(reqs, encoding="utf-8") as fh:
+        pins = [ln.strip() for ln in fh if ln.strip().lower().startswith("pillow==")]
+    assert len(pins) == 1, f"expected exactly one Pillow pin, got {pins}"
+    version = pins[0].split("==", 1)[1]
+    parts = tuple(int(p) for p in version.split(".")[:3])
+    assert parts >= (13, 1, 0), (
+        f"Pillow pinned at {version}, below the 13.1.0 that fixes "
+        "CVE-2026-137940"
+    )
 
 
 # ---------------------------------------------------------------- flags
@@ -109,13 +131,25 @@ def test_ignore_flags_skips_entries_without_an_id():
 
 
 def test_ignore_reaches_the_pip_audit_argv(monkeypatch):
-    """The point of the whole change: the flag must get to the binary."""
+    """The point of the whole change: the flag must get to the binary.
+
+    Driven off a synthetic registry, not the live one. _audit_requirements_file
+    calls ignore_flags() with no argument, so patching IGNORED_VULNS exercises
+    the real default-argument path.
+    """
+    monkeypatch.setattr(paw, "IGNORED_VULNS", [{
+        "id": "GHSA-wiring-probe",
+        "package": "pillow",
+        "ignored_on": "2027-01-02",
+        "valid_while": "no_fixed_version",
+        "reason": "x" * 130,
+    }])
     seen = {}
 
     class Audit:
         returncode = 0
         stdout = json.dumps({"dependencies": [
-            {"name": "pillow", "version": "13.0.0", "vulns": []},
+            {"name": "pillow", "version": "13.1.0", "vulns": []},
         ]})
         stderr = ""
 
@@ -126,7 +160,7 @@ def test_ignore_reaches_the_pip_audit_argv(monkeypatch):
     monkeypatch.setattr(paw.subprocess, "run", fake_run)
 
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as fh:
-        fh.write("Pillow==13.0.0\n")
+        fh.write("Pillow==13.1.0\n")
         reqs = fh.name
     try:
         ok, n, _msg = paw.run_pip_audit(reqs, FAKE_AUDIT_BIN, 60)
@@ -136,7 +170,7 @@ def test_ignore_reaches_the_pip_audit_argv(monkeypatch):
     assert ok is True and n == 0
     cmd = seen["cmd"]
     assert "--ignore-vuln" in cmd, "the ignore never reached pip-audit"
-    assert "GHSA-rr9w-vmjp-9cg9" in cmd
+    assert "GHSA-wiring-probe" in cmd
     # The sibling freeze test locates the audited file with
     # cmd[cmd.index("-r") + 1]; keep -r adjacent to its path.
     assert cmd[cmd.index("-r") + 1] == reqs
