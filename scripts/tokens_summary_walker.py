@@ -58,15 +58,21 @@ LIST_LIMIT = 50
 # WHY. aggregates_all passes hours_back=None, so it aggregates ALL of
 # token_volume -- 2,659,948 rows / 878 MB -- with no time predicate. Measured
 # that morning it ran mean 7.6 s / max 24.4 s against the walker's 25 s
-# statement_timeout (db.py), i.e. ~3 s of headroom, and the whole tick was
+# statement_timeout set in the db module, i.e. ~3 s of headroom, and the tick was
 # doing ~22 s of DB work every 300 s. On 2027-01-02 it tipped over and the
 # walker logged QueryCanceled five times between 13:08 and 13:28 UTC.
 #
 # An INDEX cannot fix this: there is no selective predicate to index, and
 # 878 MB cannot stay in a 128 MB shared_buffers. The real fix is an
-# incremental rollup (the nft_activity_type_rollup pattern, db.py) -- that is
-# follow-up (a). This is (b): stop recomputing an ALL-TIME aggregate twelve
-# times an hour, when by definition it can barely move in five minutes.
+# incremental rollup (the nft_activity_type_rollup pattern in the db module)
+# -- that is follow-up (a). This is (b): stop recomputing an ALL-TIME aggregate
+# twelve times an hour, when by definition it can barely move in five minutes.
+#
+# NOTE ON THE COMMENT WORDING: do not write the db module's filename with its
+# extension anywhere in this file. tests/test_tokens_summary.py's
+# test_walker_references_only_existing_helpers regexes every `db.<name>` out of
+# this source and asserts the attribute exists, so that literal resolves to a
+# nonexistent attribute and fails CI. It caught exactly that on 2027-01-02.
 #
 # 24h and 7d stay at 300 s: those are the figures that actually change.
 ALL_RANGE_MIN_INTERVAL_S = 3600
