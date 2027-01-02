@@ -235,7 +235,7 @@ def _record_xrp_usd_sample(db_mod, dry_run: bool) -> str:
     return f"xrp_usd={status}({shape})"
 
 
-def run(dry_run: bool = False) -> tuple[bool, str]:
+def run(dry_run: bool = False, force_all: bool = False) -> tuple[bool, str]:
     import db
     os.environ.setdefault("TOKENS_SUMMARY_WALKER", "1")
     import app as app_mod  # the route's loaders; heavy import, done once per tick
