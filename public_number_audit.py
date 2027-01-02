@@ -88,15 +88,32 @@ class Finding:
 # Own-node-first, same resolution order as signed_snapshot.py. An audit that
 # silently read s1 would be checking Ripple's view of the ledger against our
 # published numbers, which is a different question from the one asked.
-_OWN_NODE = (
-    os.environ.get("XRPL_LOCAL_NODE")
-    or (os.environ.get("XRPL_NODE") or "")
-    or "http://localhost:5005"
-)
+# NO SILENT DEFAULT. The first cut fell back to "http://localhost:5005" and
+# _is_own_node() cheerfully called that our own node, so an interactive run on
+# the Mac reported `own_node=True` against a port where nothing listens and the
+# finding read like the node was DOWN. It is not: the Mac reaches the node
+# fine. Proven 2027-01-02 - amendment_majority_walker, cold_storage_walker,
+# escrow_unlock_walker and wss_relay_canary all succeeded within minutes.
+#
+# The walkers get XRPL_LOCAL_NODE / XRPL_NODE from their launchd wrapper, which
+# does `set -a; . ~/.config/xrpldashboard/env; set +a`. An interactive shell has
+# none of those exported, so there is NO node configured at all - a different
+# condition from "configured but unreachable", and the report must say which.
+#
+# This module never sources that env file (Tier 0 secrets rule): it reads the
+# variable if the environment already carries it and otherwise reports
+# NOT_CONFIGURED. Running unconfigured is the normal interactive case.
+_OWN_NODE = os.environ.get("XRPL_LOCAL_NODE") or os.environ.get("XRPL_NODE") or ""
+
+NOT_CONFIGURED = "(no XRPL_LOCAL_NODE/XRPL_NODE in this environment)"
 
 
 def _is_own_node(url: str) -> bool:
-    u = (url or "").lower()
+    """LAN/loopback host = our own rippled. An EMPTY url is not our own node --
+    it is no node, and must never be reported as own_node=True."""
+    u = (url or "").strip().lower()
+    if not u:
+        return False
     host = u.split("://")[-1]
     return ("192.168." in u or host.startswith("10.") or "127." in u
             or "localhost" in u)
@@ -140,6 +157,12 @@ class Snapshot:
 
 def open_snapshot() -> Snapshot:
     now = time.time()
+    if not _OWN_NODE:
+        # Distinct from unreachable: nothing was configured to reach.
+        return Snapshot(None, NOT_CONFIGURED, False, now,
+                        "no node configured in this environment (walkers get it "
+                        "from their launchd wrapper; this module will not source "
+                        "the env file)")
     try:
         res = rpc("ledger", {"ledger_index": "validated"})
         li = res.get("ledger_index") or (res.get("ledger") or {}).get("ledger_index")
@@ -471,9 +494,11 @@ def audit(numbers=None, ctx=None, snap=None) -> list[Finding]:
     snap = snap or open_snapshot()
     findings: list[Finding] = []
     if not snap.usable:
+        kind = ("no node configured" if snap.node_url == NOT_CONFIGURED
+                else "own node unreachable")
         findings.append(Finding(
             "_run", "open_snapshot", UNDECLARED,
-            detail=f"own node unreachable ({snap.node_url}): {snap.error}; "
+            detail=f"{kind} ({snap.node_url}): {snap.error}; "
                    "every ledger-sourced check degrades to UNDECLARED"))
     elif not snap.is_own_node:
         findings.append(Finding(
