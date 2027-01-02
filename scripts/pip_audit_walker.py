@@ -65,9 +65,19 @@ upstream ships a fix.
 So every ignore carries its own expiry check: check_ignore_expiry() asks OSV
 on each run whether a `fixed` version now exists for each ignored advisory,
 and reports a FINDING when one does ("ignore EXPIRED"). That finding flows
-through findings_count into the pager exactly like any CVE, so a suppression
-cannot outlive its justification quietly. An ignore that nobody is told has
-expired is indistinguishable from a vulnerability nobody noticed.
+through findings_count into the pager exactly like any CVE. An ignore that
+nobody is told has expired is indistinguishable from a vulnerability nobody
+noticed.
+
+KNOWN GAP (2027-01-02), because this check is weaker than it reads: it can
+only see a fix the advisory database admits to. GHSA-rr9w-vmjp-9cg9 was
+fixed in Pillow 13.1.0, and OSV still carries `last_affected:13.0.0` with no
+`fixed` event -- so this check reported "no fixed release yet" right through
+the release. osv_fixed_versions() is right to refuse to read last_affected
+as a fix; the hole is upstream never backfilling `fixed`. Treat a green
+expiry check as "OSV has not said otherwise", not as "no fix exists", and
+keep a release-level watch (advisory base version vs newest on PyPI)
+alongside it.
 
 Cadence: 604800s (7 days). Launchd StartInterval matches.
 """
@@ -130,30 +140,28 @@ DEFAULT_OSV_TIMEOUT_SEC = 30  # OSV is a small JSON API; this is generous
 OSV_VULN_URL = "https://api.osv.dev/v1/vulns/{vuln_id}"
 _OSV_UA = "xrpldashboard-pip-audit-walker/1.0 (+https://xrpldashboard.com)"
 
-IGNORED_VULNS = [
-    {
-        "id": "GHSA-rr9w-vmjp-9cg9",
-        "aliases": ("CVE-2026-137940",),
-        "package": "pillow",
-        "ignored_on": "2026-12-22",
-        "valid_while": "no_fixed_version",
-        "reason": (
-            "Pillow ImageMath integer div/mod does not guard INT32_MIN / -1, "
-            "which overflows and traps (SIGFPE). Unreachable here: this repo "
-            "imports PIL.ImageMath nowhere (grep: zero hits) and parses no "
-            "TIFF, and the bug needs an ImageMath divide/modulo against a -1 "
-            "operand on a mode-I image from a crafted TIFF. Untrusted image "
-            "bytes DO reach Pillow via scripts/token_icon_walker.py (issuer "
-            "toml icon URLs), but that path only does open/convert/crop/"
-            "resize/save — never ImageMath. Availability-only (CVSS v4 "
-            "VA:H, VC:N/VI:N), i.e. a crashed walker, not data loss. No fixed "
-            "release existed when this was filed: OSV read introduced:0 -> "
-            "last_affected:13.0.0 with no `fixed` event, and 13.0.0 was the "
-            "newest release on PyPI. Upstream fix is merged but unreleased "
-            "(PR python-pillow/Pillow#10641, commit f1d7ae17)."
-        ),
-    },
-]
+# Empty by design. Every entry here is a standing claim that an advisory
+# needs no action, so the list is meant to be empty most of the time and an
+# entry is meant to be short-lived.
+#
+# RETIRED 2027-01-02: GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (Pillow ImageMath
+# INT32_MIN / -1 SIGFPE), ignored 2026-12-22 while no fixed release existed.
+# Pillow 13.1.0 shipped 2027-01-02 09:47Z carrying the fix commit f1d7ae17
+# (PR python-pillow/Pillow#10641, merged 2026-11-27); `git compare
+# 13.1.0...f1d7ae17` reports ahead_by=0, and 13.1.0's src/_imagingmath.c now
+# guards both operators (DIV_I on `(v2)==-1 && (v1)==INT32_MIN`, MOD_I on
+# `(v2)==0 || (v2)==-1`). requirements.txt moved 13.0.0 -> 13.1.0 in the same
+# commit, so the suppression is no longer needed.
+#
+# Worth recording, because it is the gap this repo's own expiry check cannot
+# see: OSV STILL carries only `introduced:0 -> last_affected:13.0.0` with no
+# `fixed` event (record unmodified since 2026-12-22). check_ignore_expiry()
+# keys strictly on a `fixed` event -- correctly, since last_affected is the
+# opposite claim -- so it would have gone on reporting "no fixed release yet"
+# indefinitely. What caught this was the separate release watch comparing the
+# advisory's base version against PyPI's newest release. An advisory database
+# that never backfills `fixed` is a silent expiry check.
+IGNORED_VULNS: list[dict] = []
 
 
 def ignore_flags(entries=None) -> list[str]:
