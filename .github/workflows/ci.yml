@@ -1458,10 +1458,16 @@ jobs:
       # endpoint (public 5-min Cache-Control, ETag -> 304, live build when
       # warming), the page inlining only visible rows, _jsonable
       # normalisation, and the helper-name contract check.
+      # test_tokens_summary_all_range_hourly.py belongs to this step because it
+      # guards the same walker's write contract: the hourly aggregates_all gate,
+      # and -- load-bearing -- that a column ABSENT from `values` is left alone
+      # rather than written as NULL. Registered here deliberately: the repo's
+      # own guard (test_ci_registers_every_test_file.py) rejects any test file
+      # no step names, and it caught this one unregistered on 2027-01-02.
       - name: /tokens summary walker + row + labels endpoint (no DB, no network)
         env:
           DATABASE_URL: ""
-        run: pytest tests/test_tokens_summary.py tests/test_tokens_route_caching.py -q
+        run: pytest tests/test_tokens_summary.py tests/test_tokens_route_caching.py tests/test_tokens_summary_all_range_hourly.py -q
 
       # xrpl_stream records EVERY payment touching institutional_treasuries
       # .WALLETS (TREASURY_WATCH, read from the list itself -- never via

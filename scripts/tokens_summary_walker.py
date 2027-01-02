@@ -52,6 +52,80 @@ CADENCE_SECONDS = 300
 RANGES = {"aggregates_24h": 24, "aggregates_7d": 24 * 7, "aggregates_all": None}
 LIST_LIMIT = 50
 
+# ---------------------------------------------------------------------------
+# aggregates_all is refreshed HOURLY, not every 300 s (Charlie, 2027-01-02).
+#
+# WHY. aggregates_all passes hours_back=None, so it aggregates ALL of
+# token_volume -- 2,659,948 rows / 878 MB -- with no time predicate. Measured
+# that morning it ran mean 7.6 s / max 24.4 s against the walker's 25 s
+# statement_timeout set in the db module, i.e. ~3 s of headroom, and the tick was
+# doing ~22 s of DB work every 300 s. On 2027-01-02 it tipped over and the
+# walker logged QueryCanceled five times between 13:08 and 13:28 UTC.
+#
+# An INDEX cannot fix this: there is no selective predicate to index, and
+# 878 MB cannot stay in a 128 MB shared_buffers. The real fix is an
+# incremental rollup (the nft_activity_type_rollup pattern in the db module)
+# -- that is follow-up (a). This is (b): stop recomputing an ALL-TIME aggregate
+# twelve times an hour, when by definition it can barely move in five minutes.
+#
+# NOTE ON THE COMMENT WORDING: do not write the db module's filename with its
+# extension anywhere in this file. tests/test_tokens_summary.py's
+# test_walker_references_only_existing_helpers regexes every `db.<name>` out of
+# this source and asserts the attribute exists, so that literal resolves to a
+# nonexistent attribute and fails CI. It caught exactly that on 2027-01-02.
+#
+# 24h and 7d stay at 300 s: those are the figures that actually change.
+ALL_RANGE_MIN_INTERVAL_S = 3600
+ALL_RANGE_COL = "aggregates_all"
+
+# Deliberately NOT a schema change -- (b) ships without touching tokens_summary.
+# A local state file is enough because this walker is Mac-only and single
+# instance under launchd. (a) replaces this with through_bucket in the DB.
+_STATE_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "launchd_logs", "tokens_summary_walker")
+_STATE_PATH = os.path.join(_STATE_DIR, "aggregates_all_state.json")
+
+
+def _all_range_last_computed() -> float:
+    """Epoch seconds of the last aggregates_all compute, 0.0 if unknown.
+    A missing/corrupt state file reads as 0.0 -> compute, never skip: the
+    failure direction must be 'do the work', not 'serve a stale column'."""
+    try:
+        with open(_STATE_PATH, "r", encoding="utf-8") as fh:
+            return float(json.load(fh).get("computed_at_epoch") or 0.0)
+    except Exception:
+        return 0.0
+
+
+def _stamp_all_range_computed(now: float | None = None) -> None:
+    now = time.time() if now is None else now
+    try:
+        os.makedirs(_STATE_DIR, exist_ok=True)
+        tmp = _STATE_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"computed_at_epoch": now,
+                       "computed_at_iso": datetime.datetime.utcfromtimestamp(now).isoformat() + "Z"}, fh)
+        os.replace(tmp, _STATE_PATH)
+    except Exception as e:  # noqa: BLE001
+        # Losing the stamp only costs one extra recompute next tick.
+        log.warning("could not stamp aggregates_all state: %s", e)
+
+
+def all_range_due(prior_hashes, force: bool = False, now: float | None = None):
+    """(should_compute, reason). Compute when forced, when the column has
+    never been written, or when the last compute is >= the interval."""
+    if force:
+        return True, "forced"
+    if not (prior_hashes or {}).get(ALL_RANGE_COL):
+        # No stored hash => the column has never been populated. Must compute,
+        # or the fresh-row INSERT path would seed a NULL all-time column.
+        return True, "never-computed"
+    age = (time.time() if now is None else now) - _all_range_last_computed()
+    if age >= ALL_RANGE_MIN_INTERVAL_S:
+        return True, f"due age={age:.0f}s"
+    return False, f"skip age={age:.0f}s < {ALL_RANGE_MIN_INTERVAL_S}s"
+
 
 def _jsonable(o):
     """Deep-convert to what JSONB can hold losslessly for the route."""
@@ -67,9 +141,13 @@ def _jsonable(o):
     return o
 
 
-def compute_summary(app_mod, db_mod):
+def compute_summary(app_mod, db_mod, compute_all: bool = True):
     """Return the dict of column -> value for write_tokens_summary.
-    Uses the route's own loaders so the row cannot drift from live."""
+    Uses the route's own loaders so the row cannot drift from live.
+
+    When compute_all is False, aggregates_all is OMITTED from the returned
+    dict rather than set to None. write_tokens_summary treats an absent key as
+    'leave this column alone'; an explicit None would blank it."""
     t0 = time.perf_counter()
     stages = {}
 
@@ -78,6 +156,8 @@ def compute_summary(app_mod, db_mod):
 
     values = {}
     for col, hours in RANGES.items():
+        if col == ALL_RANGE_COL and not compute_all:
+            continue
         values[col] = _jsonable(app_mod._cached_token_volume_aggregates(hours_back=hours, limit=LIST_LIMIT))
     mark("aggregates")
 
@@ -166,15 +246,23 @@ def run(dry_run: bool = False) -> tuple[bool, str]:
         if not ensured:
             return False, "ensure_tokens_summary_table failed (see db error log)"
 
-    values, stages = compute_summary(app_mod, db)
+    # Read prior hashes BEFORE computing: the all-time gate needs to know
+    # whether that column has ever been written.
+    prior = {} if dry_run else db.read_tokens_summary_hashes()
+    compute_all, all_reason = all_range_due(prior, force=force_all)
+
+    values, stages = compute_summary(app_mod, db, compute_all=compute_all)
     sizes = {c: len(json.dumps(v, default=str)) if v is not None else 0 for c, v in values.items()}
     xrp_usd_status = _record_xrp_usd_sample(db, dry_run)
     if dry_run:
-        return True, f"dry-run stages_ms={stages} bytes={sizes} {xrp_usd_status}"
+        return True, (f"dry-run all_range={all_reason} stages_ms={stages} "
+                      f"bytes={sizes} {xrp_usd_status}")
 
-    prior = db.read_tokens_summary_hashes()
     changed = db.write_tokens_summary(values, prior_hashes=prior)
+    if compute_all:
+        _stamp_all_range_computed()
     msg = (f"wrote={len(changed)}/{len(db.TOKENS_SUMMARY_COLUMNS)} changed={changed} "
+           f"all_range={all_reason} "
            f"label_bytes={sizes.get('label_lookup_json', 0)} stages_ms={stages} "
            f"{xrp_usd_status}")
     return True, msg
@@ -183,6 +271,8 @@ def run(dry_run: bool = False) -> tuple[bool, str]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="compute, report sizes, write nothing")
+    ap.add_argument("--force-all", action="store_true",
+                    help="recompute aggregates_all even if the hourly interval has not elapsed")
     args = ap.parse_args()
     import db
 
@@ -191,7 +281,7 @@ def main() -> int:
     ok, message = False, None
     t = time.time()
     try:
-        ok, message = run(dry_run=args.dry_run)
+        ok, message = run(dry_run=args.dry_run, force_all=args.force_all)
     except Exception as e:  # noqa: BLE001 -- recorded, never swallowed
         ok, message = False, f"{type(e).__name__}: {str(e)[:200]}"
         log.exception("tick failed")
