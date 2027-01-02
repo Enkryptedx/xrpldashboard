@@ -12965,15 +12965,32 @@ def write_tokens_summary(values, prior_hashes=None):
     (a silent summary-write failure would let /tokens serve a frozen row
     while looking healthy)."""
     prior = dict(prior_hashes or {})
-    new_hashes = {c: _tokens_summary_hash(c, values.get(c)) for c in TOKENS_SUMMARY_COLUMNS}
-    changed = [c for c in TOKENS_SUMMARY_COLUMNS if new_hashes[c] != prior.get(c)]
+
+    # A column ABSENT from `values` is LEFT ALONE, not blanked.
+    #
+    # This matters because tokens_summary_walker (2027-01-02) stops computing
+    # aggregates_all on every 300 s tick and refreshes it hourly instead, so it
+    # omits that key on 11 of every 12 runs. Under the previous
+    # `values.get(c)` the omission hashed as None, compared unequal to the
+    # stored hash, landed in `changed`, and would have written SQL NULL --
+    # blanking the all-time column the route serves. Absent must mean "keep",
+    # never "clear"; an explicit None in `values` still writes NULL.
+    supplied = [c for c in TOKENS_SUMMARY_COLUMNS if c in values]
+    new_hashes = {
+        c: (_tokens_summary_hash(c, values[c]) if c in values else prior.get(c))
+        for c in TOKENS_SUMMARY_COLUMNS
+    }
+    changed = [c for c in supplied if new_hashes[c] != prior.get(c)]
 
     with pg_connect() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT 1 FROM tokens_summary WHERE id = 1")
             exists = cur.fetchone() is not None
             if not exists:
-                changed = list(TOKENS_SUMMARY_COLUMNS)
+                # Fresh row: only what was supplied can be inserted. The walker
+                # guarantees a full compute when the row or column is missing,
+                # so this cannot seed a NULL all-time column.
+                changed = list(supplied)
                 cols = ["id"] + changed + ["col_hashes", "changed_at", "computed_at"]
                 ph = ["1"] + ["%s::jsonb" if c in _TOKENS_SUMMARY_JSONB else "%s" for c in changed] \
                      + ["%s::jsonb", "now()", "now()"]
