@@ -886,6 +886,40 @@ pub.verify(bytes.fromhex(sig_ed25519), message)</code></pre>
     {{ _('Freshness contract for this section and the agent-tier surfaces') }} (<code>llms.txt</code>, <code>agents.json</code>, <code>openapi.json</code>): {{ _('last verified') }} <code>{{ agent_tier_methodology_last_verified }}</code>. {{ _('Bumped whenever the agent-tier surface changes.') }}
   </p>
 
+  {# PERMANENT corrections record. Deliberately NOT routed through
+     page_corrections.visible_corrections: reader-facing notes on /pools and
+     the homepage self-expire after 7 days, and this is the place that record
+     survives. A correction that vanishes everywhere after a week is not a
+     correction, it is a notice. Charlie ruling 2027-01-01. #}
+  <h2 id="corrections">{{ _('Corrections') }}</h2>
+  <p>
+    {{ _('Correction notices elsewhere on the site expire seven days after their date. This record is permanent.') }}
+  </p>
+
+  <div class="callout">
+    <p><strong>{{ _('2027-01-01 — AMM pool values (TVL) were priced at a fixed $1.44') }}</strong></p>
+    <p>
+      {{ _('From 2026-05-06 until 2027-01-01, the XRP side of every AMM pool was valued at a hardcoded $1.44 rather than the live XRP price. Because that constant was applied uniformly, reported pool values were overstated by the ratio between $1.44 and the real XRP price on each day — 1.92× on 2027-01-01, and a different factor on every other day. Pool values are priced from the live XRP/RLUSD reference from 2027-01-01 onward.') }}
+    </p>
+    <p>
+      {{ _('Three fields in the signed daily snapshots are derived from those pool values and therefore carried the same overstatement:') }}
+    </p>
+    <ul>
+      <li><code>amm_pools_total_tvl_usd</code> — {{ _('224 leaves, 2026-05-14 to 2027-01-01') }}</li>
+      <li><code>rwa_total_aum_usd</code> — {{ _('222 leaves, 2026-05-15 to 2027-01-01') }}</li>
+      <li><code>rwa_amm_attributed_tvl_usd</code> — {{ _('101 leaves, 2026-09-23 to 2027-01-01') }}</li>
+    </ul>
+    <p>
+      {{ _('This covers signed leaves 0 through 228. The fixed price predates the chain itself, so there is no unaffected earlier period. One signed field that sounds related is not affected:') }}
+      <code>rwa_onledger_supply_usd</code> {{ _('is computed from on-ledger supply and published NAV, and never read pool values.') }}
+    </p>
+    <p>
+      <strong>{{ _('The signed records themselves are unchanged and will not be altered.') }}</strong>
+      {{ _('Rewriting a signed, Merkle-chained, on-ledger-anchored record to make it look correct would defeat the only property that makes it worth signing. The leaves stand as issued; this entry is the correction. See') }}
+      <a href="/snapshots/#errata">{{ _('the errata on the snapshots page') }}</a>.
+    </p>
+  </div>
+
   <h2>{{ _('Versioning this page') }}</h2>
   <p>
     {{ _('This methodology page is part of the same git repository as the code. Any time the site\'s caching behavior, data sources, or methodology changes, the corresponding edit lands in this file in the same commit. The commit history of') }} <code>templates/methodology.html</code>

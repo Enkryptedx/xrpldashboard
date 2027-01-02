@@ -1143,6 +1143,17 @@
         </div>
         <div class="stat-v" data-countup="{{ ranked_total_tvl_usd or 0 }}" data-countup-prefix="$" data-countup-decimals="0" data-countup-format-money="1">{{ fmt_money(ranked_total_tvl_usd) }}</div>
       </a>
+      {# 2027-01-01 TVL correction pointer. A SIBLING of the stat pill, not a
+         child: the pill is itself an <a href="/pools">, and a nested anchor
+         is invalid HTML that browsers silently un-nest, which would break
+         the pill's own click target. Self-expires with the /pools note --
+         both read the same POOLS_CORRECTIONS list, so one cannot outlive
+         the other. Links to the full wording rather than restating it. #}
+      {%- if pools_corrections %}
+      <a class="tvl-correction-line" href="/pools#correction">
+        {{ pools_corrections[0].short }} &rarr;
+      </a>
+      {%- endif %}
     </section>
 
     {# ========== Live mosaic: whales + tokens ========== #}

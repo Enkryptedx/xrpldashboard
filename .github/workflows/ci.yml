@@ -3161,3 +3161,17 @@ jobs:
         env:
           DATABASE_URL: ""
         run: pytest tests/test_amm_tvl_live_xrp_price.py -q
+
+      # 2027-01-01 TVL correction note. Charlie supplied the wording verbatim;
+      # test_note_text_is_verbatim pins it byte-for-byte so a later re-wrap,
+      # softened verb or "clarifying" insertion fails here rather than quietly
+      # changing what readers are told about a number we got wrong.
+      #
+      # Also pins the expiry ASYMMETRY, in both directions: the /pools and
+      # homepage notices must disappear after 7 days, and the /methodology +
+      # /snapshots errata must NOT -- a correction that vanishes everywhere
+      # after a week is a notice, not a correction.
+      - name: TVL correction note wording, placement and expiry (no DB, no network)
+        env:
+          DATABASE_URL: ""
+        run: pytest tests/test_tvl_correction_note.py -q
